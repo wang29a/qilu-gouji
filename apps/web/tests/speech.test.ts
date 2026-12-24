@@ -1,0 +1,59 @@
+import { ALL_RANKS_ASC, type Rank, type PlayerTableView } from '@gouji/shared';
+import { expect, it } from 'vitest';
+import { cardCall, reaction, recordedCall } from '../src/audio/speech.js';
+import calls from '../src/assets/audio/calls.json';
+import voices from '../src/assets/audio/voices.json';
+
+const cards = (...ranks: Rank[]) => ranks.map(rank => ({ rank }));
+
+it('reads exposed ranks in order including actual attachments, not substitute counts', () => {
+  expect(cardCall(cards('SJ', '8', '8'), '帽')).toEqual(['pair', '8', 'hang', 'SJ']);
+  expect(cardCall(cards('BJ', '2', 'J', '2', 'J', 'J', 'BJ'), '尖')).toEqual(['n3', 'J', 'attach', 'twos', 'BJ2']);
+  expect(cardCall(cards('2', 'Q', 'SJ'), '帽')).toEqual(['Q', 'attach', '2', 'hang', 'SJ']);
+  expect(cardCall(cards('BJ', 'SJ'), '尖')).toEqual(['SJ', 'BJ']);
+  expect(cardCall(cards('2', '2'), '帽')).toEqual(['pair', '2']);
+  expect(cardCall(cards('A', 'A'), '帽')).toEqual(['pair', 'hat']);
+  expect(cardCall(cards('A', 'A'), '尖')).toEqual(['pair', 'A']);
+});
+
+it('has recordings for all counts supported by six decks, including hanging multiple jokers', () => {
+  for (const rank of ALL_RANKS_ASC) {
+    const joker = rank === 'BJ' || rank === 'SJ';
+    for (let n = 1; n <= (joker ? 6 : 24); n++) {
+      const hand = Array.from({ length: n }, () => ({ rank }));
+      const mixed = joker || rank === '2' ? [...cards('A'), ...hand] : hand;
+      for (const word of cardCall(hand, '尖').concat(cardCall(mixed, '帽'))) {
+        expect(calls).toHaveProperty(word);
+      }
+    }
+  }
+  for (let id = 0; id < 6; id++) {
+    for (const cue of ['lead','duel','counter','open','burn','success','fail','trapped','trap','head','wind','pass']) {
+      expect(voices).toHaveProperty(id + '-' + cue);
+    }
+  }
+});
+
+it('follows the bot through seat swaps and never speaks for a human in trustee mode', () => {
+  const view = { seats: [
+    { isBot: false, nickname: '济南快手', trustee: true },
+    { isBot: true, nickname: '烟台大姐(AI)' },
+  ] } as PlayerTableView;
+  expect(reaction(view, [{ type: 'POINT_OPENED', seat: 0, viaBurn: false }], 9, false)).toBeUndefined();
+  expect(reaction(view, [
+    { type: 'GOUJI_TRIGGERED', attacker: 1, defender: 4 },
+    { type: 'BURN_STARTED', burner: 1, target: 0 },
+  ], 9, false)?.key).toBe('3-burn');
+  expect(reaction(view, [{ type: 'MEN_EXECUTED', victim: 0, bySeat: 1 }], 9, false)?.key).toBe('3-trap');
+});
+
+it('uses a continuous recording for common hands and keeps every attachment in unusual ones', () => {
+  const read = (...ranks: Rank[]) => recordedCall(cardCall(cards(...ranks), '尖'), calls);
+  expect(read('8', '8', 'SJ')).toEqual(['pair 8 hang SJ']);
+  expect(read('Q', 'Q', 'Q')).toEqual(['n3 Q']);
+  expect(read('K', 'K', '2', 'BJ')).toEqual(['pair K', 'attach 2', 'hang BJ']);
+  expect(read(...Array(9).fill('J'))).toEqual(['n9', 'J']);
+  for (const rank of ALL_RANKS_ASC.filter(r => r !== 'SJ' && r !== 'BJ')) {
+    for (let n = 1; n <= 6; n++) expect(read(...Array(n).fill(rank))).toHaveLength(1);
+  }
+});

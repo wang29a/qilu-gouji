@@ -1,0 +1,52 @@
+import { AudioLines, Mic2, Music2, UsersRound } from 'lucide-react';
+import { useState } from 'react';
+import { soundEngine } from '../../audio/soundEngine.js';
+import type { SpeechOptions } from '../../audio/speech.js';
+
+export function savedSpeech(): SpeechOptions {
+  return {
+    calls: localStorage.getItem('gouji_calls_off') !== '1',
+    voices: localStorage.getItem('gouji_voices_off') !== '1',
+    ace: localStorage.getItem('gouji_ace') === '帽' ? '帽' : '尖',
+  };
+}
+
+export function SoundSettings({ musicOff, onMusic }: { musicOff: boolean; onMusic: (off: boolean) => void }) {
+  const [speech, setSpeech] = useState(savedSpeech);
+  function update(change: Partial<SpeechOptions>) {
+    const next = { ...speech, ...change };
+    localStorage.setItem('gouji_calls_off', next.calls ? '0' : '1');
+    localStorage.setItem('gouji_voices_off', next.voices ? '0' : '1');
+    localStorage.setItem('gouji_ace', next.ace);
+    setSpeech(next);
+    soundEngine.setSpeech(next);
+  }
+
+  const options = [
+    { label: '出牌报读', Icon: Mic2, active: speech.calls, toggle: () => update({ calls: !speech.calls }) },
+    { label: '牌友台词', Icon: UsersRound, active: speech.voices, toggle: () => update({ voices: !speech.voices }) },
+    { label: '背景音乐', Icon: Music2, active: !musicOff, toggle: () => {
+      localStorage.setItem('gouji_music_off', musicOff ? '0' : '1');
+      onMusic(!musicOff);
+    } },
+  ];
+
+  return <>
+    <button type="button" className="theme-icon" aria-label="声音设置" title="声音设置" popoverTarget="audio-settings">
+      <AudioLines size={16} />
+    </button>
+    <div id="audio-settings" popover="auto" aria-label="声音设置" role="group">
+      {options.map(({ label, Icon, active, toggle }) => (
+        <button key={label} type="button" role="switch" aria-checked={active} onClick={toggle}>
+          <Icon size={16} />{label}<i aria-hidden />
+        </button>
+      ))}
+      <div role="group" aria-label="A 的读法">
+        A 读作
+        {(['尖', '帽'] as const).map(ace => (
+          <button key={ace} type="button" aria-pressed={speech.ace === ace} onClick={() => update({ ace })}>{ace}</button>
+        ))}
+      </div>
+    </div>
+  </>;
+}

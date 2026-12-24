@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 68" preserveAspectRatio="none">
+  <defs>
+    <pattern id="waves" width="60" height="30" patternUnits="userSpaceOnUse">
+      <path fill="#124846" stroke="#d7aa5c" stroke-width="2" d="M0 30a30 30 0 0 1 60 0"/>
+      <path fill="none" stroke="#edc783" stroke-width="2" d="M7 30a23 23 0 0 1 46 0M14 30a16 16 0 0 1 32 0M21 30a9 9 0 0 1 18 0"/>
+    </pattern>
+  </defs>
+  <path fill="#dab86c" d="M0 13Q22-4 52 9T115 12T180 6V68H0Z"/>
+  <path fill="#143633" d="M0 17Q22 0 52 13T115 16T180 10V68H0Z"/>
+  <path fill="url(#waves)" d="M0 22Q22 5 52 18T115 21T180 15V68H0Z"/>
+</svg>

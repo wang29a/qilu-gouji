@@ -1,0 +1,127 @@
+import { BOT_LEVEL_NAMES, type ReplayView } from '@gouji/shared';
+import { Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Avatar } from '../Avatar.js';
+import { SpectatorHand } from '../Hand/HandRows.js';
+import { describeCards, describeStep, frame, highlight, relation } from './review.js';
+
+export function ReplayBoard({ game, initial = 0 }: { game: ReplayView; initial?: number }) {
+  const { summary, steps, viewer, players, partial } = game;
+  const [index, setIndex] = useState(initial);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [opening, setOpening] = useState(false);
+  const [showLog, setShowLog] = useState(false);
+  const [filter, setFilter] = useState('all');
+  const [skip, setSkip] = useState(false);
+  const timeline = useRef<HTMLDivElement>(null);
+  const names = useMemo(() => players.map((p, s) => viewer === s ? '我' : p.nickname), [players, viewer]);
+  const opponent = (viewer + 3) % 6;
+  const notes = useMemo(() => steps.map(s => s.events.map(e => highlight(e, names)).filter(Boolean).join(' · ')), [steps,names]);
+  const current = steps[index - 1];
+  const { hands, ranks, opened, forfeited, lastPlay } = useMemo(() => frame(game, index), [game, index]);
+  const end = steps.length;
+  function jump(n: number) { setPlaying(false); setIndex(n); }
+  function adjacent(direction: 1 | -1) {
+    let next = index + direction;
+    while (skip && next > 0 && next < end && steps[next - 1].kind === 'PASS' && !notes[next - 1]) next += direction;
+    return Math.min(end, Math.max(0, next));
+  }
+  const next = adjacent(1);
+  useEffect(() => {
+    if (!playing) return;
+    if (index === end) { setPlaying(false); return; }
+    const timer = window.setTimeout(() => setIndex(next), (notes[index - 1] ? 1950 : current?.kind === 'PASS' ? 650 : 1350) / speed);
+    return () => window.clearTimeout(timer);
+  }, [playing, speed, index, next, end, notes, current]);
+  useEffect(() => {
+    const box = timeline.current;
+    const row = box && (box.querySelector<HTMLElement>('[aria-current=true]') ??
+      [...box.querySelectorAll<HTMLButtonElement>('button')].reverse().find(el => Number(el.value) <= index));
+    if (box && row) box.scrollTop = row.offsetTop - box.clientHeight / 2 + row.clientHeight / 2;
+    else if (box) box.scrollTop = 0;
+  }, [index, filter, showLog]);
+  const order = [0,3,2,4,1,5].map(n => (viewer + n) % 6);
+  const rows = steps.flatMap((s,i) => {
+    if (filter === 'keys' && (!notes[i] || notes[i] === '对头交锋')) return [];
+    if (filter === 'duel' && s.seat !== viewer && s.seat !== opponent) return [];
+    return [<button type="button" key={i} value={i+1} aria-current={i + 1 === index} onClick={() => jump(i+1)}>
+      <small>{i+1}</small><span>{names[s.seat]}</span><strong>{describeStep(s)}</strong>
+      {notes[i] && <em>{notes[i]}</em>}
+    </button>];
+  });
+
+  return <div className="replay-board" data-log={showLog}>
+    <div className="review-meta">
+      <strong>{summary.room} {summary.round ? '· 第 ' + summary.round + ' 局' : ''}</strong>
+      <span>{summary.rules} {summary.level && BOT_LEVEL_NAMES[summary.level] + ' AI'}</span>
+      <b>{summary.winner == null ? '未完局' : summary.winner === viewer % 2 ? '本方胜' : '本方负'}</b>
+    </div>
+    {partial && <div className="review-warning">旧局仅显示已出的牌，暂以 1 号位为我。</div>}
+    <section className="review-deck">
+      <div className="review-now" aria-live="polite">
+        <div>
+          <strong>{current ? names[current.seat] + (current.auto ? '（代打）' : '') + (current.lead ? ' 领出' : '') + ' · ' + describeStep(current) : partial ? '已知牌面' : '起手牌'}</strong>
+          {current && notes[index-1] && <span>{notes[index-1]}</span>}
+        </div>
+        {lastPlay && <div className="review-play">
+          {!current.cards.length && <small>上手 · {names[lastPlay.seat]}</small>}
+          <SpectatorHand cards={lastPlay.cards} />
+        </div>}
+      </div>
+      <div className="review-controls">
+        <div className="review-scrub">
+          <span>{index} / {end}</span>
+          <input type="range" min="0" max={end} value={index} aria-label="复盘进度" onChange={e => jump(Number(e.target.value))} />
+          <button type="button" onClick={() => setSpeed(speed === 1 ? 2 : speed === 2 ? 4 : 1)}>{speed}×</button>
+        </div>
+        <div className="review-buttons">
+          <button aria-label="回到开局" disabled={!index} onClick={() => jump(0)}><SkipBack size={16}/></button>
+          <button aria-label="上一步" disabled={!index} onClick={() => jump(adjacent(-1))}><StepBack size={17}/></button>
+          <button className="review-start" aria-label={playing ? '暂停回放' : '播放回放'} onClick={() => {
+            if (index === end) setIndex(0);
+            setPlaying(!playing);
+          }}>{playing ? <Pause size={16}/> : <Play size={16}/>} {playing ? '暂停' : '播放'}</button>
+          <button aria-label="下一步" disabled={index === end} onClick={() => jump(next)}><StepForward size={17}/></button>
+          <button aria-label="跳到最后" disabled={index === end} onClick={() => jump(end)}><SkipForward size={16}/></button>
+          <button aria-pressed={skip} onClick={() => setSkip(!skip)}>省略过牌</button>
+        </div>
+      </div>
+    </section>
+    <div className="review-tabs">
+      <button aria-pressed={!showLog} onClick={() => setShowLog(false)}>六家手牌</button>
+      <button aria-pressed={showLog} onClick={() => setShowLog(true)}>出牌记录</button>
+    </div>
+    <section className="review-hands">
+      <div className="review-options"><strong>六家手牌</strong>
+        <button aria-pressed={!opening} onClick={() => setOpening(false)}>当前</button>
+        <button aria-pressed={opening} onClick={() => setOpening(true)}>{partial ? '全部已知' : '起手'}</button>
+      </div>
+      {order.map(seat => {
+        const player = players[seat];
+        const cards = opening ? player.hand : hands[seat];
+        return <div className="review-player" key={seat} data-active={!opening && current?.seat === seat}>
+          <div className="review-name">
+            {player.avatar != null && <Avatar id={player.avatar}/>}
+            <div><strong>{player.nickname}</strong>
+              <small>{relation(seat,viewer)} {opening ? '' : ranks.get(seat) || (forfeited.has(seat) ? '已弃点' : opened.has(seat) ? '已开点' : '')}</small>
+            </div>
+          </div>
+          {cards.length ? <SpectatorHand cards={cards}/> : <small>{partial ? '无更多记录' : '已出完'}</small>}
+        </div>;
+      })}
+      {!!(game.tributes.length || game.buyThree.length) && <details>
+        <summary>开局换牌</summary>
+        {game.buyThree.map((b,i) => <p key={i}>{names[b.buyer]} {b.exempted ? '免憋三' : b.seller != null ? '向 ' + names[b.seller] + (b.paidCard ? ' 用 ' + describeCards([b.paidCard]) + ' 买三' : ' 获赠 3') : '补三'}</p>)}
+        {game.tributes.map((t,i) => <p key={i}>{names[t.fromSeat]} → {names[t.toSeat]} · {({LUO:'落',DIAN:'点',SHAO:'烧',MEN:'闷'})[t.reason]}贡 {describeCards(t.tributeCards)} · 还 {describeCards(t.returnCards)}</p>)}
+      </details>}
+    </section>
+    <aside className="review-log">
+      <div className="review-options">
+        {Object.entries({all:'全部', keys:'关键回合', duel:'我和对头'}).map(([key,label]) =>
+          <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>)}
+      </div>
+      <div ref={timeline} className="review-list">{rows.length ? rows : <p>暂无相关记录</p>}</div>
+    </aside>
+  </div>;
+}

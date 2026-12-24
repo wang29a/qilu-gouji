@@ -1,0 +1,190 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import passTimes from '../src/assets/audio/pass.json';
+import { SoundEngine } from '../src/audio/soundEngine.js';
+
+afterEach(() => vi.unstubAllGlobals());
+
+function setup(withSpeech = false) {
+  const start = vi.fn();
+  const stop = vi.fn();
+  const sources: { buffer?: string; loop?: boolean }[] = [];
+  const node = () => ({ connect: (other: unknown) => other });
+  const param = () => ({ setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() });
+  let now = 0;
+  class Context {
+    state = 'running';
+    get currentTime() { return now; }
+    createGain() { return { ...node(), gain: param() }; }
+    createBiquadFilter() { return { ...node(), frequency: param(), Q: {} }; }
+    createBufferSource() {
+      const source = { ...node(), start, stop, loop: false };
+      sources.push(source);
+      return source;
+    }
+    async decodeAudioData(url: string) { return url; }
+  }
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { AudioContext: Context, matchMedia: () => ({ matches: false }) }));
+  vi.stubGlobal('document', new EventTarget());
+  const fetchAudio = vi.fn(async (url: string) => ({ ok: true, arrayBuffer: async () => url }));
+  vi.stubGlobal('fetch', fetchAudio);
+  const engine = new SoundEngine({ table: 'music', single: 'single', group: 'group', stack: "stack", ...(withSpeech ? { calls: "calls", voices: "voices", pass: "pass" } : {}) });
+  engine.listen(false);
+  window.dispatchEvent(new Event('pointerup'));
+  return { engine, sources, stop, start, fetchAudio, advance: (time: number) => { now += time; } };
+}
+
+it('keeps the same music loop during duels and selects the drop by card count', async () => {
+  const { engine, sources, fetchAudio, stop } = setup();
+  expect(fetchAudio).not.toHaveBeenCalled();
+  engine.setScene('play');
+  await vi.waitFor(() => expect(sources).toHaveLength(1));
+  engine.setScene('duel');
+  engine.setScene('urgent');
+  for (const count of [1, 2, 4, 5]) {
+    engine.playEvents([{ type: 'CARDS_PLAYED', count, seat: 0, isGouji: false, isBurn: false }], false);
+  }
+  expect(sources[0]!.loop).toBe(true);
+  expect(sources.map(node => node.buffer)).toEqual(['music', 'single', 'group', 'group', 'stack']);
+  engine.setMuted(true);
+  expect(stop).toHaveBeenCalledOnce();
+  engine.setMuted(false);
+  expect(sources.at(-1)!.buffer).toBe('music');
+  engine.setScene('idle');
+  expect(stop).toHaveBeenCalledTimes(2);
+  expect(fetchAudio).toHaveBeenCalledTimes(4);
+});
+
+it('uses another card sound if one fails, respects mute and works without music', async () => {
+  const { engine, sources, fetchAudio } = setup();
+  fetchAudio.mockRejectedValueOnce(new Error('single unavailable'));
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const play = () => engine.playEvents([{ type: 'CARDS_PLAYED', count: 1, seat: 0, isGouji: false, isBurn: false }], false);
+  play();
+  engine.setMuted(true);
+  play();
+  expect(fetchAudio).not.toHaveBeenCalledWith('music');
+  expect(sources.map(node => node.buffer)).toEqual(['group']);
+});
+
+it('does not start a late download after leaving or opting out of music', async () => {
+  const { engine, start } = setup();
+  engine.setScene('play');
+  engine.setScene('idle');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  engine.setScene('duel', true);
+  expect(start).not.toHaveBeenCalled();
+  engine.setScene('duel', false);
+  expect(start).toHaveBeenCalledOnce();
+});
+
+const turn = {
+  phase: 'PLAYING', matchId: 'game', viewerSeat: 0,
+  seats: [{ isBot: false }, { isBot: true, nickname: '济南快手(AI)' }],
+  currentTrick: { history: [], lastPlay: { seat: 1, cards: [{ rank: 'A' }, { rank: 'A' }] } },
+} as import('@gouji/shared').PlayerTableView;
+const play = { type: 'CARDS_PLAYED', count: 2, seat: 1, isGouji: true, isBurn: false } as const;
+const duel = { type: 'GOUJI_TRIGGERED', attacker: 1, defender: 4 } as const;
+
+it('reports only other players’ new plays, then a line, and cancels stale speech on pause', async () => {
+  const { engine, start, sources, stop } = setup(true);
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  engine.speakTurn(turn, 2, [{ type: 'OPPONENT_YIELDED', seat: 1 }], false);
+  engine.speakTurn({ ...turn, viewerSeat: 1 }, 3, [play], false);
+  engine.speakTurn(turn, 4, [{ ...play, count: 3 }], false);
+  expect(start).not.toHaveBeenCalled();
+  engine.speakTurn(turn, 5, [play, duel], false);
+  expect(sources.map(s => s.buffer)).toEqual(['calls', 'voices']);
+  const [ace, line] = start.mock.calls;
+  expect(line[0]).toBeGreaterThan(ace[0] + ace[2]);
+  engine.speakTurn(turn, 6, [play, duel], false);
+  expect(stop).toHaveBeenCalledTimes(2);
+  expect(start).toHaveBeenCalledTimes(3);
+  expect(start.mock.calls[2][1]).not.toBe(ace[1]);
+  engine.setScene('idle');
+  expect(stop).toHaveBeenCalledTimes(3);
+  engine.speakTurn(turn, 7, [play], false);
+  expect(start).toHaveBeenCalledTimes(3);
+});
+
+it('switches narration and reactions independently, with no delayed replay on unmute', async () => {
+  const { engine, fetchAudio, sources, stop } = setup(true);
+  engine.setSpeech({ calls: false, voices: true, ace: '帽' });
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(fetchAudio).not.toHaveBeenCalledWith('calls');
+  engine.speakTurn(turn, 2, [play, duel], false);
+  engine.setSpeech({ calls: true, voices: false, ace: '帽' });
+  expect(stop).toHaveBeenCalledOnce();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  engine.speakTurn(turn, 3, [play, duel], false);
+  engine.setMuted(true);
+  engine.speakTurn(turn, 4, [play, duel], false);
+  engine.setMuted(false);
+  expect(stop).toHaveBeenCalledTimes(2);
+  expect(sources.map(s => s.buffer)).toEqual(['voices', 'calls']);
+});
+
+it('lets a reaction finish during the card flight if it ends before the next report', async () => {
+  const { engine, start, stop, advance } = setup(true);
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  engine.speakTurn(turn, 5, [play, duel], false);
+  const [, line] = start.mock.calls;
+  const end = line[0] + line[2];
+  advance(end - 0.15);
+  engine.speakTurn(turn, 6, [play], false);
+  expect(stop).not.toHaveBeenCalled();
+  expect(start.mock.calls[2][0]).toBeGreaterThan(end);
+});
+
+it('voices every pass by the actual passer, even on trick reset, independently of reaction cooldowns', async () => {
+  const { engine, start, sources, advance } = setup(true);
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const pass = { type: 'PLAYER_PASSED', seat: 1 } as const;
+  const cleared = { ...turn, currentTrick: { ...turn.currentTrick, lastPlay: null } };
+  for (const seq of [10, 11, 12]) {
+    engine.playEvents([pass], false);
+    engine.speakTurn(cleared, seq, [pass], false);
+    advance(1.3);
+  }
+  expect(sources.map(s => s.buffer)).toEqual(['pass', 'pass', 'pass']);
+  expect(start.mock.calls[0]).toEqual([0.04, ...passTimes['1'][0]]);
+  expect(start.mock.calls[1].slice(1)).toEqual(passTimes['1'][1 % passTimes['1'].length]);
+  engine.speakTurn(turn, 13, [{ type: 'PLAYER_PASSED', seat: 0 }], false);
+  expect(start.mock.calls[3].slice(1)).toEqual(passTimes.narrator[0]);
+});
+
+it('keeps passes separate from yielding and follows speech, pause and mute settings', async () => {
+  const { engine, start, stop } = setup(true);
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const pass = { type: 'PLAYER_PASSED', seat: 1 } as const;
+  engine.setSpeech({ calls: true, voices: false, ace: '尖' });
+  engine.speakTurn(turn, 1, [pass], false);
+  expect(start.mock.calls[0].slice(1)).toEqual(passTimes.narrator[0]);
+  engine.setSpeech({ calls: false, voices: false, ace: '尖' });
+  expect(stop).toHaveBeenCalledOnce();
+  engine.speakTurn(turn, 2, [pass], false);
+  engine.setSpeech({ calls: false, voices: true, ace: '尖' });
+  engine.speakTurn(turn, 3, [{ type: 'OPPONENT_YIELDED', seat: 1 }], false);
+  engine.speakTurn(turn, 4, [{ ...pass, seat: 0 }], false);
+  engine.speakTurn({ ...turn, soloPause: { paused: true } } as typeof turn, 5, [pass], false);
+  engine.setMuted(true);
+  engine.speakTurn(turn, 6, [pass], false);
+  expect(start).toHaveBeenCalledOnce();
+});
+
+it('does not overlap a quick pass with the previous or next card announcement', async () => {
+  const { engine, start, stop } = setup(true);
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  engine.speakTurn(turn, 4, [play], false);
+  engine.speakTurn(turn, 5, [{ type: 'PLAYER_PASSED', seat: 1 }], false);
+  expect(stop).toHaveBeenCalledOnce();
+  engine.speakTurn(turn, 6, [play], false);
+  expect(start).toHaveBeenCalledTimes(3);
+  expect(stop).toHaveBeenCalledTimes(2);
+});

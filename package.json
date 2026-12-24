@@ -1,0 +1,33 @@
+{
+  "name": "qilu-gouji",
+  "version": "1.0.0",
+  "private": true,
+  "description": "齐鲁够级 — 多地方规则在线够级竞技平台 (TypeScript Monorepo, Authoritative WebSocket Server, 4-Tier Federated AI & Replay System)",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "keywords": [
+    "gouji",
+    "够级",
+    "card-game",
+    "poker",
+    "websocket",
+    "fastify",
+    "react",
+    "typescript",
+    "ai-bot"
+  ],
+  "scripts": {
+    "dev": "pnpm --parallel --filter @gouji/server --filter @gouji/web dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
+}

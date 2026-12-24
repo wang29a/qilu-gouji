@@ -1,0 +1,127 @@
+.rules-page {
+  --page-width: 840px;
+  --gutter: clamp(18px, 5vw, 52px);
+  --fine-line: 1px solid #88b0a333;
+  color: #d6e6df;
+  font-size: 16px;
+  line-height: 1.8;
+  padding-bottom: 52px;
+}
+.rules-page::before { filter: brightness(.68); }
+.rule-book {
+  width: min(var(--page-width), 100% - 32px);
+  margin-inline: auto;
+}
+.book-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: linear-gradient(#041b20 40%, #041b20de);
+  padding-inline: max(16px, (100% - var(--page-width)) / 2);
+}
+.book-active { color: #ffda8e; font-size: 14px; }
+.book-top .brush { font-size: 26px; }
+.book-top :is(button,a), .rule-book nav button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: #ffdf9e;
+  font-size: 15px;
+}
+.book-top svg, .rule-book nav svg { width: 18px; height: 18px; }
+.book-top :is(button,a):hover { color: white; }
+.rule-book {
+  background: #05272bed;
+  border: 1px solid #c9ae7766;
+  border-radius: 24px;
+  box-shadow: 0 14px 52px #00131888;
+  padding: 0 var(--gutter) 20px;
+  counter-reset: chapters;
+  margin-top: 16px;
+}
+.book-cover {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 32px 0 22px;
+}
+.book-cover h1 { font-size: clamp(38px, 6vw, 52px); line-height: 1.1; margin-bottom: 14px; }
+.book-cover .card-fan { width: 32%; max-width: 228px; }
+.book-cover p, .book-clock { color: #a9c9c0; font-size: 14px; margin-top: 8px; }
+.book-cover select {
+  max-width: 100%;
+  font-size: 16px;
+  color: #ffebbc;
+  background: #163e40;
+  border: 1px solid #7ebca554;
+  padding: 7px 12px;
+  border-radius: 9px;
+}
+.rule-book nav {
+  display: flex;
+  gap: 28px;
+  border-bottom: var(--fine-line);
+}
+.rule-book nav button { padding: 0 3px 9px; border-bottom: 3px solid transparent; color: #a9c9c0; font-weight: 650; }
+.rule-book nav button:hover { color: #ffebbc; }
+.rule-book nav button[aria-pressed=true] { color: #ffda8e; border-color: currentColor; }
+.book-chapter, .book-options { padding: 22px 0; }
+.book-chapter + .book-chapter, .book-clock { border-top: var(--fine-line); }
+.rule-book h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 9px;
+  color: #ffe2a3;
+  font-size: 20px;
+  line-height: 1.5;
+  font-weight: 700;
+}
+.book-chapter h2::before {
+  counter-increment: chapters;
+  content: counter(chapters, decimal-leading-zero);
+  color: #d2a863;
+  font: 700 18px var(--rank-font);
+  border-right: 1px solid #d2a86388;
+  padding-right: 11px;
+}
+.book-chapter p + p { margin-top: 5px; }
+.book-chapter b { color: #fff0cc; }
+.rule-book .gouji-guide { margin: 14px 0; padding: 16px 20px; font-size: 15px; line-height: 1.75; }
+.rule-book .thresholds { gap: clamp(4px, 1vw, 12px); margin: 10px 0 14px; }
+.rule-book .thresholds div { padding: 8px 0 4px; }
+.rule-book .thresholds strong { font: 700 25px var(--rank-font); }
+.rule-book .thresholds span { font-size: 13px; }
+.rule-book .book-example { color: #9ce5cb; }
+.book-clock { padding-top: 12px; }
+.book-options dl { margin-top: 12px; }
+.book-options dl > div { padding: 14px 0; border-top: var(--fine-line); }
+.book-options dt { display: flex; align-items: center; gap: 10px; color: #fff0cc; font-weight: 650; }
+.book-options dt span { font-size: 13px; border-radius: 5px; color: #b9cecb; background: #294247; padding-inline: 8px; }
+.book-options dt span[data-enabled=true] { color: #acf4d5; background: #104d43; }
+.book-options dd { margin-top: 4px; }
+@media (max-width: 600px) {
+  .rules-page { font-size: 15px; padding-bottom: 0; }
+  .book-top { padding-block: 6px; }
+  .book-top .brush { font-size: 23px; }
+  .rule-book { width: 100%; margin-top: 0; border-radius: 18px 18px 0 0; border-inline: 0; }
+  .book-cover { padding: 20px 0 14px; position: relative; }
+  .book-cover .card-fan { position: absolute; width: 34%; right: 0; top: 10px; pointer-events: none; }
+  .book-cover select { font-size: 15px; padding: 6px; }
+  .book-cover h1 { margin-bottom: 10px; }
+  .book-cover p, .book-clock { font-size: 13px; }
+  .book-chapter, .book-options { padding-block: 17px; }
+  .rule-book h2 { font-size: 18px; margin-bottom: 7px; }
+  .rule-book nav { gap: 0; }
+  .rule-book nav button { flex: 1; padding-bottom: 5px; }
+  .rule-book .gouji-guide { padding: 10px; font-size: 14px; margin: 10px -4px; }
+  .rule-book .thresholds strong { font-size: 20px; }
+  .rule-book .thresholds span { font-size: 11px; }
+}

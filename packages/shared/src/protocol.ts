@@ -1,0 +1,188 @@
+import { z } from 'zod';
+import type { RuleConfig, RuleConfigOverrides } from './rules.js';
+import type { PlayerTableView, PublicGameEvent, SeatIndex, TeamIndex } from './view.js';
+
+export const SeatIndexSchema = z.union([
+  z.literal(0),
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+  z.literal(5),
+]);
+
+export const GameActionSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('PLAY_CARDS'),
+    cardIds: z.array(z.number().int().min(0).max(323)).min(1),
+    asBurn: z.boolean().optional(),
+  }),
+  z.object({ type: z.literal('PASS') }),
+  z.object({ type: z.literal('YIELD_TO_TEAM') }),
+  z.object({
+    type: z.literal('SUBMIT_TRIBUTE'),
+    cardIds: z.array(z.number().int().min(0).max(323)).min(1),
+  }),
+  z.object({
+    type: z.literal('RETURN_TRIBUTE'),
+    cardIds: z.array(z.number().int().min(0).max(323)).min(1),
+  }),
+]);
+
+export type GameAction = z.infer<typeof GameActionSchema>;
+
+export const BOT_LEVELS = ['beginner', 'regular', 'expert', 'master'] as const;
+export type BotLevel = (typeof BOT_LEVELS)[number];
+export const DEFAULT_BOT_LEVEL: BotLevel = 'expert';
+export const BOT_LEVEL_NAMES: Record<BotLevel, string> = {
+  beginner: '新手', regular: '熟手', expert: '高手', master: '大师',
+};
+
+// Typical time to lead a trick, in seconds. Other actions keep their relative pace.
+export const BOT_TURN_SECONDS = { choices: [2.5, 5, 10, 20], default: 2.5 } as const;
+export type BotTurnSeconds = (typeof BOT_TURN_SECONDS.choices)[number];
+export const BotTurnSecondsSchema = z.number().refine(
+  (value): value is BotTurnSeconds => BOT_TURN_SECONDS.choices.some(seconds => seconds === value),
+  '请选择 2.5、5、10 或 20 秒'
+);
+
+export const AVATAR_COUNT = 18;
+
+export const C2SMessageSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('auth:guest'),
+    nickname: z.string().trim().min(1).max(20),
+    avatar: z.number().int().min(0).max(AVATAR_COUNT - 1).optional(),
+    token: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('lobby:list_rooms'),
+  }),
+  z.object({
+    type: z.literal('lobby:create_room'),
+    name: z.string().trim().min(1).max(32),
+    presetId: z.string().min(1),
+    botLevel: z.enum(BOT_LEVELS).optional(),
+    botTurnSeconds: BotTurnSecondsSchema.optional(),
+    customOverrides: z.record(z.unknown()).optional(),
+  }),
+  z.object({
+    type: z.literal('lobby:join_room'),
+    roomId: z.string().min(1),
+    preferredSeat: SeatIndexSchema.optional(),
+  }),
+  z.object({
+    type: z.literal('room:leave'),
+  }),
+  z.object({
+    type: z.literal('room:swap_seat'),
+    targetSeat: SeatIndexSchema,
+  }),
+  z.object({
+    type: z.literal('room:fill_bots'),
+  }),
+  z.object({
+    type: z.literal('room:ready'),
+    ready: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('room:start_next_round'),
+  }),
+  z.object({
+    type: z.literal('game:action'),
+    matchId: z.string().min(1),
+    expectedSeq: z.number().int().nonnegative(),
+    action: GameActionSchema,
+  }),
+  z.object({
+    type: z.literal('game:set_paused'),
+    matchId: z.string().min(1),
+    paused: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('game:toggle_trustee'),
+    enabled: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('ping'),
+    ts: z.number(),
+  }),
+]);
+
+export type C2SMessage = z.infer<typeof C2SMessageSchema>;
+
+export interface RoomSeatMember {
+  seat: SeatIndex;
+  team: TeamIndex;
+  playerId: string | null;
+  nickname: string | null;
+  avatar?: number;
+  isBot: boolean;
+  ready: boolean;
+  connected: boolean;
+}
+
+export interface RoomSnapshot {
+  botLevel: BotLevel;
+  botTurnSeconds: BotTurnSeconds;
+  roomId: string;
+  name: string;
+  hostId: string;
+  status: 'WAITING' | 'PLAYING';
+  rules: RuleConfig;
+  seats: RoomSeatMember[];
+}
+
+export interface RoomSummary {
+  botLevel: BotLevel;
+  botTurnSeconds: BotTurnSeconds;
+  roomId: string;
+  name: string;
+  presetName: string;
+  deckMode: RuleConfig['deckMode'];
+  status: 'WAITING' | 'PLAYING';
+  humanCount: number;
+  occupiedCount: number;
+}
+
+export type S2CMessage =
+  | {
+      type: 'auth:ok';
+      playerId: string;
+      nickname: string;
+      avatar: number;
+      token: string;
+      activeRoomId: string | null;
+    }
+  | {
+      type: 'lobby:rooms';
+      rooms: RoomSummary[];
+    }
+  | {
+      type: 'room:snapshot';
+      room: RoomSnapshot;
+    }
+  | {
+      type: 'room:left';
+    }
+  | {
+      type: 'game:view_sync';
+      seq: number;
+      view: PlayerTableView;
+    }
+  | {
+      type: 'game:events';
+      seq: number;
+      events: PublicGameEvent[];
+    }
+  | {
+      type: 'pong';
+      ts: number;
+    }
+  | {
+      type: 'error';
+      code: string;
+      message: string;
+    };
+
+export type { RuleConfigOverrides };

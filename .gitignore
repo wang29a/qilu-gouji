@@ -1,0 +1,40 @@
+# Dependencies & package manager
+node_modules/
+.pnpm-store/
+
+# Build outputs & caches
+dist/
+build/
+*.tsbuildinfo
+.vite/
+
+# Local SQLite databases & runtime data
+data/
+apps/server/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Test & coverage artifacts
+coverage/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json

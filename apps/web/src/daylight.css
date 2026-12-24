@@ -1,0 +1,176 @@
+/* Keep the switch available without leaving a game or the rule book. */
+.theme-icon {
+  display: inline-grid;
+  place-items: center;
+  padding: 6px;
+  color: #ffde9d;
+  background: #184046;
+  border-radius: 8px;
+}
+.theme-icon:hover { filter: brightness(1.12); }
+.book-top .theme-icon { min-height: 34px; width: 34px; border-radius: 50%; }
+@media (max-width: 520px) {
+  .club-header .theme-switch { width: 42px; padding: 0; }
+  .theme-switch span, .club-header .brush + .connection { display: none; }
+  .club-header .brush { font-size: clamp(21px, 6.3vw, 29px); }
+  .table-layout > header .brush + span { display: none; }
+  .table-layout > header > div:last-child { gap: 4px; }
+}
+@media (max-width: 355px) {
+  .table-layout > header .brush { font-size: 17px; }
+}
+@media (orientation: landscape) and (max-height: 595px) {
+  .table-layout .table-events { right: max(24%, 236px); }
+}
+@media (min-width: 1100px) {
+  .table-layout .table-events { right: max(28%, 350px); }
+}
+
+:root[data-theme=day] {
+  --ink: #143f40;
+  --jade: #096d64;
+  --ochre: #884619;
+  --rim: #b38b4a9e;
+  --shade: 0 10px 35px #16484338, inset 0 1px 0 #fff;
+  --chip: #fffdf3eb;
+  --color-slate-950: #eff8f2;
+  --color-slate-900: #fffdf5;
+  --color-slate-800: #e0eee8;
+  --color-slate-700: #b6d2c8;
+  --color-slate-600: #99bfb5;
+  --color-slate-400: #4e6965;
+  --color-slate-300: #345957;
+  --color-slate-200: #214d4a;
+  --color-slate-100: #143f40;
+  --color-amber-300: #885021;
+  --color-emerald-200: #086553;
+  --color-emerald-300: #07614f;
+  --color-rose-300: #b62c40;
+  --color-rose-400: #b12d45;
+  --color-purple-400: #804196;
+  --color-orange-200: #ac451b;
+  --color-sky-200: #095d85;
+}
+[data-theme=day] body { accent-color: var(--jade); }
+[data-theme=day] :focus-visible { outline-color: #087d70; }
+[data-theme=day] .game-shell::before {
+  background: url('/minghu.webp') center / cover no-repeat;
+  filter: none;
+}
+@media (orientation: portrait) {
+  [data-theme=day] .game-shell::before { background-position: 83% center; }
+}
+[data-theme=day] .brush { color: var(--ink); }
+[data-theme=day] :is(.club-header,.table-layout > header) {
+  background: linear-gradient(#fffdf2bd, #fafff66b 62%, transparent);
+  text-shadow: 0 1px 3px #fff, 0 0 8px #fffc;
+}
+[data-theme=day] .connection { color: var(--ink); font-weight: 600; }
+[data-theme=day] .connection::before { background: #b36511; box-shadow: 0 0 0 3px #fff9; }
+[data-theme=day] .connection[data-online=true]::before { background: #00896b; }
+[data-theme=day] :is(.utility,.secondary,.theme-icon,.table-layout > header button) {
+  background: var(--chip);
+  border-color: #77a29799;
+  color: var(--ink);
+  box-shadow: 0 2px 7px #18545926;
+  text-shadow: none;
+}
+[data-theme=day] :is(.utility,.secondary,.theme-icon,.table-layout > header button):enabled:hover { background: #d3f4e7; }
+[data-theme=day] :is(.invitation,.club-panel,.rule-book) {
+  color: var(--ink);
+  background: linear-gradient(155deg,#fffef4f7,#f6fcf3ed 56%,#e1f5ecf0);
+  border-color: var(--rim);
+  box-shadow: var(--shade);
+  backdrop-filter: blur(12px);
+}
+[data-theme=day] .invitation::before { border-color: #bd8b4170; }
+[data-theme=day] .invitation h1 {
+  background-image: linear-gradient(#227e72, #064b47 76%);
+  filter: drop-shadow(0 2px 0 #ffffff);
+}
+[data-theme=day] :is(.avatar-picker legend span,.name-field button) { color: var(--ochre); }
+[data-theme=day] :is(.invitation label,.avatar-picker legend,.profile-link,.profile-identity,.name-field input,.club-panel .text-white,.overlay .text-white) { color: var(--ink); }
+[data-theme=day] .name-field {
+  background: #ffffffc9;
+  color: #48706a;
+  border-color: #9abeb5;
+  box-shadow: inset 0 1px 4px #15544c14;
+}
+[data-theme=day] .name-field:focus-within { border-color: var(--jade); box-shadow: 0 0 0 3px #1d87732b; }
+[data-theme=day] .avatar-picker button[aria-pressed=true] { box-shadow: 0 0 0 3px var(--jade), 0 2px 9px #0c615f55; }
+[data-theme=day] .avatar-picker svg { background: var(--jade); color: white; }
+[data-theme=day] .profile-identity .avatar, [data-theme=day] .profile-link .avatar { box-shadow: 0 0 0 2px #d7ab62, 0 3px 8px #354e4938; }
+[data-theme=day] .overlay::backdrop { background: #1e52575e; }
+[data-theme=day] .overlay > div { box-shadow: var(--shade); }
+[data-theme=day] :is(.text-amber-200,.text-amber-400,.text-orange-400) { color: var(--ochre); }
+[data-theme=day] .text-emerald-400 { color: var(--jade); }
+[data-theme=day] .text-slate-950 { color: #132e30; }
+[data-theme=day] .waiting-seat { background: #fffdf3b8; border-color: #aacac4; }
+[data-theme=day] .waiting-seat.mine { background: #fff1cd; border-color: #d4a150; }
+[data-theme=day] .seat-number { color: var(--ochre); }
+[data-theme=day] .waiting-seat .avatar + .seat-number { background: #fff7d7; }
+
+/* The felt is a light wash. Keep the card faces and the name strips independent. */
+[data-theme=day] .table-layout .felt-table {
+  background: radial-gradient(ellipse at 50% 50%, #ebfff395, #ddfff534 54%, transparent 86%);
+}
+[data-theme=day] .felt-table::before { border-color: #fffbd845; }
+[data-theme=day] .felt-table .player-seat {
+  color: #fffdf3;
+  background: #fffdf4f7;
+  border-color: #fffef0;
+  box-shadow: 0 3px 10px #183f434a;
+}
+[data-theme=day] .felt-table .player-seat[data-active=true] { --light: #ffb322; }
+[data-theme=day] .felt-table .player-seat[data-played=true]:not([data-active=true]) { border-color: #00684e; }
+[data-theme=day] .player-seat .seat-status { color: #dcfff2; }
+[data-theme=day] .bot-label { color: #536c68; }
+[data-theme=day] :is(.trick-cards,.previous-card,.rank-cards,.watch-cards) {
+  --color-slate-900: #092b30;
+  --color-slate-300: #a5bbb4;
+  --color-slate-100: #e5f5fc;
+}
+[data-theme=day] :is(.trick > strong,.history-cards > b) {
+  color: #113f3a;
+  font-weight: 700;
+  text-shadow: 0 1px 1px #fff, 0 0 5px white, 0 0 12px #fffff3;
+}
+[data-theme=day] .current-play .trick-cards > div { box-shadow: 0 3px 7px #0e454453; }
+[data-theme=day] .hand-row .rank-cards button { box-shadow: -2px 1px 5px #103c4230, 0 2px 4px #103c4226; }
+[data-theme=day] .table-layout .table-controls {
+  background: linear-gradient(transparent,#ceeee766 32%,#a3d9d4aa);
+  border-color: #ffffff87;
+}
+[data-theme=day] :is(.event-line,.watch-bar,.hand-toolbar > div:last-child,.play-actions > span,.hand-toolbar > div:first-child) {
+  color: var(--ink);
+  background: var(--chip);
+  box-shadow: 0 2px 6px #18434221;
+  text-shadow: none;
+}
+[data-theme=day] .event-line[data-tone=success] { color: #046451; }
+[data-theme=day] .event-line[data-tone=fire] { color: #a43922; }
+[data-theme=day] .rules-link, [data-theme=day] .selected-gouji {
+  color: #723909;
+  background: #fff0cb;
+  border-color: #cb9549;
+}
+[data-theme=day] .play-actions button:not(.gold) { box-shadow: 0 2px 5px #20433c26; }
+[data-theme=day] .play-actions button.bg-slate-700 { background: #f5fffa; }
+[data-theme=day] .play-actions button.text-amber-300 { background: #fff1cb; }
+[data-theme=day] .play-actions button.text-rose-300 { background: #fff0ee; }
+[data-theme=day] .watch-bar > span:first-child { color: var(--ochre); }
+
+/* Rule book and the quick lookup drawer */
+[data-theme=day] .rules-page { --fine-line: 1px solid #648f813b; }
+[data-theme=day] .book-top { background: #fbfff4ed; backdrop-filter: blur(10px); }
+[data-theme=day] :is(.book-top :is(a,button),.rule-book h2,.book-options dt,.book-chapter b,.gouji-guide h4) { color: var(--ink); }
+[data-theme=day] :is(.book-active,.book-chapter h2::before) { color: var(--ochre); }
+[data-theme=day] :is(.book-cover p,.book-clock,.rule-book nav button) { color: #44625f; }
+[data-theme=day] .book-cover select { background: white; border-color: #a3bfb4; color: var(--ink); }
+[data-theme=day] .rule-book nav button[aria-pressed=true] { color: var(--jade); }
+[data-theme=day] .overlay button[aria-label="关闭规则"]:hover { color: var(--jade); }
+[data-theme=day] .book-options dt span { color: #445955; background: #dce6e1; }
+[data-theme=day] .book-options dt span[data-enabled=true] { color: #035848; background: #c2efdc; }
+[data-theme=day] .rule-book .book-example { color: #09664f; }
+[data-theme=day] .gouji-guide { background: #deefe6; border-color: #b4cdbf; color: #214943; }
+[data-theme=day] .thresholds div { background: #fffdf6; }

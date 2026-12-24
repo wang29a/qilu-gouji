@@ -1,0 +1,191 @@
+import {
+  type BotLevel,
+  type Card,
+  type GameAction,
+  type RuleConfig,
+  type SeatIndex,
+} from '@gouji/shared';
+import { findBeatingPlays, findLeadPlays, parsePlay, passesPostPlayChecks } from '../pattern.js';
+import type { GameState } from '../state.js';
+import { canForfeitPoint, canOpenPoint, duelLength, hasOpeningGroup, isFourLocked, isPureGouji } from '../gouji.js';
+import { returnableCards, tributePayment } from '../phases/tribute.js';
+import { BOT_SKILLS, type BotSkills } from './skills.js';
+import { changeWidth, supportLead } from './partnership.js';
+import { isSafe } from './memory.js';
+import { finishLine } from './finish.js';
+import { planEndgame } from './endgame.js';
+import { chooseReply } from './reply.js';
+
+/** Allow time to read the table without revealing anything about the bot's next move. */
+export function botPauseMs(state: GameState, previousAction?: GameAction['type']): number {
+  if (state.phase !== 'PLAYING') return 1400;
+  const { kind } = state.turnSubState;
+  if (kind === 'LEAD') return 2300;
+  if (kind === 'GOUJI_OPPONENT') {
+    return duelLength(state.currentTrickHistory) > 1 ? 2600 : 3100;
+  }
+  return previousAction === 'PASS' || previousAction === 'YIELD_TO_TEAM' ? 1300 : 2100;
+}
+
+/**
+ * Choose a smart, always-legal GameAction for `seat` in the current GameState.
+ */
+export function chooseBotAction(state: GameState, seat: SeatIndex, level: BotLevel = 'regular'): GameAction {
+  return chooseWithSkills(state, seat, BOT_SKILLS[level]);
+}
+
+// Internal entry point for controlled comparisons with one capability removed.
+export function chooseWithSkills(state: GameState, seat: SeatIndex, skills: BotSkills): GameAction {
+  const replies: Card[][] | undefined = skills.lookAhead ? [] : undefined;
+  const action = chooseTacticalAction(state, seat, skills, replies);
+  if (!replies || state.phase !== 'PLAYING') return action;
+  return planEndgame(state, seat, action, replies, (s, actor) => chooseTacticalAction(s, actor, BOT_SKILLS.expert));
+}
+
+function chooseTacticalAction(state: GameState, seat: SeatIndex, skills: BotSkills, replies?: Card[][]): GameAction {
+  const player = state.seats[seat];
+  const rules: RuleConfig = state.rules;
+
+  // 1. Tributing phase: submit largest cards
+  if (state.phase === 'TRIBUTING') {
+    const myPending = state.pendingTributes.filter(
+      (t) => t.fromSeat === seat && t.submittedCards.length < t.count
+    );
+    const needed = myPending.reduce((acc, t) => acc + (t.count - t.submittedCards.length), 0);
+    const largest = tributePayment(player.hand, needed);
+    return { type: 'SUBMIT_TRIBUTE', cardIds: largest.map((c) => c.id) };
+  }
+
+  // 2. Returning tribute phase: return smallest non-3 (or 3 if extra 3s)
+  if (state.phase === 'RETURNING_TRIB') {
+    const myPending = state.pendingTributes.filter(
+      (t) => t.toSeat === seat && t.returnedCards.length < t.count
+    );
+    const needed = myPending.reduce((acc, t) => acc + (t.count - t.returnedCards.length), 0);
+    const chosen = returnableCards(player.hand, rules, player.exemptBieSan).slice(0, needed);
+    return { type: 'RETURN_TRIBUTE', cardIds: chosen.map(c => c.id) };
+  }
+
+  if (state.phase !== 'PLAYING') {
+    return { type: 'PASS' };
+  }
+
+  const sub = state.turnSubState;
+
+  const mayForfeit = canForfeitPoint(state, seat);
+  const fourLocked = isFourLocked(state, seat) || mayForfeit;
+  // 3. LEAD
+  if (sub.kind === 'LEAD') {
+    if (sub.mustPlayFour || (mayForfeit && !hasOpeningGroup(player.hand, rules))) {
+      return { type: 'PLAY_CARDS', cardIds: player.hand.filter(c => c.rank === '4').map(c => c.id) };
+    }
+    // Keep the last three behind a single strong play instead of shedding
+    // its kickers separately. This also protects an unlocked four in the endgame.
+    const last = rules.bieSan.enabled && !player.exemptBieSan
+      ? player.hand.filter(c => c.rank !== '3') : player.hand;
+    if ((sub.mustHangJoker || !canOpenPoint(state, seat)) && parsePlay(last, rules) && passesPostPlayChecks(player.hand, last, rules, {
+      fourLocked, exemptBieSan: player.exemptBieSan, mustHangJoker: sub.mustHangJoker,
+    })) {
+      return { type: 'PLAY_CARDS', cardIds: last.map(c => c.id) };
+    }
+
+    if (skills.guardFinish && !sub.mustHangJoker) {
+      const line = finishLine(state, seat, skills.countCards);
+      if (line) return { type: 'PLAY_CARDS', cardIds: line.map(c => c.id) };
+    }
+
+    const candidates = findLeadPlays(player.hand, rules, {
+      fourLocked, exemptBieSan: player.exemptBieSan,
+      mustHangJoker: sub.mustHangJoker,
+      reserveOneJokerForNextHand: player.burningActive && rules.shaoPai.mustHangJokerEveryHand,
+    });
+
+    if (candidates.length === 0) {
+      // Fallback without reserve constraint if burning player is stuck
+      const fallback = findLeadPlays(player.hand, rules, {
+        fourLocked, exemptBieSan: player.exemptBieSan,
+        mustHangJoker: sub.mustHangJoker,
+        reserveOneJokerForNextHand: false,
+      });
+      const pick = fallback[0] ?? [player.hand[0]!];
+      return { type: 'PLAY_CARDS', cardIds: pick.map((c) => c.id) };
+    }
+
+    // Win the lead with a natural group while the opening window is still available.
+    if (canOpenPoint(state, seat) && !sub.mustHangJoker) {
+      // A new leader may still have a full hand several tricks into the deal.
+      // Shed an intact low group while there is time to contest the point later.
+      const firstTrick = Object.keys(state.playedRanks).length === 0;
+      const early = player.hand.length >= 20 && state.seats.every(p => p.finishRank === null && p.hand.length > 12);
+      if (firstTrick || early) {
+        const small = candidates.find(cards => cards[0]!.weight < (firstTrick ? 15 : 10) &&
+          !parsePlay(cards, rules)!.isGouji);
+        if (small) {
+          const feed = skills.teamwork && !firstTrick && changeWidth(state, seat, small.length, candidates);
+          return { type: 'PLAY_CARDS', cardIds: (feed || small).map(c => c.id) };
+        }
+      }
+      // Beginners lead long natural groups but keep top pairs for later.
+      const openings = candidates.filter(cards =>
+        (skills.seekPoint || cards.length >= 3) && isPureGouji(parsePlay(cards, rules)!));
+      // More cards and higher ranks both narrow the opponent's replies.
+      const strength = (cards: Card[]) => cards[0]!.weight + 2 * cards.length;
+      openings.sort((a, b) => strength(b) - strength(a));
+      if (openings.length) return { type: 'PLAY_CARDS', cardIds: openings[0]!.map(c => c.id) };
+    }
+
+    if (skills.saveBigJoker && !sub.mustHangJoker && !canOpenPoint(state, seat)) {
+      // Do not spend a second big joker on a group already protected by the first.
+      const big = player.hand.filter(c => c.rank === 'BJ');
+      const plain = candidates.filter(cards => cards[0]!.weight < 15);
+      if (plain.length > 1 && big.length >= plain.length && !rules.wildcard.doubleBeatsSingleBigJoker) {
+        return { type: 'PLAY_CARDS', cardIds: [...plain[0]!, big[0]!].map(c => c.id) };
+      }
+    }
+    if (skills.teamwork && !sub.mustHangJoker) {
+      const feed = supportLead(state, seat, candidates);
+      if (feed) return { type: 'PLAY_CARDS', cardIds: feed.map(c => c.id) };
+    }
+
+    // Shed small complete groups before spending control cards.
+    candidates.sort((a, b) => {
+      const pa = parsePlay(a, rules)!;
+      const pb = parsePlay(b, rules)!;
+      if (pa.hasJoker !== pb.hasJoker) return pa.hasJoker ? 1 : -1;
+      if ((pa.baseRank === '2') !== (pb.baseRank === '2')) return pa.baseRank === '2' ? 1 : -1;
+      // Prefer larger count of low cards to shed cards faster
+      if (pa.baseWeight !== pb.baseWeight) return pa.baseWeight - pb.baseWeight;
+      return b.length - a.length;
+    });
+
+    if (skills.guardFinish && !sub.mustHangJoker) {
+      // A small joker controls a whole low group while the big one guards the last three.
+      const small = player.hand.find(c => c.rank === 'SJ');
+      const big = player.hand.some(c => c.rank === 'BJ');
+      const plain = candidates.filter(cards => cards[0]!.weight < 15);
+      if (small && big && plain.length === 2) {
+        return { type: 'PLAY_CARDS', cardIds: [...plain[0]!, small].map(c => c.id) };
+      }
+    }
+
+    if (skills.countCards && !sub.mustHangJoker && candidates.length > 1 && candidates.length <= 4) {
+      // Keep an unanswerable group for the penultimate play.
+      const loose = candidates.find(cards => !isSafe(state, seat, cards));
+      if (loose) return { type: 'PLAY_CARDS', cardIds: loose.map(c => c.id) };
+    }
+    return { type: 'PLAY_CARDS', cardIds: candidates[0]!.map((c) => c.id) };
+  }
+
+  // 4. Responding to existing play
+  const prevParsed = parsePlay(sub.lastPlay.cards, rules);
+  if (!prevParsed) return { type: 'PASS' };
+
+  const isBurn = sub.kind === 'BURN_WINDOW';
+  const beating = findBeatingPlays(player.hand, prevParsed, rules, {
+    fourLocked, exemptBieSan: player.exemptBieSan,
+    mustHangJoker: false,
+    reserveOneJokerForNextHand: isBurn && rules.shaoPai.mustHangJokerEveryHand,
+    maxResults: isBurn ? Infinity : 24,
+  });
+  return chooseReply(state, seat, beating, skills, replies);
+}

@@ -5,8 +5,9 @@ function center(element: Element) {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
-const travelMs = 510;
-const spreadMs = 410;
+const travelMs = 450;
+const landMs = 180;
+const sweepMs = 1000;
 
 export function OpeningDeal() {
   const layer = useRef<HTMLDivElement>(null);
@@ -21,12 +22,12 @@ export function OpeningDeal() {
 
     // Read the final layout once. Only backs fly to the other seats.
     const origin = center(deck);
-    const hand = center(rack);
-    const cards = Array.from(rack.querySelectorAll('[data-card]'), card => ({ card, ...center(card) }));
+    const cards = Array.from(rack.querySelectorAll('[data-card]'));
     if (!cards.length) return;
+    const firstCard = center(cards[0]!);
     const seats = Array.from(deck.children, (back, i) => {
       const target = layout.querySelector(`[data-seat="${i}"] .avatar`);
-      return { back, ...(i && target ? center(target) : hand) };
+      return { back, ...(i && target ? center(target) : firstCard) };
     });
     const flights = seats.map(({ back, x, y }, i) => {
       const dx = x - origin.x;
@@ -40,22 +41,23 @@ export function OpeningDeal() {
       ], { id: 'deal-back', duration: travelMs, delay: i * 19, easing: 'ease-in-out' });
     });
 
-    // Every face is already mounted. Spread the entire hand on the same frame,
-    // independently of deck count, without moving the selectable buttons in layout.
-    const spread = cards.map(({ card, x, y }) => card.animate([
-      { transform: `translate(${hand.x - x}px, ${hand.y - y}px) scale(.75)`, opacity: 0 },
-      { opacity: 1, offset: .16 },
-      { transform: `translate(${(hand.x - x) * .36}px, ${(hand.y - y) * .45 - 6}px) scale(.95)`, offset: .5 },
-      { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+    // DOM order follows the rows of the sorted hand. Reserve every slot up
+    // front and cap the sweep at one second even with six decks.
+    rack.classList.add('dealing');
+    const stepMs = Math.min(30, sweepMs / Math.max(1, cards.length - 1));
+    const spread = cards.map((card, i) => card.animate([
+      { transform: 'translate(40%, -30%) rotate(9deg) scale(.86)', opacity: 0, visibility: 'hidden' },
+      { opacity: 1, visibility: 'visible', offset: .32 },
+      { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1, visibility: 'visible' },
     ], {
-      id: 'deal-hand', delay: travelMs - 100, duration: spreadMs,
-      easing: 'cubic-bezier(.26,.66,.32,1)', fill: 'backwards',
+      id: 'deal-hand', delay: travelMs - 90 + i * stepMs, duration: landMs,
+      easing: 'cubic-bezier(.22,.65,.32,1)', fill: 'backwards',
     }));
 
     const finish = () => setDone(true);
     const controller = new AbortController();
     const options = { signal: controller.signal };
-    spread[0]!.onfinish = finish;
+    spread[spread.length - 1]!.onfinish = finish;
     window.addEventListener('pointerdown', finish, { ...options, capture: true });
     window.addEventListener('keydown', finish, options);
     window.addEventListener('resize', finish, options);
@@ -64,6 +66,7 @@ export function OpeningDeal() {
     return () => {
       controller.abort();
       for (const animation of [...flights, ...spread]) animation.cancel();
+      rack.classList.remove('dealing');
     };
   }, [done]);
 

@@ -344,6 +344,8 @@
   background: url('./assets/qilu-tide.svg') center bottom / 100% 19% no-repeat;
 }
 .opening-deal > span::before { transform: rotate(180deg); }
+/* Let the table clip flying cards without adding a scrollbar to the rack. */
+.table-controls .hand-rack.dealing { overflow: visible; }
 
 /* 齐鲁风物. The index is the same print on every surface. */
 .qilu-card {

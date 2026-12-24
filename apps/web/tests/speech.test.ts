@@ -36,8 +36,8 @@ it('has recordings for all counts supported by six decks, including hanging mult
 
 it('follows the bot through seat swaps and never speaks for a human in trustee mode', () => {
   const view = { seats: [
-    { isBot: false, nickname: '济南快手', trustee: true },
-    { isBot: true, nickname: '烟台大姐(AI)' },
+    { isBot: false, nickname: '李清照', trustee: true },
+    { isBot: true, nickname: '吕雉' },
   ] } as PlayerTableView;
   expect(reaction(view, [{ type: 'POINT_OPENED', seat: 0, viaBurn: false }], 9, false)).toBeUndefined();
   expect(reaction(view, [

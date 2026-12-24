@@ -30,6 +30,28 @@ function setup(withGuest = false, playing = true) {
   return { room, manager, views, changed };
 }
 
+it('keeps historical names and bot identities unique after swaps and replacements', () => {
+  const { room, manager, views } = setup(true, false);
+  expect(room.seats.slice(2).map(s => s.nickname)).toEqual(['秦琼', '吕雉', '王羲之', '鲁班']);
+  room.swapSeat('host', 2);
+  room.setReady('guest', true);
+  room.setReady('host', true);
+  manager.leaveRoom('host');
+  const seats = views.at(-1)!.seats;
+  expect(seats[0].nickname).toBe('秦琼');
+  expect(seats[1].nickname).toBe('牌友');
+  expect(seats[2].nickname).toBe('唐赛儿');
+  expect(new Set(seats.map(s => s.playerId)).size).toBe(6);
+});
+
+it('reserves the human nickname when it matches a bot', () => {
+  const manager = new RoomManager(createDb(':memory:'), vi.fn(), vi.fn());
+  const room = manager.createRoom('host', '李清照', '牌桌', RULE_PRESETS[0]!.id);
+  room.fillBots();
+  expect(room.seats[0]).toMatchObject({ nickname: '李清照', isBot: false });
+  expect(new Set(room.seats.map(s => s.nickname)).size).toBe(6);
+});
+
 it.each(['waiting', 'playing', 'settled'])('last explicit exit removes a %s room and stops its timers', phase => {
   const { manager, room, views, changed } = setup(false, phase !== 'waiting');
   if (phase === 'settled') {

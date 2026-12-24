@@ -48,6 +48,16 @@ export const BotTurnSecondsSchema = z.number().refine(
 
 export const AVATAR_COUNT = 18;
 
+// The position in this list is the voice track, independent of seat changes.
+export const BOT_PROFILES = [
+  { nickname: '唐赛儿', avatar: 9 },
+  { nickname: '李清照', avatar: 11 },
+  { nickname: '秦琼', avatar: 6 },
+  { nickname: '吕雉', avatar: 7 },
+  { nickname: '王羲之', avatar: 8 },
+  { nickname: '鲁班', avatar: 10 },
+] as const;
+
 export const C2SMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('auth:guest'),

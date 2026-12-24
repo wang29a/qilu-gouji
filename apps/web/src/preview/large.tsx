@@ -1,6 +1,6 @@
 import { ThemeProvider } from '../components/ThemeSwitch.js';
 import { applyAction, botPauseMs, chooseBotAction, createMatchState, projectStateForSeat, type SeatInput } from '@gouji/engine';
-import { AVATAR_COUNT, BOT_TURN_SECONDS, PRESET_SHANDONG_BIESAN as rules, type GameAction, type SeatIndex } from '@gouji/shared';
+import { AVATAR_COUNT, BOT_PROFILES, BOT_TURN_SECONDS, PRESET_SHANDONG_BIESAN as rules, type GameAction, type SeatIndex } from '@gouji/shared';
 import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../App.js';
@@ -13,8 +13,8 @@ import '../daylight.css';
 
 // Local playable layout preview. Keep the network client disconnected and start
 // on the same decision each time for side-by-side comparisons across devices.
-const seats = ['齐鲁牌友', '菏泽春色', '潍坊纸鸢', '青岛海风', '淄博老张', '泉城听雨']
-  .map((nickname, i) => ({ seat: i as SeatIndex, playerId: String(i), nickname, isBot: i !== 0 })) as
+const seats = BOT_PROFILES
+  .map(({ nickname }, i) => ({ seat: i as SeatIndex, playerId: String(i), nickname, isBot: i !== 0 })) as
   [SeatInput, SeatInput, SeatInput, SeatInput, SeatInput, SeatInput];
 let { state } = createMatchState({ matchId: 'large-hand', rules, seats, seed: 146090 });
 for (const rank of ['5', '8', '10', 'J']) {
@@ -73,7 +73,7 @@ useGameStore.setState({
         roomId: 'preview', botLevel: 'regular', botTurnSeconds: BOT_TURN_SECONDS.default, hostId: '0', name: '大牌试玩', rules, status: 'PLAYING',
         seats: state.seats.map(s => ({
           seat: s.seat, team: s.team, playerId: s.playerId, nickname: s.nickname,
-          avatar: s.seat === 0 ? avatar : avatar === 6 + s.seat ? s.seat : 6 + s.seat,
+          avatar: s.seat === 0 ? avatar : avatar === BOT_PROFILES[s.seat].avatar ? s.seat : BOT_PROFILES[s.seat].avatar,
           isBot: s.isBot, ready: true, connected: true,
         })),
       },

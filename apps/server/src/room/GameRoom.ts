@@ -7,7 +7,7 @@ import {
   teamOf,
   type GameState,
 } from '@gouji/engine';
-import { AVATAR_COUNT, BOT_TURN_SECONDS, DEFAULT_BOT_LEVEL, type BotLevel, type BotTurnSeconds } from '@gouji/shared';
+import { AVATAR_COUNT, BOT_PROFILES, BOT_TURN_SECONDS, DEFAULT_BOT_LEVEL, type BotLevel, type BotTurnSeconds } from '@gouji/shared';
 import type {
   GameAction,
   PublicGameEvent,
@@ -23,10 +23,6 @@ import { randomUUID } from 'node:crypto';
 import type { AppDb } from '../db/schema.js';
 
 export type SendToPlayerFn = (playerId: string, msg: S2CMessage) => void;
-
-const BOT_NAMES = ['青岛老炮', '济南快手', '泰山稳哥', '烟台大姐', '威海小王', '淄博牌神'];
-
-const BOT_AVATARS = [9, 11, 6, 7, 8, 10];
 
 export class GameRoom {
   public readonly roomId: string;
@@ -218,12 +214,18 @@ export class GameRoom {
   }
 
   private createBot(seat: SeatIndex) {
-    const used = new Set(this.seats.filter(s => s.seat !== seat).map(s => s.avatar));
-    let avatar = BOT_AVATARS[seat]!;
-    while (used.has(avatar)) avatar = (avatar + 1) % AVATAR_COUNT;
+    const others = this.seats.filter(s => s.seat !== seat && s.playerId !== null);
+    // A player can swap with a bot and later leave its original seat.
+    let profile: number = seat;
+    while (others.some(s => s.nickname === BOT_PROFILES[profile]!.nickname)) {
+      profile = (profile + 1) % BOT_PROFILES.length;
+    }
+    const { nickname, avatar: preferred } = BOT_PROFILES[profile]!;
+    let avatar: number = preferred;
+    while (others.some(s => s.avatar === avatar)) avatar = (avatar + 1) % AVATAR_COUNT;
     return {
-      seat, team: teamOf(seat), playerId: `bot_${this.roomId}_${seat}`,
-      nickname: `${BOT_NAMES[seat]}(AI)`, avatar, isBot: true, ready: true, connected: true,
+      seat, team: teamOf(seat), playerId: `bot_${this.roomId}_${profile}`,
+      nickname, avatar, isBot: true, ready: true, connected: true,
     };
   }
 

@@ -39,6 +39,7 @@ export function WaitingRoom({ room }: { room: RoomSnapshot }) {
                     <span className="truncate text-sm font-semibold" title={s.nickname ?? undefined}>
                       {s.nickname || '空位'}
                     </span>
+                    {s.isBot && <span className="text-xs text-slate-400">AI</span>}
                   </div>
                   <div className="flex min-h-8 items-center gap-2 text-xs">
                     {s.ready && <span className="flex items-center gap-1 text-emerald-300">

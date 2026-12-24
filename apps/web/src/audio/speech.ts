@@ -1,4 +1,4 @@
-import { ALL_RANKS_ASC, type Card, type PlayerTableView, type PublicGameEvent, type SeatIndex } from '@gouji/shared';
+import { ALL_RANKS_ASC, BOT_PROFILES, type Card, type PlayerTableView, type PublicGameEvent, type SeatIndex } from '@gouji/shared';
 
 export interface SpeechOptions {
   calls: boolean;
@@ -31,12 +31,10 @@ export function cardCall(cards: readonly Pick<Card, 'rank'>[], ace: SpeechOption
   return words;
 }
 
-const cast = ['青岛老炮', '济南快手', '泰山稳哥', '烟台大姐', '威海小王', '淄博牌神'];
-
 export function botVoice(view: PlayerTableView, seat: SeatIndex) {
   const player = view.seats[seat];
   if (!player.isBot) return;
-  const index = cast.indexOf(player.nickname.replace(/\(AI\)$/, ''));
+  const index = BOT_PROFILES.findIndex(bot => bot.nickname === player.nickname);
   return index < 0 ? seat : index;
 }
 

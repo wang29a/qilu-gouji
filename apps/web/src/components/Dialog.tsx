@@ -20,6 +20,7 @@ export function Dialog({ label, children, onClose, drawer }: DialogProps) {
       className={drawer ? 'overlay drawer' : 'overlay'}
       onCancel={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         onClose?.();
       }}
       onClick={(event) => {

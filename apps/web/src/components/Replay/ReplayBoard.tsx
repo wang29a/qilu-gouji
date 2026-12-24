@@ -1,13 +1,21 @@
+import { CourtBook } from '../Hand/CourtBook.js';
+import { portraitIndex } from '../Hand/court.js';
 import { BOT_LEVEL_NAMES, type ReplayView } from '@gouji/shared';
 import { Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { PracticeBoard } from './PracticeBoard.js';
 import { Avatar } from '../Avatar.js';
 import { SpectatorHand } from '../Hand/HandRows.js';
 import { describeCards, describeStep, frame, highlight, relation } from './review.js';
 
-export function ReplayBoard({ game, initial = 0 }: { game: ReplayView; initial?: number }) {
+export function ReplayBoard({ game, initial = 0, blind }: { game: ReplayView; initial?: number; blind?: boolean }) {
   const { summary, steps, viewer, players, partial } = game;
+  const [book, setBook] = useState(false);
   const [index, setIndex] = useState(initial);
+  const [practice, setPractice] = useState<number | undefined>(() => {
+    const first = steps.findIndex(s => s.seat === viewer);
+    return blind && game.rules && game.settlement && !partial && first >= 0 ? first : undefined;
+  });
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [opening, setOpening] = useState(false);
@@ -38,12 +46,23 @@ export function ReplayBoard({ game, initial = 0 }: { game: ReplayView; initial?:
     const box = timeline.current;
     const row = box && (box.querySelector<HTMLElement>('[aria-current=true]') ??
       [...box.querySelectorAll<HTMLButtonElement>('button')].reverse().find(el => Number(el.value) <= index));
-    if (box && row) box.scrollTop = row.offsetTop - box.clientHeight / 2 + row.clientHeight / 2;
-    else if (box) box.scrollTop = 0;
-  }, [index, filter, showLog]);
+    if (!box) return;
+    // The dialog may not have opened yet on a direct jump from the report.
+    const center = () => {
+      if (box.clientHeight) box.scrollTop = row ? row.offsetTop - (box.clientHeight - row.clientHeight) / 2 : 0;
+    };
+    center();
+    const resize = new ResizeObserver(center);
+    resize.observe(box);
+    return () => resize.disconnect();
+  }, [index, filter, showLog, practice]);
+  if (practice != null) return <PracticeBoard game={game} start={practice} back={() => setPractice(undefined)} />;
+  const mine = steps.flatMap((s,i) => s.seat === viewer ? [i] : []);
+  const decision = mine.find(i => i >= index-1) ?? mine.at(-1);
   const order = [0,3,2,4,1,5].map(n => (viewer + n) % 6);
   const rows = steps.flatMap((s,i) => {
     if (filter === 'keys' && (!notes[i] || notes[i] === '对头交锋')) return [];
+    if (filter === 'mine' && s.seat !== viewer) return [];
     if (filter === 'duel' && s.seat !== viewer && s.seat !== opponent) return [];
     return [<button type="button" key={i} value={i+1} aria-current={i + 1 === index} onClick={() => jump(i+1)}>
       <small>{i+1}</small><span>{names[s.seat]}</span><strong>{describeStep(s)}</strong>
@@ -51,10 +70,18 @@ export function ReplayBoard({ game, initial = 0 }: { game: ReplayView; initial?:
     </button>];
   });
 
+  const handOptions = <>
+        <button aria-pressed={!opening} onClick={() => setOpening(false)}>当前</button>
+        <button aria-pressed={opening} onClick={() => setOpening(true)}>{partial ? '全部已知' : '起手'}</button>
+  </>;
   return <div className="replay-board" data-log={showLog}>
+    {book && <CourtBook initial={portraitIndex(lastPlay?.cards ?? [])} close={() => setBook(false)}/>}
     <div className="review-meta">
       <strong>{summary.room} {summary.round ? '· 第 ' + summary.round + ' 局' : ''}</strong>
       <span>{summary.rules} {summary.level && BOT_LEVEL_NAMES[summary.level] + ' AI'}</span>
+      {game.settlement && !partial && decision != null && (game.rules && summary.level ?
+        <button className="primary" onClick={() => { setPlaying(false); setPractice(decision); }}>换一手</button>
+        : <small>旧局未保存完整规则</small>)}
       <b>{summary.winner == null ? '未完局' : summary.winner === viewer % 2 ? '本方胜' : '本方负'}</b>
     </div>
     {partial && <div className="review-warning">旧局仅显示已出的牌，暂以 1 号位为我。</div>}
@@ -76,6 +103,7 @@ export function ReplayBoard({ game, initial = 0 }: { game: ReplayView; initial?:
           <button type="button" onClick={() => setSpeed(speed === 1 ? 2 : speed === 2 ? 4 : 1)}>{speed}×</button>
         </div>
         <div className="review-buttons">
+          <button onClick={() => { setPlaying(false); setBook(true); }}>图鉴</button>
           <button aria-label="回到开局" disabled={!index} onClick={() => jump(0)}><SkipBack size={16}/></button>
           <button aria-label="上一步" disabled={!index} onClick={() => jump(adjacent(-1))}><StepBack size={17}/></button>
           <button className="review-start" aria-label={playing ? '暂停回放' : '播放回放'} onClick={() => {
@@ -91,11 +119,11 @@ export function ReplayBoard({ game, initial = 0 }: { game: ReplayView; initial?:
     <div className="review-tabs">
       <button aria-pressed={!showLog} onClick={() => setShowLog(false)}>六家手牌</button>
       <button aria-pressed={showLog} onClick={() => setShowLog(true)}>出牌记录</button>
+      {!showLog && <div className="hand-options">{handOptions}</div>}
     </div>
     <section className="review-hands">
       <div className="review-options"><strong>六家手牌</strong>
-        <button aria-pressed={!opening} onClick={() => setOpening(false)}>当前</button>
-        <button aria-pressed={opening} onClick={() => setOpening(true)}>{partial ? '全部已知' : '起手'}</button>
+        {handOptions}
       </div>
       {order.map(seat => {
         const player = players[seat];
@@ -118,7 +146,7 @@ export function ReplayBoard({ game, initial = 0 }: { game: ReplayView; initial?:
     </section>
     <aside className="review-log">
       <div className="review-options">
-        {Object.entries({all:'全部', keys:'关键回合', duel:'我和对头'}).map(([key,label]) =>
+        {Object.entries({all:'全部', keys:'关键', mine:'我的', duel:'对头'}).map(([key,label]) =>
           <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>)}
       </div>
       <div ref={timeline} className="review-list">{rows.length ? rows : <p>暂无相关记录</p>}</div>

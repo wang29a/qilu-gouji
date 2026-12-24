@@ -1,14 +1,18 @@
+import { marksFor, type InkMark } from '../components/Table/ink.js';
 import type {
   BotLevel,
   BotTurnSeconds,
   GameAction,
   PlayerTableView,
   PublicGameEvent,
-  RoomSnapshot,
+  RoomSnapshot, RoomPreview,
   RoomSummary,
   RuleConfigOverrides,
   S2CMessage,
   SeatIndex,
+  SoloSummary,
+  SeriesMode,
+  WatchSpeed,
 } from '@gouji/shared';
 import { create } from 'zustand';
 import { suggestedTribute } from '@gouji/engine';
@@ -21,6 +25,7 @@ interface BannerItem {
   id: number;
   text: string;
   tone: 'info' | 'warn' | 'fire' | 'success';
+  marks: InkMark[];
 }
 
 interface GameStoreState {
@@ -30,6 +35,10 @@ interface GameStoreState {
   avatar: number;
   token: string | null;
   rooms: RoomSummary[];
+  preview?: { roomId: string; preview: RoomPreview | null };
+  inspectRoom: (roomId: string) => void;
+  answerSwap: (id: string, accept: boolean) => void;
+  saves: SoloSummary[];
   roomSnapshot: RoomSnapshot | null;
   tableView: PlayerTableView | null;
   dealMatchId: string | null;
@@ -42,7 +51,11 @@ interface GameStoreState {
   initConnection: () => void;
   loginGuest: (nickname: string, avatar: number) => void;
   refreshRooms: () => void;
-  createRoom: (name: string, presetId: string, overrides?: RuleConfigOverrides, botLevel?: BotLevel, botTurnSeconds?: BotTurnSeconds) => void;
+  createRoom: (name: string, presetId: string, overrides?: RuleConfigOverrides, botLevel?: BotLevel, botTurnSeconds?: BotTurnSeconds, seriesMode?: SeriesMode, solo?: boolean, privateRoom?: boolean) => void;
+  saveExit: () => void;
+  resume: (roomId: string) => void;
+  deleteSave: (roomId: string) => void;
+  setWatchSpeed: (speed: WatchSpeed | 'finish') => void;
   joinRoom: (roomId: string, preferredSeat?: SeatIndex) => void;
   leaveRoom: () => void;
   swapSeat: (targetSeat: SeatIndex) => void;
@@ -64,13 +77,13 @@ let wsClient: WsClient | null = null;
 let bannerSeq = 1;
 
 function clearedRoom() {
-  return { roomSnapshot: null, tableView: null, dealMatchId: null, selectedCardIds: [], banners: [], seq: 0 };
+  return { preview: undefined, roomSnapshot: null, tableView: null, dealMatchId: null, selectedCardIds: [], banners: [], seq: 0 };
 }
 
 const STORAGE_TOKEN_KEY = 'gouji_guest_token';
 const STORAGE_NICK_KEY = 'gouji_guest_nickname';
 
-function eventToBanner(ev: PublicGameEvent, view: PlayerTableView | null): Omit<BannerItem, 'id'> | null {
+function eventToBanner(ev: PublicGameEvent, view: PlayerTableView | null): Omit<BannerItem, 'id' | 'marks'> | null {
   const nameOf = (s: SeatIndex) => view ? tableName(view.seats[s]) : `${s + 1}号位`;
   switch (ev.type) {
     case 'MEN_EXECUTED':
@@ -100,6 +113,13 @@ function eventToBanner(ev: PublicGameEvent, view: PlayerTableView | null): Omit<
   }
 }
 
+export function turnBanners(events: PublicGameEvent[], view: PlayerTableView): BannerItem[] {
+  return events.flatMap(ev => {
+    const entry = eventToBanner(ev, view);
+    return entry ? [{ ...entry, id: bannerSeq++, marks: marksFor(ev) }] : [];
+  });
+}
+
 export const useGameStore = create<GameStoreState>((set, get) => ({
   connected: false,
   playerId: null,
@@ -107,6 +127,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   avatar: 0,
   token: localStorage.getItem(STORAGE_TOKEN_KEY),
   rooms: [],
+  saves: [],
   roomSnapshot: null,
   tableView: null,
   dealMatchId: null,
@@ -135,12 +156,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             });
             break;
 
+          case 'lobby:saves':
+            set({ saves: msg.saves });
+            break;
+          case 'lobby:preview':
+            set({ preview: msg });
+            break;
           case 'lobby:rooms':
             set({ rooms: msg.rooms });
             break;
 
           case 'room:snapshot':
-            set({ roomSnapshot: msg.room });
+            if (location.hash.startsWith('#room=')) history.replaceState(history.state, '', location.pathname);
+            set({ roomSnapshot: msg.room, preview: undefined });
             break;
 
           case 'room:left':
@@ -156,9 +184,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             const dealMatchId = msg.seq === 0 && !msg.view.soloPause?.paused &&
               (started || before.dealMatchId === msg.view.matchId) ? msg.view.matchId : null;
             if (started && dealMatchId && dealMatchId !== before.dealMatchId) soundEngine.playDeal();
-            if (pending?.seq === msg.seq && msg.seq === before.seq + 1 &&
+            if ((msg.view.watchSpeed ?? 1) === 1 && pending?.seq === msg.seq && msg.seq === before.seq + 1 &&
                 before.tableView?.matchId === msg.view.matchId) {
               soundEngine.speakTurn(msg.view, msg.seq, pending.events, before.tableView.turnSubState.kind === 'GOUJI_OPPONENT');
+            }
+            // Pair events with their own view. Reconnection snapshots and fast-forward
+            // cannot trigger a delayed seat effect or announce a stale play.
+            const continuous = pending?.seq === msg.seq && msg.seq === before.seq + 1 &&
+              before.tableView?.matchId === msg.view.matchId && !msg.view.soloPause?.paused &&
+              (msg.view.watchSpeed ?? 1) === 1 && msg.view.phase === 'PLAYING' && !document.hidden;
+            const banners = continuous && pending ? turnBanners(pending.events, msg.view) :
+              before.seq === msg.seq && before.tableView?.matchId === msg.view.matchId &&
+              !msg.view.soloPause?.paused && (msg.view.watchSpeed ?? 1) === 1 ? before.banners : [];
+            if (banners.length && banners !== before.banners) {
+              const id = banners[0].id;
+              setTimeout(() => { if (get().banners[0]?.id === id) set({ banners: [] }); }, 3500);
             }
             pending = undefined;
             const finishedTurn = before.tableView?.turnSubState.actor === msg.view.viewerSeat &&
@@ -171,7 +211,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
               : opening ? msg.view.myHand.filter(c => c.rank === '4').map(c => c.id)
               : finishedTurn || before.tableView?.matchId !== msg.view.matchId
               ? [] : before.selectedCardIds.filter((id) => validIds.has(id));
-            set({ tableView: msg.view, dealMatchId, seq: msg.seq, selectedCardIds: filteredSel });
+            set({ tableView: msg.view, banners, dealMatchId, seq: msg.seq, selectedCardIds: filteredSel });
             break;
           }
 
@@ -180,22 +220,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             const nextTurn = view?.phase === 'PLAYING' && !view.soloPause?.paused && msg.seq === get().seq + 1;
             pending = msg.seq === 0 || nextTurn ? msg : undefined;
             if (view) soundEngine.playEvents(msg.events, view.turnSubState.kind === 'GOUJI_OPPONENT');
-            const newBanners: BannerItem[] = [];
-            for (const ev of msg.events) {
-              const b = eventToBanner(ev, view);
-              if (b) {
-                newBanners.push({ id: bannerSeq++, ...b });
-              }
-            }
-            // Clear previous notices even when the new action needs no banner.
-            set({ banners: newBanners });
-            if (newBanners.length > 0) {
-              for (const b of newBanners) {
-                setTimeout(() => {
-                  set((s) => ({ banners: s.banners.filter((x) => x.id !== b.id) }));
-                }, 3500);
-              }
-            }
             break;
           }
 
@@ -209,7 +233,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       },
       (connected) => {
         pending = undefined;
-        set({ connected });
+        set({ connected, ...(!connected && { banners: [] }) });
         if (connected) {
           const { nickname, token } = get();
           if (nickname && token) {
@@ -230,17 +254,33 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   refreshRooms: () => wsClient?.send({ type: 'lobby:list_rooms' }),
 
-  createRoom: (name, presetId, customOverrides, botLevel, botTurnSeconds) => {
+  createRoom: (name, presetId, customOverrides, botLevel, botTurnSeconds, seriesMode, solo, privateRoom) => {
     wsClient?.send({
       type: 'lobby:create_room',
       name,
       presetId,
       botLevel,
-      botTurnSeconds,
+      botTurnSeconds, seriesMode, solo, privateRoom,
       customOverrides: customOverrides as Record<string, unknown> | undefined,
     });
   },
 
+  saveExit: () => {
+    const v = get().tableView;
+    if (v?.canSave) wsClient?.send({ type: 'room:save_exit', matchId: v.matchId });
+  },
+  resume: roomId => wsClient?.send({ type: 'lobby:resume', roomId }),
+  deleteSave: roomId => wsClient?.send({ type: 'lobby:delete_save', roomId }),
+  setWatchSpeed: speed => {
+    const v = get().tableView;
+    if (v?.watchSpeed) wsClient?.send({ type: 'game:watch', matchId: v.matchId, speed });
+  },
+
+  inspectRoom: roomId => {
+    set({ preview: undefined, errorMsg: null });
+    wsClient?.send({ type: 'lobby:preview', roomId });
+  },
+  answerSwap: (id, accept) => wsClient?.send({ type: 'room:answer_swap', id, accept }),
   joinRoom: (roomId, preferredSeat) => {
     wsClient?.send({ type: 'lobby:join_room', roomId, preferredSeat });
   },

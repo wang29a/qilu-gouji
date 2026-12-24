@@ -1,7 +1,8 @@
-import { canForfeitPoint, hasOpeningGroup, findBeatingPlays, findLeadPlays, parsePlay, returnableCards, suggestedTribute } from '@gouji/engine';
+import { canForfeitPoint, returnableCards, suggestedTribute } from '@gouji/engine';
 import type { PlayerTableView } from '@gouji/shared';
 import { Flame, HelpCircle, Play, ShieldAlert, SkipForward } from 'lucide-react';
 import { burnActionLabel } from '../Table/tableLabels.js';
+import { nextSuggestion, selectionIssue, suggestedPlays } from './decision.js';
 import { useMemo } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 
@@ -26,6 +27,9 @@ export function ActionBar({ view }: ActionBarProps) {
     t.toSeat === view.viewerSeat ? n + t.count - t.returnedCount : n, 0);
   const mayForfeit = canForfeitPoint(view, view.viewerSeat);
   const forfeiting = mayForfeit && selectedCards.some(c => c.rank === '4');
+  const issue = selectionIssue(view, selectedCards);
+  const suggestions = useMemo(() => suggestedPlays(view), [view]);
+  const noHint = view.phase === 'PLAYING' && suggestions.length === 0;
   const handleHint = () => {
     if (view.phase === 'TRIBUTING') {
       setSelectedCardIds(payment.map(c => c.id));
@@ -38,27 +42,8 @@ export function ActionBar({ view }: ActionBarProps) {
       return;
     }
 
-    if (view.turnSubState.kind === 'LEAD') {
-      const plays = findLeadPlays(view.myHand, view.rules, {
-        fourLocked: view.fourLocked || (mayForfeit && hasOpeningGroup(view.myHand, view.rules)),
-        exemptBieSan: me.exemptBieSan,
-        mustHangJoker: view.turnSubState.mustHangJoker,
-      });
-      if (plays.length > 0) setSelectedCardIds(plays[0]!.map((c) => c.id));
-      return;
-    }
-
-    if (view.currentTrick.lastPlay) {
-      const prev = parsePlay(view.currentTrick.lastPlay.cards, view.rules);
-      if (!prev) return;
-      const beats = findBeatingPlays(view.myHand, prev, view.rules, {
-        fourLocked: view.fourLocked, exemptBieSan: me.exemptBieSan,
-        mustHangJoker: false,
-        reserveOneJokerForNextHand:
-          view.turnSubState.kind === 'BURN_WINDOW' && view.rules.shaoPai.mustHangJokerEveryHand,
-      });
-      if (beats.length > 0) setSelectedCardIds(beats[0]!.map((c) => c.id));
-    }
+    const next = nextSuggestion(suggestions, selectedCards);
+    if (next) setSelectedCardIds(next.map(card => card.id));
   };
 
   if (view.soloPause?.paused) {
@@ -70,7 +55,8 @@ export function ActionBar({ view }: ActionBarProps) {
   }
 
   return (
-    <div className="play-actions flex min-h-12 flex-wrap items-center justify-center gap-2 py-1">
+    <div className="play-actions flex min-h-12 flex-wrap items-center justify-center gap-2 py-1"
+      data-deciding={isMyTurn} data-burn={allowed.has('BURN_PLAY')}>
       {allowed.has('SUBMIT_TRIBUTE') && (
         <button
           type="button"
@@ -97,11 +83,14 @@ export function ActionBar({ view }: ActionBarProps) {
         <button
           type="button"
           onClick={() => sendGameAction({ type: 'PLAY_CARDS', cardIds: selectedCardIds })}
-          disabled={selectedCards.length === 0}
+          disabled={!selectedCards.length || !!issue}
+          aria-live="polite"
+          data-issue={issue}
+          title={issue}
           className="gold"
         >
-          <Play className="h-4 w-4" />
-          {opening ? '发 4 开点' : forfeiting ? '发 4 弃点' : view.turnSubState.mustHangJoker ? '出牌 (需挂王)' : burnActionLabel(view) ?? '出牌'}
+          {!issue && <Play className="h-4 w-4" />}
+          {issue ?? (opening ? '发 4 开点' : forfeiting ? '发 4 弃点' : view.turnSubState.mustHangJoker ? '挂王出牌' : burnActionLabel(view) ?? '出牌')}
         </button>
       )}
 
@@ -111,11 +100,14 @@ export function ActionBar({ view }: ActionBarProps) {
           onClick={() =>
             sendGameAction({ type: 'PLAY_CARDS', cardIds: selectedCardIds, asBurn: true })
           }
-          disabled={selectedCards.length === 0}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-rose-600 px-5 py-2 text-sm font-bold text-white shadow-lg hover:brightness-110 disabled:opacity-40"
+          disabled={!selectedCards.length || !!issue}
+          aria-live="polite"
+          data-issue={issue}
+          title={issue}
+          className="burn-command inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-rose-600 px-5 py-2 text-sm font-bold text-white shadow-lg hover:brightness-110 disabled:opacity-40"
         >
-          <Flame className="h-4 w-4" />
-          {burnActionLabel(view) ?? '烧牌'}
+          {!issue && <Flame className="h-4 w-4" />}
+          {issue ?? burnActionLabel(view) ?? '烧牌'}
         </button>
       )}
 
@@ -134,7 +126,7 @@ export function ActionBar({ view }: ActionBarProps) {
         <button
           type="button"
           onClick={() => sendGameAction({ type: 'PASS' })}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-700 px-4 py-2 text-sm font-semibold text-slate-100 hover:bg-slate-600"
+          className="table-secondary inline-flex items-center gap-1.5 rounded-xl bg-slate-700 px-4 py-2 text-sm font-semibold text-slate-100 hover:bg-slate-600"
         >
           <SkipForward className="h-4 w-4" />
           过
@@ -145,17 +137,20 @@ export function ActionBar({ view }: ActionBarProps) {
         <button
           type="button"
           onClick={handleHint}
-          className="inline-flex items-center gap-1 rounded-xl bg-amber-500/20 px-3.5 py-2 text-sm font-semibold text-amber-300 ring-1 ring-amber-400/50 hover:bg-amber-500/30"
+          disabled={noHint}
+          title={noHint ? '暂无建议，可自行选牌' : suggestions.length > 1 ? '再次点击可换一组牌' : '提示'}
+          className="table-secondary inline-flex items-center gap-1 rounded-xl bg-amber-500/20 px-3.5 py-2 text-sm font-semibold text-amber-300 ring-1 ring-amber-400/50 hover:bg-amber-500/30"
         >
-          <HelpCircle className="h-4 w-4" />
-          提示
+          {!noHint && <HelpCircle className="h-4 w-4" />}
+          {noHint ? '无提示' : '提示'}
         </button>
       )}
 
       <button
         type="button"
         onClick={() => toggleTrustee(!me.trustee)}
-        className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+        aria-pressed={me.trustee}
+        className={`trustee-control rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
           me.trustee
             ? 'bg-rose-500/25 text-rose-300 ring-1 ring-rose-400'
             : 'bg-slate-800 text-slate-300 hover:bg-slate-700'

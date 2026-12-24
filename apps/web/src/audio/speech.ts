@@ -1,3 +1,4 @@
+import { personality } from '../personality.js';
 import { ALL_RANKS_ASC, BOT_PROFILES, type Card, type PlayerTableView, type PublicGameEvent, type SeatIndex } from '@gouji/shared';
 
 export interface SpeechOptions {
@@ -39,13 +40,24 @@ export function botVoice(view: PlayerTableView, seat: SeatIndex) {
 }
 
 export function reaction(view: PlayerTableView, events: readonly PublicGameEvent[], seq: number, counter: boolean) {
+  function preferred(seat: SeatIndex, cue: string) {
+    return personality(view.seats[seat])?.cues.some(c => c === cue);
+  }
   function line(seat: SeatIndex, cue: string, cooldown = 3) {
     const voice = botVoice(view, seat);
-    if (voice !== undefined) return { key: voice + '-' + cue, cooldown };
+    if (voice === undefined) return;
+    const style = personality(view.seats[seat]);
+    // Spotlight characteristic moments. Give ordinary remarks more room.
+    if (preferred(seat, cue)) cooldown = 3;
+    else if (style && (cue === 'duel' || cue === 'counter' || cue === 'wind')) {
+      cooldown = style.trait === '沉静' ? 16 : 10;
+    } else if (style) cooldown = 5;
+    return { key: voice + '-' + cue, cooldown };
   }
 
   // Several outcomes can coincide. Select at most one speaker.
   const men = events.find(e => e.type === 'MEN_EXECUTED');
+  if (men && preferred(men.bySeat, 'trap')) return line(men.bySeat, 'trap');
   if (men) return line(men.victim, 'trapped') ?? line(men.bySeat, 'trap');
   const burn = events.find(e => e.type === 'BURN_SUCCEEDED' || e.type === 'BURN_FAILED' || e.type === 'BURN_STARTED');
   if (burn) return line(burn.burner, burn.type === 'BURN_SUCCEEDED' ? 'success' : burn.type === 'BURN_FAILED' ? 'fail' : 'burn');

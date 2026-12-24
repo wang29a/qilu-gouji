@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一桌山水 · 齐鲁够级界面设计</title>
+<style>
+@font-face{font-family:Title;src:url(../apps/web/public/ma-shan-zheng.woff2)}
+*{box-sizing:border-box}
+:root{--ink:#113d3c;--fine:#bda780;--script:Title,"STKaiti","Kaiti SC",KaiTi,serif;--song:"Songti SC",SimSun,serif}
+body{margin:0;color:var(--ink);background:#f6f3ea;font:15px/1.6 "PingFang SC","Microsoft YaHei",sans-serif}
+button{background:none;color:inherit;border:0;font:inherit;cursor:pointer;padding:0}
+button:focus-visible,a:focus-visible{outline:3px solid #d1672f;outline-offset:3px}
+main{width:min(94%,1240px);margin:auto;padding:20px 0 40px}
+header,nav,.themes,.tools,.swatches,.tabs,.action,.stageTop,.bottom,.row,.user,.cap{display:flex;align-items:center}
+header,.tools,.stageTop,.bottom,.row,.cap{justify-content:space-between}
+header{gap:12px;flex-wrap:wrap;margin-bottom:16px}
+h1,h2,p{margin:0}
+h1{font:normal 37px/1.3 var(--script);display:flex;align-items:center;gap:13px}
+h1 span{color:#916342;font:14px var(--song);letter-spacing:.13em;border-left:1px solid var(--fine);padding-left:15px}
+nav{gap:clamp(12px,2.5vw,34px)}
+nav button{padding:6px 3px;border-bottom:2px solid transparent}
+nav button[aria-pressed=true]{color:#9c3424;font-weight:700;border-bottom-color:#a8442c}
+.canvas{container-type:inline-size;overflow:hidden;border-radius:12px;background:#092f32;box-shadow:0 8px 22px #3929051a}
+.canvas img{width:100%;display:block}
+.stage{--panel:#062326f7;--text:#fff6db;--dim:#bddece;--edge:#bba66a;--name:#fff9e6;--veil:linear-gradient(#001b1e36,transparent 18%,transparent 54%,#001419c9);--bg:url(../apps/web/public/taishan.webp);--wash:#001b20;--shadow:#0011118f;--role:#66d6c2;position:relative;isolation:isolate;background:var(--bg) center/cover;height:max(510px,56.25cqw);color:var(--text);font-size:clamp(14px,1.4cqw,18px);overflow:hidden}
+.stage[data-theme=day]{--panel:#fffdf3fa;--text:#113c37;--name:#0b342e;--dim:#34645c;--edge:#956531;--bg:url(../apps/web/public/minghu.webp);--veil:linear-gradient(#fffdf1ba,transparent 25%,transparent 55%,#c2e5d78f);--wash:#184f48;--shadow:#2e49332b;--role:#12685f}
+.stage:before,.stage:after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none}
+.stage:before{background:var(--veil)}
+.stage:after{background:radial-gradient(ellipse at 50% 48%,transparent 12%,var(--wash) 79%);opacity:.25}
+.stage[data-theme=day]:after{opacity:.14}
+.stageTop{position:absolute;left:2.4%;right:2.4%;top:3.2%;font-size:.83em;letter-spacing:.06em}
+.brand{font:normal clamp(20px,2.7cqw,35px) var(--script);color:#ffe4a5;text-shadow:0 1px 7px #062728}
+[data-theme=day] .brand{color:#113c37;text-shadow:0 2px 7px white}
+.meta{background:var(--panel);border:1px solid var(--edge);padding:.24em .82em;border-radius:6px}
+.seat{position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%);text-align:center;display:grid;justify-items:center;width:clamp(78px,10.5cqw,132px);line-height:1.32}
+.face{display:inline-block;flex:none;border-radius:50%;width:clamp(50px,6.5cqw,84px);aspect-ratio:1;background:#faf0d6 var(--portrait) var(--col) 15% / 309% auto no-repeat;border:2px solid #ead5ac;box-shadow:0 2px 8px var(--shadow)}
+.seat strong{width:100%;border:1px solid var(--edge);border-radius:6px;background:var(--panel);padding:.24em .25em;margin-top:-.24em;z-index:1;font-weight:600;color:var(--name)}
+.seat small{display:block;color:var(--dim);font-size:max(11px,.76em);font-weight:400;margin-top:2px}
+.seat.active .face{outline:3px solid #ffcb69;outline-offset:2px;box-shadow:0 0 19px #ffb343aa}
+.seat em{position:absolute;top:-.95em;font-style:normal;font-size:max(12px,.78em);background:#105e58;color:#fff8dd;border:1px solid #8ed9c1;white-space:nowrap;letter-spacing:.06em;padding:2px 9px;border-radius:5px;z-index:2}
+.seat.active em,.gold{background:linear-gradient(#ffe8ab,#f2b64e);color:#452400;border-color:#ffdfa1}
+.seat.hot em{background:#ab3423;color:white;border-color:#ffc490}
+.mid,.rack,.action,.sheet,.room{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%)}
+.mid{text-align:center}
+.strip{display:flex;align-items:center;justify-content:center}
+.pc{width:clamp(47px,7.4cqw,97px);aspect-ratio:.7;flex:none;position:relative;border:1px solid #b9985c;border-radius:7%;background:linear-gradient(135deg,#fffdfa,#fff4d5);color:#062e2e;box-shadow:0 4px 8px var(--shadow);font:700 clamp(17px,2.55cqw,32px)/1 Georgia,serif;text-align:left;overflow:hidden}
+.pc+.pc{margin-left:-.39em}
+.pc i{position:absolute;inset:0;background:var(--portrait) var(--col) bottom/300% auto no-repeat;mask-image:radial-gradient(ellipse 40% 74% at 0 0,transparent 71%,#000 98%)}
+.pc b{position:absolute;left:.1em;top:.12em;text-align:center;width:1em}
+.pc svg{display:block;margin:.05em auto;width:.82em;height:.82em}
+.pc.red{color:#bc251f}
+.pc .joker{writing-mode:vertical-rl;font:700 .85em/1.1 var(--song);color:#154c8e}
+.pc sub{position:absolute;left:16%;right:10%;bottom:4%;height:34%;border-bottom:2px solid #bc964e}
+.pc sub svg{height:100%;width:auto}
+.signature{display:inline-block;margin-top:.65em;background:#0b544f;border:1px solid #8acdb4;color:#fffbe7;border-radius:5px;padding:2px .9em;font-size:max(12px,.84em);white-space:nowrap}
+.rack{top:86%}
+.rack .pc{width:clamp(42px,6.9cqw,87px);font-size:clamp(17px,2.25cqw,28px)}
+.rack .pc+.pc{margin-left:-.52em}
+.pc.pick{transform:translateY(-9%);box-shadow:0 0 0 3px #ffc555,0 4px 12px #4a310b94;background:#ffedaf}
+.action{top:66%;gap:10px;white-space:nowrap}
+.action button,.btn{border:1px solid var(--edge);background:var(--panel);border-radius:7px;font-weight:600;padding:.35em 1.24em;min-height:42px}
+.action .red{background:#b73120;border-color:#f4985c;color:white}
+.action .gold,.btn.gold{background:linear-gradient(#ffe9a7,#f2b64e);border-color:#ffda8b;color:#482705}
+.title{font:600 clamp(24px,3.5cqw,44px)/1.5 var(--script);letter-spacing:.12em}
+.room{top:47%;border:1px solid var(--edge);border-radius:50%;width:44%;height:42%;text-align:center;display:grid;align-content:center;justify-items:center;gap:10px;background:radial-gradient(ellipse at center,var(--panel) 28%,transparent 72%);box-shadow:inset 0 0 30px var(--shadow)}
+.room p,.room .title{padding:0 .5em;text-shadow:0 1px 6px var(--panel),0 0 12px var(--panel)}
+.room p{font-size:.85em}
+.sheet{top:52%;width:80%;background:var(--panel);border:1px solid var(--edge);padding:2.2cqw 3.4cqw;border-radius:12px;box-shadow:0 12px 38px var(--shadow)}
+.record{display:grid;grid-template-columns:1.32fr 1fr;align-items:center;gap:4%;margin:1.1em 0}
+.row,.bottom{border-top:1px solid color-mix(in srgb,var(--edge) 52%,transparent);padding:.54em .4em;gap:9px}
+.row{width:100%;min-height:42px}
+.row[aria-pressed=true]{background:#ffdfa1;color:#472c15;border-radius:4px}
+.row span{min-width:3.4em;text-align:left}
+.user{justify-content:center;gap:.6em;margin:0 0 1.1em}
+.user .face{width:2.45em}
+.bottom{padding-bottom:0;font-size:.9em}
+.bottom p{max-width:65%}
+.bottom button{white-space:nowrap}
+.tools{gap:12px;flex-wrap:wrap;margin-top:14px}
+.themes,.tabs{flex-wrap:wrap;gap:6px}
+.themes button,.tabs button{padding:7px 14px;border-radius:6px;font-size:14px;border:1px solid #b7b2a4;background:#fffdf6}
+.themes [aria-pressed=true],.tabs [aria-pressed=true]{background:#124544;border-color:#124544;color:#fff9e7}
+.tabs button,.themes button,nav button{min-height:42px}
+.cap{margin-top:20px;gap:16px;border-top:1px solid #bcad8c;padding-top:16px;align-items:start}
+.cap h2{font:700 23px/1.55 var(--song);white-space:nowrap}
+.cap p{max-width:790px;margin:0;color:#3e5952}
+.swatches{margin:24px 0;gap:0;background:#fffcf4;border-radius:8px;overflow:hidden;flex-wrap:wrap}
+.swatches span{flex:1;min-width:130px;display:flex;flex-direction:column;text-align:center;border-top:12px solid var(--c);font-size:14px;padding:9px}
+.swatches small{font:12px/1.6 ui-monospace,monospace;color:#5d6c67}
+footer{font-size:13px;color:#65746e}
+@media(max-width:760px){
+main{padding-top:10px;width:96%}header{gap:4px;margin-bottom:9px}h1{font-size:31px}nav{width:100%;justify-content:space-between;gap:0}nav button{font-size:14px}
+.cap{display:block;margin-top:14px}.cap h2{margin-bottom:6px;font-size:20px}.cap p{font-size:14px}.tools{margin-top:10px;gap:8px}.tabs button,.themes button{padding:7px 10px}.swatches span{min-width:32%}
+}
+@container(max-width:650px){
+.stage{height:520px}
+.stage[data-theme=night]{background-position:17% center}
+.stage[data-theme=day]{background-position:82% center}
+.seat{width:62px;font-size:12px}.face{width:47px}.seat em{font-size:11px;padding:2px 6px}
+.seat[data-i="0"]{left:11%;top:85%}
+.seat:is([data-i="1"],[data-i="2"]){left:11%}
+.seat:is([data-i="4"],[data-i="5"]){left:89%}
+.seat:is([data-i="2"],[data-i="4"]){top:23%}
+.seat:is([data-i="1"],[data-i="5"]){top:51%}
+.seat[data-i="3"]{top:15%}
+.stageTop{top:2%;font-size:11px}.stageTop .meta{padding:3px 5px}.brand{font-size:18px}
+.action{top:66%;gap:6px;font-size:13px}.action button{min-height:44px;padding:.4em .9em}
+.mid{top:43%}.rack{left:57%;top:85%}.rack .pc{width:clamp(37px,9.8cqw,50px)}.pc sub,.rack .pc i{display:none}
+.rack .pc b{top:.23em;left:.24em}.rack .pc:not(:first-child):after{content:"";position:absolute;bottom:6%;left:12%;right:12%;border-bottom:2px solid #d3a663}
+.room{width:54%;height:41%;top:47%;font-size:13px}.room .title{font-size:21px}.room p{font-size:12px}.room .btn{padding:.3em .7em}
+.sheet{width:93%;top:54%;padding:14px}.record{grid-template-columns:1fr;gap:12px;margin:10px 0}.sheet .user{margin:0 0 7px}.user .face{width:30px}.sheet .title{font-size:19px}.sheet .pc{width:41px}.sheet .row{font-size:13px;min-height:38px}.sheet .bottom{font-size:12px}.sheet .btn{padding:.3em .5em}.bottom p{max-width:61%}
+}
+</style>
+<main>
+<header><h1>齐鲁够级<span>一桌山水</span></h1><nav aria-label="场景"></nav></header>
+<div class="canvas"></div>
+<div class="tools"><div class="themes" role="group" aria-label="场景主题"></div><div class="tabs" role="group" aria-label="分镜与原图"></div></div>
+<div class="cap" aria-live="polite"><h2></h2><p></p></div>
+<div class="swatches" aria-label="颜色用途"></div>
+<footer>设计样稿　·　固定牌例，局面与战报均为示意。画稿页可查看原图，候场、牌桌和复盘可切换昼夜。</footer>
+</main>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol viewBox="0 0 100 100" id="S">
+      <circle cx="73" cy="16" r="16" fill="#dc8522"/>
+      <path d="M0 90 16 49 23 52 36 12 46 8 62 54 73 39 82 44 100 90 83 87 60 91 35 86Z"/>
+      <path fill="#ffe19e" d="m18 77 22-52 13 42-12-13-5 10-3-12Zm41 0 16-28 10 27-11-13Z"/>
+      <path d="M2 96Q24 87 49 94Q73 101 98 94Q87 100 74 100Q64 100 49 98Q25 92 2 96Z"/>
+    </symbol>
+<symbol viewBox="0 0 100 100" id="H">
+      <path d="M50 0Q65 0 68 13Q82 7 90 19Q97 27 88 39Q100 40 100 54Q100 68 85 69Q91 81 80 89Q69 97 60 87Q59 100 46 100Q31 100 30 86Q18 92 10 80Q5 69 14 62Q0 61 0 47Q0 33 14 32Q8 20 20 12Q30 6 38 15Q39 0 50 0Z"/>
+      <g fill="#ffdb85">
+        <path d="M50 14Q59 21 53 34Q42 29 50 14ZM22 23Q38 22 39 40Q24 39 22 23ZM80 26Q79 41 63 42Q64 28 80 26ZM11 47Q22 39 34 51Q20 58 11 47ZM88 53Q76 62 66 51Q77 42 88 53ZM23 74Q22 59 40 60Q39 72 23 74ZM75 76Q59 75 59 61Q74 60 75 76ZM46 87Q39 73 50 66Q60 79 46 87Z"/>
+        <circle cx="50" cy="50" r="10"/>
+      </g>
+    </symbol>
+<symbol viewBox="0 0 100 100" id="C">
+      <path d="M46 0H54V9Q80 31 100 19Q95 41 82 41H18Q5 41 0 19Q20 31 46 9Z"/>
+      <path d="M21 38H79V48Q89 53 100 46Q96 62 84 64H16Q4 62 0 46Q11 53 21 48ZM18 62H31V87H18ZM69 62H82V87H69ZM9 85H91V92H9ZM2 94H98V100H2Z"/>
+      <path fill="#ffda83" d="M50 14 66 30H34ZM27 41H73V46H27Z"/>
+      <path fill="#d78b20" d="M43 64H57V78L50 84 43 78Z"/>
+    </symbol>
+<symbol viewBox="0 0 100 100" id="D">
+      <path d="M50 0C61 0 65 11 63 22L100 9 94 37 63 56 84 100 50 77 16 100 37 56 6 37 0 9 37 22C35 11 39 0 50 0Z"/>
+      <path fill="#ffde8d" d="M10 21 39 31 29 35 39 48 14 34ZM90 21 61 31 71 35 61 48 86 34ZM50 30 58 43 50 58 42 43ZM50 61 66 81 50 71 34 81Z"/>
+      <circle cx="45" cy="14" r="4" fill="#fff4c5"/>
+      <circle cx="55" cy="14" r="4" fill="#fff4c5"/>
+    </symbol></defs></svg>
+<script>
+const get=s=>document.querySelector(s)
+const chapters=[
+ ['大厅','湖边开桌','将快速开局放到第一眼能看到的位置。创建与加入房间共用一个入口区域，旁边留出湖面和亭桥。正式版还要保留存档续玩、每日残局和生涯统计。','minghu-lobby'],
+ ['候场','入座即认联邦','用开局后的相对座位预告关系。正对面是对头，左右上方是两位联邦。这里演示满员后的准备状态，开局时人留在原位，桌心让给扑克牌。'],
+ ['牌桌','一手三张 Q','同样是鲁班的三张 Q，秦琼过牌后金框转到我。只换行动人，牌和署名保持原位。起烧后我的对头吕雉接手决定。'],
+ ['战报','先看谁赢，再看谁走科','同伴和对方各占半卷。我的头科有一枚朱印，联邦胜负单独题在卷首。完整战报保留赛制、累计比分与应贡明细。','taishan-results'],
+ ['复盘','回到那一次决定','从战报定位到问烧的前后几手，点记录查看桌面牌与应战人。「换一手」回到当时的选择，正式练习与比赛战绩分开。'],
+ ['图鉴','从一张 Q 认出李清照','保留原牌与人物肖像的对应关系。十二张人物牌都能从花色和点数找到，图鉴只在局外展开。','li-qingzhao']
+]
+let page=2,night=true,turn=1,record=2
+const players=['我','辛弃疾','秦琼','吕雉','王羲之','鲁班']
+const portraits=['QD','JS','JC','QH','JH','KD']
+const roles=['自己','敌方','联邦','对头','联邦','敌方']
+const positions=[[9,84],[9,53],[9,22],[50,14],[91,22],[91,53]]
+const sheets={S:'-taishan',H:'-mudan',C:'',D:'-zhiyuan'}
+const hand=['X','KS','KH','KC','7D','3S'],q=['QC','QH','QD'],k=hand.slice(1,4)
+const rows=[
+ {from:5,next:2,cards:q,tags:{5:'出击',2:'应战'},line:'秦琼应战',name:'够级'},
+ {from:5,next:0,cards:q,tags:{2:'过',0:'待烧'},name:'问烧'},
+ {from:0,next:3,cards:k,tags:{0:'烧牌中',3:'可解烧'},line:'吕雉可解烧',name:'起烧'},
+ {from:3,next:0,cards:['AS','AH','AD'],tags:{0:'应战',3:'解烧'},line:'吕雉解烧 · 轮到我应战',name:'解烧'},
+ {from:5,next:5,cards:[],tags:{0:'过',5:'领牌'},line:'无人起烧 · 鲁班领牌',name:'过牌'}
+]
+const historyRows=[
+ [4,'三张 J',['JS','JH','JC'],'王羲之出三张 J，轮到鲁班。'],
+ [5,'三张 Q',q,'鲁班出够级牌，先由对头秦琼应战。'],
+ [2,'过',q,'秦琼已过。轮到我决定是否烧鲁班。'],
+ [0,'三张 K',k,'我烧鲁班，吕雉可以首手解烧。']
+]
+function art(c){
+ const [r,s]=c
+ if(!'JQK'.includes(r))return ''
+ return '--portrait:url(../apps/web/src/assets/qilu-court'+sheets[s]+'.webp);--col:'+('JQK'.indexOf(r)*50)+'%'
+}
+function face(i){return '<span class="face" style="'+art(portraits[i])+'"></span>'}
+function svg(s){return '<svg viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><use href="#'+s+'"/></svg>'}
+function cards(list,pick=false){
+ return '<div class="strip">'+list.map(c=>{
+ const [r,s]=c
+ let image=art(c)?'<i></i>':s?'<sub>'+svg(s)+'</sub>':''
+ return '<div class="pc '+(s==='H'||s==='D'?'red ':'')+(pick&&r==='K'?'pick':'')+'" style="'+art(c)+'">'+image+(s?'<b>'+r+svg(s)+'</b>':'<b class="joker">小王</b>')+'</div>'
+ }).join('')+'</div>'
+}
+function button(content,action,value,pressed,cls=''){
+ return '<button class="'+cls+'" data-'+action+'="'+value+'"'+(pressed===undefined?'':' aria-pressed="'+pressed+'"')+'>'+content+'</button>'
+}
+function seats(state){
+ return positions.map(([x,y],i)=>{
+ const tag=state.tags[i]
+ return '<div class="seat '+(i===state.next?'active':'')+(tag==='烧牌中'?' hot':'')+'" data-i="'+i+'" style="--x:'+x+'%;--y:'+y+'%">'+face(i)+'<strong>'+players[i]+'<small>'+roles[i]+'</small></strong>'+(tag?'<em>'+tag+'</em>':'')+'</div>'
+ }).join('')
+}
+function table(){
+ const s=rows[turn]
+ const actions=turn===1?button('烧牌','turn',2,undefined,'red')+button('过','turn',4):'<span class="meta">'+s.line+'</span>'
+ return seats(s)+'<div class="mid">'+(s.cards.length?cards(s.cards)+'<span class="signature">'+players[s.from]+' 已出</span>':'')+'</div><div class="action">'+actions+'</div><div class="rack">'+cards(turn===2||turn===3?['X','7D','3S']:hand,turn===1)+'</div>'
+}
+function room(){
+ return seats({tags:{0:'待准备',1:'已准备',2:'已准备',3:'已准备',4:'已准备',5:'已准备'}})+'<div class="room"><div class="title">明湖茶局</div><p>私人邀请 · 已满 6 人</p>'+button('准备开局','play',0,undefined,'btn gold')+'</div>'
+}
+function replay(){
+ const [i,,shown,detail]=historyRows[record]
+ return '<div class="sheet"><div class="capTitle title">对局复盘</div><div class="record"><div><div class="user">'+face(record===2?5:i)+(record===2?'鲁班':players[i])+' 已出</div>'+cards(shown)+'</div><div>'+historyRows.map(([owner,desc],n)=>button('<span>'+players[owner]+'</span><b>'+desc+'</b>','step',n,n===record,'row')).join('')+'</div></div><div class="bottom"><p>'+detail+'</p>'+button('换一手','play',1,undefined,'btn gold')+'</div></div>'
+}
+function draw(){
+ const [name,title,desc,file]=chapters[page]
+ get('nav').innerHTML=chapters.map(([text],i)=>button(text,'page',i,i===page)).join('')
+ const caption=turn===3?'示例开启了「首手解烧」。吕雉用三张 A 压住我的 K，接下来轮到我应战。若使用山东竞技默认配置，这一步应记为烧漏。':turn===4?'我选择过牌，其他人也没有起烧。鲁班收回牌权，桌心清空。':desc
+ get('.cap h2').textContent=page===2?'一手三张 Q · '+rows[turn].name:title
+ get('.cap p').textContent=page===2?caption:desc
+ const next=button(['看候场','看牌桌','看战报','回看本局','看图鉴','返回大厅'][page],'page',(page+1)%6)
+ if(file){
+   const src='images/concepts/'+file+'.png'
+   get('.canvas').innerHTML='<a href="'+src+'" target="_blank" rel="noopener"><img src="'+src+'" alt="'+name+'概念图，打开原图"></a>'
+   get('.themes').innerHTML='<span>构图稿　·　点击画面放大</span>'
+   get('.tabs').innerHTML=next
+ }else{
+   const label=page===4?'第 1 局 · 关键片段':page===1?'山东竞技 · 私人桌':'首手解烧 · 第 1 局'
+ const top='<div class="stageTop"><span class="brand">齐鲁够级</span><span class="meta">'+label+'</span></div>'
+   get('.canvas').innerHTML='<div class="stage" data-theme="'+(night?'night':'day')+'">'+top+(page===1?room():page===2?table():replay())+'</div>'
+   get('.themes').innerHTML=button('明湖春晓','night',0,!night)+button('泰山月夜','night',1,night)
+   get('.tabs').innerHTML=(page===2?rows.map((s,i)=>button(s.name,'turn',i,i===turn)).join(''):'')+next
+ }
+ const dark=page===3||(!file&&night)
+ const palette=dark?[['泰山黛','092F32'],['夜色','062326'],['月光','FFE4A5']]:[['明湖青','168C82'],['深墨','113C37'],['浅雾','E5F4ED']]
+ get('.swatches').innerHTML=palette.concat([['宣纸','FFF5DF'],['行动','F3BC58'],['烧牌','BD382B']]).map(([n,c])=>'<span style="--c:#'+c+'">'+n+'<small>#'+c+'</small></span>').join('')
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button')
+ if(!b)return
+ const [key,val]=Object.entries(b.dataset)[0]
+ if(key==='page')page=+val
+ if(key==='night')night=Boolean(+val)
+ if(key==='turn')turn=+val
+ if(key==='step')record=+val
+ if(key==='play'){page=2;turn=+val}
+ draw()
+ if(!e.detail)(document.querySelector('button[data-'+key+'="'+val+'"]')||get('nav [aria-pressed=true]')).focus()
+})
+draw()
+</script>
+</html>

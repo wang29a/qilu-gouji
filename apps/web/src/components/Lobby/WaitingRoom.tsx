@@ -1,76 +1,107 @@
-import { BOT_LEVEL_NAMES, type RoomSnapshot } from '@gouji/shared';
-import { Bot, CheckCircle2, LogOut } from 'lucide-react';
-import { Avatar } from '../Avatar.js';
+import { BOT_LEVEL_NAMES, SERIES_NAMES, type RoomSnapshot } from '@gouji/shared';
+import { Bot, CheckCircle2, LogOut, Plus } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore.js';
+import { Avatar } from '../Avatar.js';
+import { BotMark } from '../BotMark.js';
+import { relation } from '../Replay/review.js';
+import { TableSurface } from '../Table/TableSurface.js';
+import { ReadyDial } from './ReadyDial.js';
+import { InviteLink } from './Invites.js';
 
 export function WaitingRoom({ room }: { room: RoomSnapshot }) {
-  const { playerId, leaveRoom, swapSeat, fillBots, setReady } = useGameStore();
-  const me = room.seats.find((s) => s.playerId === playerId);
+  const { playerId, connected, leaveRoom, swapSeat, answerSwap, fillBots, setReady } = useGameStore();
+  const me = room.seats.find(s => playerId && s.playerId === playerId);
+  const swap = room.swap;
+  const involved = swap && me && (swap.from === me.seat || swap.to === me.seat);
   const empty = room.seats.filter(s => !s.playerId).length;
+  const ready = room.seats.filter(s => s.ready && s.playerId).length;
+  const host = room.hostId === playerId;
 
   return (
-    <main className="club-panel waiting-room">
-      <div className="flex items-center justify-between gap-2 border-b border-slate-700 pb-4">
+    <main className="waiting-room">
+      <div className="wait-heading">
         <div className="min-w-0">
-          <h2 className="truncate text-lg font-bold text-amber-200 sm:text-2xl" title={room.name}>{room.name}</h2>
-          <p className="mt-1 text-xs text-slate-300">{room.rules.name} · <span className="inline-block">{BOT_LEVEL_NAMES[room.botLevel]} AI · 约 {room.botTurnSeconds} 秒</span> <span className="inline-block sm:before:content-['·_']">房间号 {room.roomId}</span></p>
+          <h1 className="truncate" title={room.name}>{room.name}</h1>
+          <p>{room.rules.name} · {room.rules.deckCount} 副 · {SERIES_NAMES[room.seriesMode ?? 'free']}
+            <span> · {BOT_LEVEL_NAMES[room.botLevel]} AI · {room.botTurnSeconds} 秒</span></p>
         </div>
         <button type="button" onClick={leaveRoom} className="secondary shrink-0">
           <LogOut size={16} />离开
         </button>
       </div>
-
-      <div className="my-5 grid grid-cols-2 gap-3 sm:gap-6">
-        {[0, 1].map(team => (
-          <section key={team} className="flex flex-col gap-2 sm:gap-3">
-            <h3 className={team === 0 ? 'text-sky-200' : 'text-orange-200'}>
-              {team === 0 ? '甲联邦' : '乙联邦'}
-              {me?.team === team && <small className="ml-2">我方</small>}
-            </h3>
-            {room.seats.filter(s => s.team === team).map(s => {
-              const isMe = s.playerId === playerId;
-              return (
-                <div key={s.seat} className={`waiting-seat ${isMe ? 'mine' : ''}`}>
-                  <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:flex-1">
-                    <span className={s.playerId ? 'seat-portrait' : undefined}>
-                      {s.playerId && <Avatar id={s.avatar ?? s.seat} />}
-                      <span className="seat-number">{s.seat + 1}</span>
-                    </span>
-                    <span className="truncate text-sm font-semibold" title={s.nickname ?? undefined}>
-                      {s.nickname || '空位'}
-                    </span>
-                    {s.isBot && <span className="text-xs text-slate-400">AI</span>}
-                  </div>
-                  <div className="flex min-h-8 items-center gap-2 text-xs">
-                    {s.ready && <span className="flex items-center gap-1 text-emerald-300">
-                      <CheckCircle2 size={17} aria-hidden/><span className="sr-only">已准备</span>
-                    </span>}
-                    {(!s.playerId || s.isBot) ? (
-                      <button type="button" aria-label={`换到 ${s.seat + 1} 号座`} onClick={() => swapSeat(s.seat)}
-                        className="rounded-lg bg-slate-800 px-3 py-2 text-slate-200 hover:bg-slate-700">
-                        换座
-                      </button>
-                    ) : !s.ready && <span className="text-slate-400">未准备</span>}
-                  </div>
-                </div>
-              );
-            })}
-          </section>
-        ))}
+      <div className="wait-invite"><InviteLink room={room} /></div>
+      {me && <section className="seating-plan" aria-label="相对座次">
+        <TableSurface />
+        <div className="ready-meter" role="status" aria-atomic="true">
+          <ReadyDial seats={room.seats} viewer={me.seat} />
+          <strong>{ready} <small>/ 6</small></strong>
+          <span>已准备</span>
+          <span>{empty ? '还差 ' + empty + ' 人' : '已坐满'}</span>
+        </div>
+        {room.seats.map(s => {
+          const mine = s.seat === me.seat;
+          const direct = !s.playerId || s.isBot;
+          const canSwap = connected && !mine && (direct || (s.connected && !swap));
+          const position = (s.seat - me.seat + 6) % 6;
+          const team = s.team === 0 ? '甲' : '乙';
+          const side = mine ? '自己' : relation(s.seat, me.seat);
+          const action = direct ? '换座' : '申请换座';
+          const pending = swap && (s.seat === swap.from || s.seat === swap.to);
+          const state = !s.playerId ? '空位' : !s.connected ? '掉线留座' : s.ready ? '已准备' : '未准备';
+          const label = [
+            s.seat + 1 + ' 号座', team + '联邦', side === '联邦' ? '队友' : side, s.nickname,
+            s.playerId === room.hostId && '房主', s.isBot && 'AI', state, canSwap && action,
+          ].filter(Boolean).join(' ');
+          return <button key={s.seat} type="button" className="waiting-seat" disabled={!canSwap}
+            data-pos={position} data-ally={s.team === me.team} data-vacant={!s.playerId}
+            aria-label={label} title={label} onClick={() => swapSeat(s.seat)}>
+            <span className="seat-side">{team} · {side}</span>
+            <span className="seat-member">
+              {s.playerId ? <span className="seat-portrait">
+                <Avatar id={s.avatar ?? s.seat} />
+                <span className="seat-number">{s.seat + 1}</span>
+              </span> : <span className="vacant-mark"><Plus size={17}/></span>}
+              <span className="identity-lines">
+                <strong>{s.nickname || (s.seat + 1) + ' 号空位'}</strong>
+                <span data-ready={s.ready}>
+                  {s.isBot && <><BotMark player={s}/>AI</>}
+                  {s.playerId === room.hostId && '房主 '}
+                  {s.ready && <CheckCircle2 size={13}/>}
+                  {s.playerId ? state : connected ? '点击换座' : '空位'}
+                </span>
+              </span>
+            </span>
+            {s.playerId && !mine && s.connected && (canSwap || pending) && <span className="seat-intent">
+              {pending ? '换座中' : action}
+            </span>}
+          </button>;
+        })}
+      </section>}
+      <div className="wait-footer">
+        {swap && involved && <div className="invite-tools" role="status">
+          {swap.to === me?.seat ? <>
+            <span>{room.seats[swap.from].nickname} 想和你换座</span>
+            <button className="gold" onClick={() => answerSwap(swap.id,true)}>同意换座</button>
+            <button className="secondary" onClick={() => answerSwap(swap.id,false)}>拒绝</button>
+          </> : <>
+            <span>等待 {room.seats[swap.to].nickname} 同意换座</span>
+            <button className="secondary" onClick={() => answerSwap(swap.id,false)}>撤回</button>
+          </>}
+        </div>}
+        <div className="wait-actions">
+          {empty > 0 && host && (
+            <button type="button" onClick={fillBots} disabled={!connected} className="secondary">
+              <Bot size={17} />AI 补位 ({empty})
+            </button>
+          )}
+          {me && (
+            <button type="button" disabled={!connected || (!!involved && !me.ready)} onClick={() => setReady(!me.ready)} className={me.ready ? 'secondary' : 'gold'}>
+              {me.ready ? '取消准备' : '准备开局'}
+            </button>
+          )}
+        </div>
+        <p>{me && <>我在{me.team === 0 ? '甲' : '乙'}联邦 · </>}全员准备后自动开局</p>
       </div>
-      <div className="flex flex-wrap justify-center gap-3">
-        {empty > 0 && (
-          <button type="button" onClick={fillBots} className="secondary">
-            <Bot size={17} />AI 补位 ({empty})
-          </button>
-        )}
-        {me && (
-          <button type="button" onClick={() => setReady(!me.ready)} className={me.ready ? 'secondary' : 'gold'}>
-            {me.ready ? '取消准备' : '准备开局'}
-          </button>
-        )}
-      </div>
-      <p className="mt-4 text-center text-xs text-slate-400">全员准备后自动开局</p>
     </main>
   );
 }

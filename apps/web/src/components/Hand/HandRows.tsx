@@ -67,16 +67,19 @@ export function RankCards({ cards, large, disabled, selected, onPick }: {
   );
 }
 
-export function SpectatorHand({ cards }: { cards: Card[] }) {
+export function SpectatorHand({ cards, selected, onPick }: {
+  cards: Card[]; selected?: Set<number>; onPick?: (card: Card) => void;
+}) {
   const rack = useRef<HTMLDivElement>(null);
+  const spacing = selected ? 26 : 17;
   const [capacity, setCapacity] = useState(17);
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setCapacity(Math.max(8, Math.floor(entry.contentRect.width / 17)));
+      if (entry) setCapacity(Math.max(8, Math.floor(entry.contentRect.width / spacing)));
     });
     observer.observe(rack.current!);
     return () => observer.disconnect();
-  }, []);
+  }, [spacing]);
   const { rows, rackStyle } = arrangeHand(groupCards(cards), cards.length, true, true, capacity);
   return (
     <div ref={rack} className="watch-cards" style={rackStyle}>
@@ -84,7 +87,7 @@ export function SpectatorHand({ cards }: { cards: Card[] }) {
         <div className="hand-row" key={i}>
           {groups.map(({ rank, cards }) => (
             <div key={rank} className="hand-column shrink-0 flex flex-col" data-rank={rank}>
-              <RankCards cards={cards} large disabled />
+              <RankCards cards={cards} large disabled={!onPick} selected={selected} onPick={onPick} />
             </div>
           ))}
         </div>

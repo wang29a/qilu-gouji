@@ -7,6 +7,9 @@ import { tableName } from './tableLabels.js';
 import { SpectatorHand } from '../Hand/HandRows.js';
 
 export function SpectatorBar({ view }: { view: PlayerTableView }) {
+  const speed = view.watchSpeed;
+  const setSpeed = useGameStore(s => s.setWatchSpeed);
+  const connected = useGameStore(s => s.connected);
   const leaveRoom = useGameStore(s => s.leaveRoom);
   const members = useGameStore(s => s.roomSnapshot?.seats);
   const [expanded, setExpanded] = useState(true);
@@ -27,10 +30,20 @@ export function SpectatorBar({ view }: { view: PlayerTableView }) {
           {expanded ? '收起手牌' : '看 AI 手牌'}
         </button>
       ) : <span><Eye size={16} />观战中</span>}
-      <span className="truncate" role="status">
-        {view.soloPause?.paused ? '已暂停' : view.phase === 'ROUND_END' ? '已结束' : null}
-      </span>
-      <button type="button" className="secondary" onClick={leaveRoom}>返回大厅</button>
+      {speed ? <>
+        <div className="watch-speed" role="group" aria-label="观战倍速">
+          {([1, 2, 4] as const).map(n => <button type="button" key={n} disabled={!connected || speed === 'finish'}
+            aria-pressed={speed === n} onClick={() => setSpeed(n)}>{n}×</button>)}
+        </div>
+        <button type="button" className="secondary" disabled={!connected || speed === 'finish'} onClick={() => setSpeed('finish')}>
+          {speed === 'finish' ? '结算中…' : '直接结算'}
+        </button>
+      </> : <>
+        <span className="truncate" role="status">
+          {view.soloPause?.paused ? '已暂停' : view.phase === 'ROUND_END' ? '已结束' : null}
+        </span>
+        <button type="button" className="secondary" onClick={leaveRoom}>返回大厅</button>
+      </>}
       {expanded && !!hands?.length && (
         <div className="watch-hands" ref={panel} role="group" aria-label="AI 手牌">
           {hands.map(({ seat, cards }) => {

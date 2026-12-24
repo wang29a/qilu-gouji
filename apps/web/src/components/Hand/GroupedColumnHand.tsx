@@ -153,6 +153,7 @@ export function GroupedColumnHand({ view, large = false }: { view: PlayerTableVi
     <div className="hand-panel flex flex-col gap-2">
       <div className="hand-toolbar flex items-center justify-between px-2 text-xs text-slate-300">
         <div className="mr-2 flex min-w-0 items-center gap-2">
+          {large && <span className="rack-count">手牌 <b>{hand.length}</b> 张</span>}
           {opening ? null : forfeiting ? (
             selectionHint && <strong className="selected-gouji">{selectionHint}</strong>
           ) : selection ? (

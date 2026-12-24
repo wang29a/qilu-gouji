@@ -1,0 +1,151 @@
+/* A fixed header track for the decision. It cannot resize the play area. */
+.turn-guide {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:clamp(4px, .65vw, 12px);
+  container:guide / inline-size;
+  min-width:0;
+  width:100%;
+  height:100%;
+  --guide-ink:#fff8e5;
+  --guide-gold:#ffda8f;
+  --guide-line:#d4ad687d;
+  --guide-wash:#032c30cc;
+}
+[data-theme=day] .turn-guide {
+  --guide-ink:#0b443e;
+  --guide-gold:#83410f;
+  --guide-line:#99622777;
+  --guide-wash:#fff9e5db;
+}
+.table-tools .turn-guide .event-line:empty { display:none; }
+.turn-guide .turn-line {
+  display:flex;
+  position:relative;
+  align-items:center;
+  justify-content:center;
+  white-space:nowrap;
+  font-size:clamp(13px,1.07vw,18px);
+  font-weight:600;
+  height:clamp(26px,3.5dvh,34px);
+  min-width:0;
+  max-width:100%;
+  padding-inline:16px;
+  color:var(--guide-ink);
+  background:linear-gradient(90deg,transparent,var(--guide-wash) 10% 90%,transparent);
+}
+.turn-line::before,.turn-line::after {
+  content:""; height:1px; position:absolute; inset:0 0 auto;
+  background:linear-gradient(90deg,transparent,var(--guide-line) 28% 72%,transparent);
+}
+.turn-line::after { top:auto; bottom:0; }
+.turn-line strong { font:700 1.08em var(--song); color:var(--guide-gold); letter-spacing:.08em; }
+.turn-line strong::after {
+  content:""; width:.32em; height:.32em; display:inline-block; background:currentColor;
+  rotate:45deg; margin:0 .72em .18em;
+}
+.turn-line .turn-who { min-width:0; max-width:9em; overflow:hidden; text-overflow:ellipsis; }
+.turn-line .turn-count { border-left:1px solid var(--guide-line); padding-left:.6em; margin-left:.6em; font-variant-numeric:tabular-nums; }
+.turn-guide[data-mine=true] .turn-who,.turn-count { color:var(--guide-gold); }
+.turn-guide .event-line:not(:empty) { flex:0 1 auto; min-width:0; max-width:46%; }
+@container guide (width < 410px) {
+  .turn-guide .turn-line:has(+ .event-line:not(:empty)) { display:none; }
+  .table-tools .turn-guide .event-line:not(:empty) { max-width:100%; max-height:32px; }
+}
+@container guide (width < 250px) {
+  .turn-line strong { display:none; }
+  .turn-guide .turn-line { font-size:12px; padding-inline:5px; }
+}
+@container guide (width < 130px) {
+  .turn-line .turn-count { display:none; }
+}
+@container guide (width < 94px) {
+  .turn-guide .turn-line { font-size:11px; line-height:13px; height:29px; flex-direction:column; padding-inline:0; }
+  .turn-line .turn-who { max-width:100%; }
+}
+@media(max-width:620px) {
+  /* In a series keep the score and decision on separate baselines. */
+  .table-tools .table-identity .table-score {
+    max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .table-tools:has(.turn-line + .event-line:empty) .table-identity:has(.table-score) {
+    visibility:visible; align-self:start; justify-content:center; line-height:14px;
+  }
+  .table-identity:has(.table-score) ~ .turn-guide:has(.turn-line + .event-line:empty) {
+    height:17px; align-self:end;
+  }
+  .table-identity:has(.table-score) ~ .turn-guide .turn-line {
+    height:100%; font-size:11px; flex-direction:row; padding-inline:0;
+  }
+}
+
+/* Frame the landscape, leaving the centre, cards and seat images unfiltered. */
+.game-shell.playing { --rim-shade:#092f321f; --rim-strong:#092f3243; }
+[data-theme=day] .game-shell.playing { --rim-shade:#0a454214; --rim-strong:#0a454229; }
+.game-shell.playing::before { box-shadow:inset 0 0 14vw 2vw var(--rim-shade); }
+.game-shell.playing:has(.felt-table:is([data-dueling=true],[data-asking=true]))::before {
+  box-shadow:inset 0 0 14vw 2vw var(--rim-strong);
+}
+.felt-table:is([data-asking=true],[data-dueling=true]) .table-scenery { opacity:.2; }
+@media(prefers-reduced-motion:no-preference) {
+  .felt-table[data-motion=true] .table-scenery { transition:opacity .14s; }
+  .game-shell.playing:has(.felt-table[data-motion=true])::before { transition:box-shadow .14s; }
+}
+.felt-table .player-seat[data-active=true] .duel-flag {
+  color:#492609; background:#ffe39b; border:1px solid #bc8236;
+  box-shadow:0 1px 3px #3e1d0f55;
+}
+.felt-table .player-seat[data-played=true]:not([data-active=true]) .duel-flag {
+  background:#0d5148; color:#e2fff1; border:1px solid #97d0ba;
+}
+.felt-table .player-seat .duel-flag { line-height:1.45; }
+.felt-table .player-seat[data-active=true] .seat-clock { font-variant-numeric:tabular-nums; }
+.felt-table .player-seat[data-active=true]::before { opacity:.58; }
+.felt-table .player-seat[data-active=true] .seat-clock[data-urgent=true] { color:#fff7df; background:#ab301e; }
+
+/* The wash behind the controls doubles as a marker for a local decision. */
+.table-layout .table-controls {
+  --rail-tone:#bad6c594;
+  --rail-wash:#063336e6;
+  position:relative;
+}
+[data-theme=day] .table-layout .table-controls { --rail-tone:#386b6863; --rail-wash:#f7ffefde; }
+.table-layout .table-controls:has(.play-actions[data-deciding=true]) { --rail-tone:#e7bb6ee3; }
+[data-theme=day] .table-layout .table-controls:has(.play-actions[data-deciding=true]) { --rail-tone:#a66823c9; }
+.table-controls::before {
+  content:""; position:absolute; inset:0 0 auto; height:var(--bar);
+  background:linear-gradient(90deg,var(--desk),var(--rail-wash) 28% 72%,var(--desk));
+  pointer-events:none; z-index:0;
+}
+.table-controls::after {
+  content:""; position:absolute; inset:0 0 auto; height:1px;
+  background:linear-gradient(90deg,transparent 1%,var(--rail-tone) 32% 68%,transparent 99%);
+  pointer-events:none;
+}
+.table-controls .play-actions,.table-controls .hand-toolbar > div { position:relative; }
+.table-layout .play-actions button { border-radius:9px; white-space:nowrap; }
+.table-layout .play-actions button:disabled { cursor:default; }
+.table-layout .play-actions button:not(.gold):not(.burn-command):disabled { opacity:.72; }
+.table-layout .play-actions button:is(.gold,.burn-command):disabled { opacity:.7; }
+.game-shell.playing .table-layout .play-actions button[data-issue] {
+  opacity:1; background:#542823; color:#ffe1bf;
+  box-shadow:inset 0 0 0 1px #ecbb85; border-color:transparent;
+  font-weight:600;
+}
+[data-theme=day] .game-shell.playing .table-layout .play-actions button[data-issue] {
+  background:#fff1de; color:#913626;
+}
+.table-layout .play-actions button:focus-visible { outline:2px solid #efbd54; outline-offset:2px; }
+@media(min-height:800px) and (min-width:761px) {
+  .table-layout .play-actions button { min-height:44px; }
+}
+@media(max-width:760px) and (orientation:portrait) {
+  .table-controls::before {
+    height:11dvh; background:linear-gradient(var(--rail-wash),transparent);
+  }
+  .table-layout .table-controls .play-actions button { min-height:clamp(30px,5.6dvh,46px); }
+  .table-layout .table-controls .play-actions:has(.gold,.burn-command) button:not(.trustee-control) { flex:1 1 0; }
+  .table-layout .table-controls .play-actions[data-deciding=true] button:is(.gold,.burn-command) { flex-grow:1.36; }
+  .table-layout .table-controls .play-actions:has(button:nth-child(5)) button { padding-inline:2px; }
+}

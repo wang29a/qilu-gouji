@@ -1,4 +1,5 @@
-import type { ReplayEntry, ReplayGame, ReplayView, SeatIndex } from '@gouji/shared';
+import { personalRecord, type PersonalRecord } from '@gouji/shared';
+import type { SoloSummary, ReplayEntry, ReplayGame, ReplayView, SeatIndex } from '@gouji/shared';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -44,6 +45,10 @@ export class AppDb {
         token TEXT NOT NULL UNIQUE,
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS solo_saves (
+        player_id TEXT NOT NULL, room_id TEXT NOT NULL, updated INTEGER NOT NULL,
+        summary TEXT NOT NULL, checkpoint TEXT NOT NULL, PRIMARY KEY (player_id, room_id)
+      );
       CREATE TABLE IF NOT EXISTS matches (
         id TEXT PRIMARY KEY,
         room_id TEXT NOT NULL,
@@ -71,6 +76,9 @@ export class AppDb {
         created_at INTEGER NOT NULL
       );
     `);
+    if (!this.db.prepare("PRAGMA table_info(replay_players)").all().some(c => c.name === 'record')) {
+      this.db.exec('ALTER TABLE replay_players ADD COLUMN record TEXT');
+    }
     if (!this.db.prepare("PRAGMA table_info(users)").all().some(column => column.name === 'avatar')) {
       this.db.exec('ALTER TABLE users ADD COLUMN avatar INTEGER NOT NULL DEFAULT 0');
     }
@@ -109,19 +117,55 @@ export class AppDb {
       .run(ev.matchId, ev.seq, ev.seat, ev.actionJson, ev.eventsJson, ev.createdAt);
   }
 
+  saveSolo(playerId: string, summary: SoloSummary, checkpoint: unknown) {
+    this.db.prepare('INSERT OR REPLACE INTO solo_saves VALUES (?, ?, ?, ?, ?)')
+      .run(playerId, summary.roomId, summary.savedAt, JSON.stringify(summary), JSON.stringify(checkpoint));
+  }
+
+  listSolo(playerId: string): SoloSummary[] {
+    return this.db.prepare('SELECT summary FROM solo_saves WHERE player_id = ? ORDER BY updated DESC')
+      .all(playerId).map(row => JSON.parse(String(row.summary)));
+  }
+
+  loadSolo(playerId: string, roomId: string): string | undefined {
+    const row = this.db.prepare('SELECT checkpoint FROM solo_saves WHERE player_id = ? AND room_id = ?')
+      .get(playerId, roomId);
+    return row && String(row.checkpoint);
+  }
+
+  deleteSolo(playerId: string, roomId: string) {
+    this.db.prepare('DELETE FROM solo_saves WHERE player_id = ? AND room_id = ?').run(playerId, roomId);
+  }
+
   saveReplay(game: ReplayGame, owners: { id: string; seat: SeatIndex }[]): void {
     const { matchId, createdAt } = game.summary;
     this.db.exec('BEGIN');
     try {
       this.db.prepare('INSERT INTO replays VALUES (?, ?, ?)')
         .run(matchId, JSON.stringify(game.summary), JSON.stringify(game));
-      const insert = this.db.prepare('INSERT INTO replay_players VALUES (?, ?, ?, ?)');
-      for (const p of owners) insert.run(p.id, matchId, p.seat, createdAt);
+      const insert = this.db.prepare('INSERT INTO replay_players (player_id, match_id, seat, created_at, record) VALUES (?, ?, ?, ?, ?)');
+      for (const p of owners) insert.run(p.id, matchId, p.seat, createdAt, JSON.stringify(personalRecord(game, p.seat)));
       this.db.exec('COMMIT');
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  listRecords(playerId: string): PersonalRecord[] {
+    // Older rows lack a summary. Derive it once, without returning the hands.
+    const rows = this.db.prepare('SELECT match_id, record FROM replay_players WHERE player_id = ? ORDER BY created_at DESC, rowid DESC').all(playerId);
+    const cache = this.db.prepare('UPDATE replay_players SET record = ? WHERE player_id = ? AND match_id = ?');
+    return rows.flatMap(row => {
+      let record: PersonalRecord | null = row.record == null ? null : JSON.parse(String(row.record));
+      // JSON null is a cached unfinished replay. Only rebuild missing or pre-career summaries.
+      if (row.record == null || (record && !record.dues)) {
+        const game = this.getReplay(playerId, String(row.match_id));
+        record = game ? personalRecord(game, game.viewer) : null;
+        cache.run(JSON.stringify(record), playerId, String(row.match_id));
+      }
+      return record ? [record] : [];
+    });
   }
 
   listReplays(playerId: string): ReplayEntry[] {
@@ -139,7 +183,7 @@ export class AppDb {
   getRecentMatches(limit = 20): MatchRow[] {
     return this.db
       .prepare(
-        'SELECT id, room_id as roomId, round_number as roundNumber, preset_id as presetId, winning_team as winningTeam, settlement_json as settlementJson, created_at as createdAt FROM matches ORDER BY created_at DESC LIMIT ?'
+        `SELECT id, room_id as roomId, round_number as roundNumber, preset_id as presetId, winning_team as winningTeam, settlement_json as settlementJson, created_at as createdAt FROM matches WHERE room_id NOT GLOB 'p_*' ORDER BY created_at DESC LIMIT ?`
       )
       .all(limit) as unknown as MatchRow[];
   }

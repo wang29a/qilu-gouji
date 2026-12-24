@@ -1,0 +1,37 @@
+.story-controls {
+  display:flex;
+  gap:2px;
+  align-items:center;
+  padding:2px;
+  border-radius:10px;
+  background:#082d2ded;
+  border:1px solid #dbb068b8;
+  font-size:12px;
+  font-variant-numeric:tabular-nums;
+}
+:root .table-tools .story-controls button {
+  background:transparent;
+  color:#fff4d8;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  height:28px;
+  min-width:30px;
+  border:0;
+  border-radius:7px;
+  box-shadow:none;
+}
+:root .table-tools .story-controls button:nth-child(2) { background:#ffda8d; color:#372009; padding-inline:8px; }
+@media(hover:hover) {
+  :root .game-shell .table-tools .story-controls button:enabled:hover { background:#297368; color:white; }
+}
+@media (max-width:850px) {
+  .story-controls ~ button { display:none; }
+}
+@media (max-width:460px) {
+  .table-tools:has(.story-controls) .table-identity .brush { font-size:14px; }
+  .table-tools:has(.story-controls) .table-preferences > button[title="静音"],
+  .table-tools:has(.story-controls) .table-preferences > button[title="开启声音"] { display:none; }
+  :root .table-tools .story-controls button:nth-child(2) { padding-inline:4px; }
+}

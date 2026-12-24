@@ -32,6 +32,12 @@ export function goujiLabel(cards: readonly Card[], rules: RuleConfig): string | 
 // Only the player who can still change this decision needs the reminder.
 export function selectionLabel(cards: readonly Card[], view: PlayerTableView): string | null {
   const play = parsePlay(cards, view.rules);
+  if (play && view.allowedActions.includes('BURN_PLAY') && view.rules.shaoPai.mustHangJokerEveryHand) {
+    const rest = view.myHand.filter(c => !cards.some(p => p.id === c.id));
+    const jokers = rest.filter(c => c.rank === 'SJ' || c.rank === 'BJ');
+    if (jokers.length) return jokers.length === 1 ? (jokers[0].rank === 'SJ' ? '留小王' : '留大王') : '留王×' + jokers.length;
+    if (rest.some(c => c.rank !== '3')) return '未留王';
+  }
   if (play?.baseRank === '4' && canForfeitPoint(view, view.viewerSeat)) {
     const cost = view.rules.kaiDian.unopenedPenaltyTribute;
     return view.rules.tribute.enabled && cost > 0 ? `点贡×${cost}` : null;
@@ -40,4 +46,26 @@ export function selectionLabel(cards: readonly Card[], view: PlayerTableView): s
   const competing = view.phase === 'PLAYING' && view.allowedActions.includes('PLAY_CARDS') &&
     !view.turnSubState.mustPlayFour && canOpenPoint(view, view.viewerSeat);
   return competing && !isPureGouji(play) ? '够级 · 不开点' : '够级';
+}
+
+// Names and counts here must be public. The actor can be a spectator’s opponent,
+// and an uncontested burn remains visible while its owner leads again.
+export function turnCue(view: PlayerTableView) {
+  const { actor, kind, mustHangJoker, mustPlayFour } = view.turnSubState;
+  if (view.phase !== 'PLAYING' || view.soloPause?.paused || actor === null) return;
+  const seat = view.seats[actor];
+  const mine = actor === view.viewerSeat;
+  const name = mine ? '你' : tableName(seat);
+  const last = kind !== 'LEAD' && view.currentTrick.lastPlay;
+  const count = last ? last.totalCount : 0;
+  const burn = burnActionLabel(view);
+  const action = kind === 'BURN_WINDOW' ? (burn === '反烧' ? '可反烧' : burn === '联邦烧牌' ? '可联邦烧牌' : '可烧牌')
+    : kind === 'GOUJI_OPPONENT' ? (burn === '解烧' ? '可解烧' : '应战')
+    : kind === 'GOUJI_YIELDED' ? '接牌'
+    : kind === 'LEAD' ? (mustPlayFour ? '发 4 开点' : mustHangJoker ? '领牌需挂王' : '领牌')
+    : '跟牌';
+  const phase = kind === 'BURN_WINDOW' ? '问烧' : kind === 'GOUJI_OPPONENT' ? '对头交锋'
+    : kind === 'GOUJI_YIELDED' ? '联邦接牌' : view.luanChanActive ? '乱缠' : '';
+  const task = mine && seat.trustee ? '已托管' : action;
+  return { phase, name, mine, task, count, text: name + task + (count ? ' · ' + count + ' 张' : '') };
 }

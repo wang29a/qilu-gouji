@@ -1,0 +1,87 @@
+/* Lobby and waiting rooms share the same rails and touch targets. */
+.game-shell:not(.playing) {
+  --rail: min(94%, 1000px);
+  --gutter: clamp(14px, 2.1vw, 26px);
+  --seam: 1px solid var(--color-slate-700);
+}
+.club-header { padding-inline: max(3vw, (100% - 1000px)/2); }
+.club-panel { width:var(--rail); padding:var(--gutter); margin-block:clamp(6px,3dvh,36px) 18px; }
+.wait-heading, .wait-actions, .room-submit { display:flex; align-items:center; gap:10px; }
+.wait-heading { justify-content:space-between; }
+.lobby-profile .profile-link { min-width:0; }
+.room-create { min-height:38px; padding-inline:13px; }
+.room-create { display:flex; align-items:center; gap:6px; border-radius:10px; font-size:14px; font-weight:bold; color:#fffdf0; background:#076c5e; border:1px solid #7ad8b482; }
+.room-create:hover { background:#09544d; }
+.empty-room { display:flex; align-items:center; flex-direction:column; gap:6px; padding:12px 0; color:var(--color-slate-400); font-size:14px; }
+.empty-room .card-fan { width:138px; }
+.room-form {
+  width:min(920px,100%);
+  padding:clamp(14px,2vw,22px);
+  display:flex;
+  flex-direction:column;
+  max-height:100%;
+}
+.room-form-body {
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:16px 26px;
+  padding:12px 3px;
+}
+.room-settings { display:flex; flex-direction:column; gap:11px; }
+.room-settings label select, .room-name input { height:40px; }
+.room-settings [role=group] > div { min-width:0; }
+.room-settings [role=group] button { text-wrap:balance; }
+.room-settings [role=group] button[aria-pressed=true] { background:#ffda85; color:#452b0a; }
+.room-advanced { grid-column:1/-1; }
+.room-advanced > button { min-height:32px; }
+.room-advanced label { display:flex; align-items:center; gap:6px; min-height:30px; }
+.room-advanced input { width:16px; height:16px; }
+.room-submit { border-top:var(--seam); padding-top:14px; justify-content:flex-end; }
+.room-submit button:first-child { margin-right:auto; }
+@media(max-width:759px) {
+  .lobby-profile .profile-link { gap:7px; }
+  .lobby-profile .avatar { width:46px; }
+  .room-form { max-width:500px; }
+  .room-form-body { grid-template-columns:minmax(0,1fr); gap:10px; }
+  .room-submit { gap:6px; }
+  .room-submit button { padding-inline:10px; }
+}
+@media(max-width:480px) {
+  .overlay:has(.room-form) { padding:7px; }
+  .lobby-profile .profile-link { font-size:14px; }
+  .lobby-profile .profile-link span span:last-child { font-size:12px; }
+  .room-submit button { font-size:13px; }
+  .room-settings [role=group] { gap:4px; }
+  .room-settings [role=group] > span { width:42px; }
+}
+@media(max-width:374px) {
+  .room-submit button { padding-inline:7px; }
+}
+/* Short screens keep the room controls and all six seats in the same view. */
+@media(orientation:landscape) and (max-height:560px) {
+  .game-shell:not(.playing) { --bar:46px; --rail:min(96%,960px); --gutter:12px; }
+  .club-header { padding-inline:3vw; }
+  .club-header .utility { min-height:34px; font-size:13px; }
+  .club-header .utility:first-child { width:34px; }
+  .club-header .brush { font-size:23px; }
+  .club-panel { margin-block:4px 8px; border-radius:18px; }
+  .lobby-profile .profile-link { gap:7px; }
+  .lobby-profile .avatar { width:39px; }
+  .empty-room { flex-direction:row; justify-content:center; gap:0; padding:0; font-size:12px; }
+  .empty-room .card-fan { width:90px; }
+  .overlay:has(.room-form) { padding:6px; }
+  .room-form { padding:8px 14px; max-width:920px; }
+  .room-form-body { gap:6px 16px; grid-template-columns:repeat(2,minmax(0,1fr)); padding-block:4px; }
+  .room-settings { gap:4px; }
+  .room-settings label select,.room-name input { height:32px; padding-block:2px; }
+  .room-settings [role=group] button { min-height:30px; }
+  .room-submit { padding-block:6px 2px; }
+  .room-submit button { min-height:32px; padding-block:4px; font-size:13px; }
+}
+
+@media (max-height:345px) and (orientation:landscape) {
+  .empty-room .card-fan { display:none; }
+}

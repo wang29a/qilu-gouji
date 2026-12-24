@@ -7,6 +7,7 @@ import {
   teamOf,
   type GameState,
 } from '@gouji/engine';
+import { newSeries, scoreRound, type SeriesMode, type SeriesScore, type ReplayGame, type WatchSpeed } from '@gouji/shared';
 import { AVATAR_COUNT, BOT_PROFILES, BOT_TURN_SECONDS, DEFAULT_BOT_LEVEL, type BotLevel, type BotTurnSeconds } from '@gouji/shared';
 import type {
   GameAction,
@@ -24,6 +25,18 @@ import type { AppDb } from '../db/schema.js';
 
 export type SendToPlayerFn = (playerId: string, msg: S2CMessage) => void;
 
+interface SoloCheckpoint {
+  room: RoomSnapshot;
+  state: GameState;
+  seq: number;
+  series: SeriesScore;
+  replay?: ReplayGame;
+  remaining: number;
+  decisionBudget: number | null;
+  paused: boolean;
+  speed: WatchSpeed;
+}
+
 export class GameRoom {
   public readonly roomId: string;
   public name: string;
@@ -32,9 +45,13 @@ export class GameRoom {
   public status: 'WAITING' | 'PLAYING' = 'WAITING';
   public seats: RoomSeatMember[];
 
+  private swap?: RoomSnapshot['swap'];
   private matchState: GameState | null = null;
   private replay?: ReplayRecorder;
   private roundNumber = 0;
+  private series: SeriesScore;
+  private speed: WatchSpeed | 'finish' = 1;
+  private offlineRemaining: number | null = null;
   private lastTributes: TributeRequirement[] = [];
   private seq = 0;
   private deadlineMs: number | null = null;
@@ -52,8 +69,11 @@ export class GameRoom {
     private db: AppDb,
     private sendToPlayer: SendToPlayerFn,
     public readonly botLevel: BotLevel = DEFAULT_BOT_LEVEL,
-    public readonly botTurnSeconds: BotTurnSeconds = BOT_TURN_SECONDS.default
+    public readonly botTurnSeconds: BotTurnSeconds = BOT_TURN_SECONDS.default,
+    public readonly seriesMode: SeriesMode = 'free',
+    public readonly privateRoom = false
   ) {
+    this.series = newSeries(seriesMode);
     this.roomId = roomId;
     this.name = name;
     this.hostId = hostId;
@@ -72,10 +92,12 @@ export class GameRoom {
   public getSnapshot(): RoomSnapshot {
     return {
       roomId: this.roomId,
+      privateRoom: this.privateRoom, swap: this.swap,
       name: this.name,
       hostId: this.hostId,
       status: this.status,
       rules: this.rules,
+      seriesMode: this.seriesMode,
       botLevel: this.botLevel,
       botTurnSeconds: this.botTurnSeconds,
       seats: this.seats.map((s) => ({ ...s })),
@@ -105,7 +127,11 @@ export class GameRoom {
       if (this.matchState) {
         this.matchState.seats[existing].connected = true;
         this.matchState.seats[existing].nickname = nickname;
-        if (reconnected && this.getActiveActorSeat() === existing && this.botTimer) {
+        if (this.offlineRemaining !== null) {
+          const remaining = this.offlineRemaining;
+          this.offlineRemaining = null;
+          this.scheduleNextTurnIfNeeded(undefined, remaining);
+        } else if (reconnected && this.getActiveActorSeat() === existing && this.botTimer) {
           this.scheduleNextTurnIfNeeded();
         }
       }
@@ -121,7 +147,8 @@ export class GameRoom {
     }
 
     let targetSeat: RoomSeatMember | undefined;
-    if (preferredSeat !== undefined && this.seats[preferredSeat].playerId === null) {
+    if (preferredSeat !== undefined) {
+      if (this.seats[preferredSeat].playerId !== null) throw Error('该座位已被占用，请重新选座');
       targetSeat = this.seats[preferredSeat];
     } else {
       targetSeat = this.seats.find((s) => s.playerId === null);
@@ -146,6 +173,7 @@ export class GameRoom {
     const seat = this.findPlayerSeat(playerId);
     if (seat === null) return;
 
+    this.cancelSwap(seat);
     if (this.matchState) {
       // Keep the hand and seat in play, but release the account entirely.
       const bot = this.createBot(seat);
@@ -174,11 +202,20 @@ export class GameRoom {
   public markDisconnected(playerId: string): void {
     const seat = this.findPlayerSeat(playerId);
     if (seat === null) return;
+    this.cancelSwap(seat);
+    if (this.status === 'WAITING') this.seats[seat].ready = false;
     this.seats[seat].connected = false;
     this.broadcastRoomSnapshot();
     if (this.matchState) {
+      if (this.canSave) {
+        this.checkpoint();
+        if (!this.paused && this.deadlineMs !== null) {
+          this.offlineRemaining = Math.max(0, this.deadlineMs - Date.now());
+          this.clearTimers();
+        }
+      }
       this.matchState.seats[seat].connected = false;
-      this.broadcastViews();
+      if (!this.canSave) this.broadcastViews();
     }
   }
 
@@ -190,26 +227,37 @@ export class GameRoom {
     if (currentSeat === null) throw new Error('你不在房间中');
     if (currentSeat === targetSeat) return;
 
-    const a = this.seats[currentSeat];
-    const b = this.seats[targetSeat];
-    if (b.playerId !== null && !b.isBot) {
-      throw new Error('目标座位已有玩家');
+    const target = this.seats[targetSeat];
+    if (target.playerId && !target.isBot) {
+      if (!target.connected) throw Error('该牌友掉线，座位保留中');
+      if (this.swap) throw Error('还有换座申请未处理');
+      this.seats[currentSeat].ready = false;
+      this.swap = { id: randomUUID(), from: currentSeat, to: targetSeat };
+      this.broadcastRoomSnapshot();
+      return;
     }
+    this.exchange(currentSeat, targetSeat);
+  }
 
-    // Swap
-    const temp = { ...a };
-    this.seats[currentSeat] = {
-      ...b,
-      seat: currentSeat,
-      team: teamOf(currentSeat),
-    };
-    this.seats[targetSeat] = {
-      ...temp,
-      seat: targetSeat,
-      team: teamOf(targetSeat),
-      ready: false,
-    };
+  private cancelSwap(seat: SeatIndex) {
+    if (this.swap?.from === seat || this.swap?.to === seat) this.swap = undefined;
+  }
 
+  answerSwap(player: string, id: string, accept: boolean) {
+    const swap = this.swap;
+    const seat = this.findPlayerSeat(player);
+    if (this.status !== 'WAITING' || !swap || swap.id !== id) throw Error('换座申请已失效');
+    if (seat !== swap.to && (seat !== swap.from || accept)) throw Error('不能代替牌友确认');
+    this.swap = undefined;
+    if (accept) this.exchange(swap.from, swap.to);
+    else this.broadcastRoomSnapshot();
+  }
+
+  private exchange(from: SeatIndex, to: SeatIndex) {
+    this.cancelSwap(from);
+    const a = this.seats[from], b = this.seats[to];
+    this.seats[from] = { ...b, seat: from, team: teamOf(from), ready: b.isBot };
+    this.seats[to] = { ...a, seat: to, team: teamOf(to), ready: false };
     this.broadcastRoomSnapshot();
   }
 
@@ -244,6 +292,7 @@ export class GameRoom {
     if (this.status !== 'WAITING') return;
     const seat = this.findPlayerSeat(playerId);
     if (seat === null) throw new Error('你不在房间中');
+    if (ready && this.swap && (this.swap.from === seat || this.swap.to === seat)) throw Error('请先处理换座申请');
     this.seats[seat].ready = ready;
     this.broadcastRoomSnapshot();
     this.checkAutoStart();
@@ -253,7 +302,92 @@ export class GameRoom {
     if (this.matchState?.phase !== 'ROUND_END') {
       throw new Error('当前对局尚未结束');
     }
+    if (this.series.result !== null) {
+      this.series = newSeries(this.seriesMode);
+      this.roundNumber = 0;
+      this.lastTributes = [];
+    }
     this.startRound();
+  }
+
+  get canSave(): boolean {
+    return this.matchState?.soloViewerSeat != null && this.series.result === null;
+  }
+
+  saveForExit(playerId: string, matchId: string) {
+    if (!this.canSave || this.matchState?.matchId !== matchId || this.hostId !== playerId) {
+      throw Error('当前牌局无法存档');
+    }
+    this.writeCheckpoint();
+    this.clearTimers();
+  }
+
+  private writeCheckpoint() {
+    const state = this.matchState!;
+    const now = Date.now();
+    const at = this.pause?.since ?? now;
+    const checkpoint: SoloCheckpoint = {
+      room: this.getSnapshot(), state, seq: this.seq, series: this.series,
+      remaining: this.pause?.remaining ?? Math.max(0, (this.deadlineMs ?? now) - now),
+      decisionBudget: this.decisionDeadlineMs === null ? null : Math.max(0, this.decisionDeadlineMs - at),
+      paused: this.paused, speed: this.speed === 'finish' ? 1 : this.speed, replay: this.replay?.pending,
+    };
+    this.db.saveSolo(this.hostId, {
+      roomId: this.roomId, name: this.name, level: this.botLevel, preset: this.rules.name,
+      round: this.roundNumber, series: this.series, savedAt: now,
+    }, checkpoint);
+  }
+
+  private checkpoint() {
+    if (this.matchState?.soloViewerSeat == null || !this.getHumanCount()) return;
+    try {
+      if (this.canSave) this.writeCheckpoint();
+      else this.db.deleteSolo(this.hostId, this.roomId);
+    } catch (error) {
+      console.error('自动存档失败', this.roomId, error);
+      this.sendToPlayer(this.hostId, { type: 'error', code: 'SAVE_FAILED', message: '自动存档失败，请稍后重试' });
+    }
+  }
+
+  static restore(raw: string, playerId: string, nickname: string, avatar: number, db: AppDb, send: SendToPlayerFn) {
+    const { room, state, seq, series, remaining, decisionBudget, paused, replay, speed }: SoloCheckpoint = JSON.parse(raw);
+    const seat = state.soloViewerSeat;
+    if (room.hostId !== playerId || seat === null || state.seats[seat].playerId !== playerId ||
+        room.seats.some(p => p.seat !== seat && !p.isBot)) throw Error('无法恢复这份存档');
+    const game = new GameRoom(room.roomId, room.name, playerId, state.rules, db, send,
+      room.botLevel, room.botTurnSeconds, series.mode, room.privateRoom);
+    game.status = 'PLAYING';
+    game.seats = room.seats;
+    game.matchState = state;
+    game.series = series;
+    game.seq = seq;
+    game.speed = speed;
+    game.roundNumber = state.roundNumber;
+    game.lastTributes = state.settlement?.nextTributes ?? [];
+    game.replay = new ReplayRecorder(db, game.name, game.botLevel, game.getSnapshot().seats, series.mode, replay);
+    const now = Date.now();
+    game.decisionDeadlineMs = decisionBudget === null ? null : now + decisionBudget;
+    if (paused) game.pause = { since: now, remaining };
+    game.scheduleNextTurnIfNeeded(undefined, remaining);
+    game.joinPlayer(playerId, nickname, seat, avatar);
+    return game;
+  }
+
+  setWatchSpeed(playerId: string, matchId: string, speed: WatchSpeed | 'finish') {
+    const state = this.matchState;
+    const seat = this.findPlayerSeat(playerId);
+    if (!state || state.matchId !== matchId || state.phase !== 'PLAYING' || seat === null ||
+        state.soloViewerSeat !== seat || !state.seats[seat].finishRank) {
+      throw Error('仅限单人离场后使用');
+    }
+    if (this.speed === 'finish' || speed === this.speed) return;
+    const remaining = this.pause?.remaining ?? Math.max(0, (this.deadlineMs ?? 0) - Date.now());
+    const delay = speed === 'finish' ? 0 : Math.round(remaining * this.speed / speed);
+    this.speed = speed;
+    if (speed === 'finish') this.pause = null;
+    if (this.pause) this.pause.remaining = delay;
+    else this.scheduleNextTurnIfNeeded(undefined, delay);
+    this.broadcastViews();
   }
 
   public get paused(): boolean {
@@ -269,6 +403,7 @@ export class GameRoom {
     if (seat === null || seat !== state.soloViewerSeat || state.seats[seat].isBot) {
       throw new Error('只有单人对局可以暂停');
     }
+    if (this.speed === 'finish') throw Error('正在结算');
     if (paused === this.paused) return;
     if (paused) {
       if (this.deadlineMs === null) throw new Error('当前无法暂停');
@@ -327,7 +462,9 @@ export class GameRoom {
     this.clearTimers();
     this.pause = null;
     this.decisionDeadlineMs = null;
+    this.swap = undefined;
     this.status = 'PLAYING';
+    this.speed = 1;
     this.roundNumber += 1;
     this.seq = 0;
 
@@ -356,7 +493,9 @@ export class GameRoom {
       previousTributes: this.lastTributes,
     });
 
-    this.replay = new ReplayRecorder(this.db, this.name, this.botLevel, this.getSnapshot().seats);
+    this.replay = new ReplayRecorder(this.db, this.name, this.botLevel, this.getSnapshot().seats, this.seriesMode);
+    const anti = events.find(e => e.type === 'ANTI_TRIBUTE_TRIGGERED');
+    if (anti) this.replay.recordAntiTribute(state, anti.seats);
     this.matchState = state;
     this.broadcastRoomSnapshot();
     this.broadcastEvents(events);
@@ -394,6 +533,7 @@ export class GameRoom {
     }
 
     if (nextState.phase === 'ROUND_END' && nextState.settlement) {
+      this.series = scoreRound(this.series, nextState.settlement);
       this.lastTributes = nextState.settlement.nextTributes;
       this.deadlineMs = null;
       try {
@@ -411,6 +551,12 @@ export class GameRoom {
       }
     }
 
+    // Run the same authoritative moves and replay recording, yielding between
+    // turns, but skip intermediate network updates during instant settlement.
+    if (this.speed === 'finish' && nextState.phase !== 'ROUND_END') {
+      this.scheduleNextTurnIfNeeded(action.type);
+      return;
+    }
     this.broadcastEvents(events);
     if (advancesTurn) this.scheduleNextTurnIfNeeded(action.type);
     this.broadcastViews();
@@ -460,8 +606,8 @@ export class GameRoom {
 
     if (isAuto) {
       const scale = seatState.isBot ? this.botTurnSeconds / BOT_TURN_SECONDS.default : 1;
-      const delay = Math.min(budget, remainingMs ?? Math.round(
-        (botPauseMs(this.matchState, previousAction) + Math.floor(Math.random() * 400)) * scale
+      const delay = this.speed === 'finish' ? 0 : Math.min(budget, remainingMs ?? Math.round(
+        (botPauseMs(this.matchState, previousAction) + Math.floor(Math.random() * 400)) * scale / this.speed
       ));
       this.deadlineMs = now + delay;
       this.botTimer = setTimeout(() => {
@@ -472,6 +618,11 @@ export class GameRoom {
           this.executeSeatAction(actor, action);
         } catch (err) {
           console.error('Bot action error:', err);
+          if (this.speed === 'finish') {
+            this.speed = 1;
+            this.scheduleNextTurnIfNeeded();
+            this.broadcastViews();
+          }
         }
       }, delay);
       return;
@@ -515,6 +666,7 @@ export class GameRoom {
 
   private broadcastViews(): void {
     if (!this.matchState) return;
+    if (this.speed !== 'finish' || this.matchState.phase === 'ROUND_END') this.checkpoint();
     for (const s of this.seats) {
       if (s.playerId && !s.isBot && s.connected) {
         this.sendViewToSeat(s.seat);
@@ -527,7 +679,10 @@ export class GameRoom {
     const playerId = this.seats[seat].playerId;
     if (!playerId) return;
     const view = projectStateForSeat(this.matchState, seat, this.humanTimer ? this.deadlineMs : null);
+    view.series = this.series;
+    if (this.canSave && seat === this.matchState.soloViewerSeat) view.canSave = true;
     if (seat === this.matchState.soloViewerSeat && view.phase !== 'ROUND_END') {
+      if (view.seats[seat].finishRank) view.watchSpeed = this.speed;
       view.soloPause = this.pause === null ? { paused: false }
         : { paused: true, remainingMs: this.pause.remaining };
       if (this.paused) view.allowedActions = [];

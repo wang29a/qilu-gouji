@@ -6,6 +6,12 @@ import App from './App.js';
 import './index.css';
 import './large.css';
 import './daylight.css';
+import './series.css';
+import './components/Lobby/layout.css';
+import './landscape.css';
+import './components/Table/tableFocus.css';
+import './components/Table/surface.css';
+import './components/Lobby/club.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

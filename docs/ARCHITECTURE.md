@@ -21,7 +21,7 @@ flowchart TB
   subgraph Server["apps/server (Fastify 5 + ws + better-sqlite3)"]
     RoomMgr["RoomManager · 大厅房间生命周期 / 换座 / AI补位"]
     GameRoom["GameRoom · 权威计时器 / 暂停与托管重连 / 回放录制"]
-    DB[("SQLite · 用户会话与完整牌谱存储")]
+    DB[("SQLite · 用户会话、单人存档与完整牌谱存储")]
   end
 
   subgraph Packages["共享同构核心包"]
@@ -41,7 +41,7 @@ flowchart TB
 | :--- | :--- | :--- |
 | **共享协议层 (`@gouji/shared`)** | TypeScript + `Zod` | 卡牌与花色权重编码、`RuleConfigSchema` 正交规则校验、5 套地方预设、`deckSpec` 牌库整除计算、C2S/S2C WebSocket 消息与回放数据结构 |
 | **核心引擎层 (`@gouji/engine`)** | 纯 TypeScript 确定性 FSM + `Vitest` | 零外部 I/O；`applyAction(state, seat, action) => { state, events }`、`projectStateForSeat` 座位视野脱敏、`chooseBotAction` 四档零作弊 AI |
-| **权威服务端 (`@gouji/server`)** | `Fastify 5` + `ws` + `better-sqlite3` | 游客令牌会话、6 座房间编排、按座位单播脱敏视图、思考计时与断线托管、单人局暂停控制、`ReplayRecorder` 牌谱落盘与 `/api/replays` 查询 |
+| **权威服务端 (`@gouji/server`)** | `Fastify 5` + `ws` + `node:sqlite` | 游客令牌会话、6 座房间编排、按座位单播脱敏视图、思考计时与断线托管、多局赛制、单人存档与观战倍速、`ReplayRecorder` 牌谱落盘与 `/api/replays` 查询 |
 | **Web 客户端 (`@gouji/web`)** | `React 19` + `Tailwind CSS 4` + `Zustand` + `Framer Motion` | 牌友大厅、建房规则定制、六边形联邦态势牌桌、纵向按点数叠牌架、独立规则页（`/rules.html`）、大牌面预览页（`/large.html`）、牌谱复盘台与 Web Audio 动态音频系统 |
 
 ---
@@ -218,3 +218,26 @@ pnpm exec tsx packages/engine/scripts/balance.ts master expert 600
 # 开点、烧牌、被闷与四贡行为统计报告
 pnpm exec tsx packages/engine/scripts/strategyReport.ts expert 200
 ```
+
+
+## 多局比赛与单人存档
+
+`packages/shared/src/series.ts` 定义赛制与比赛记分。服务端只在权威引擎产生本局结算后累计一次，下一局仍由引擎处理贡单。比赛结束后再次开赛清空上一场比分和贡单。参见[赛制与后续更新](./roadmap.md)。
+
+单人桌按访客 ID 和房间 ID 将当前局状态与尚未公开的复盘写入 SQLite 的 `solo_saves`。大厅只返回该访客的摘要。存档退出会撤掉计时器并回收房间，保留原局 ID、操作序号、暂停状态和剩余决策时间。恢复时重新生成该座位的脱敏视图。多人局不能通过其他人退出在当局获得单人权限。
+
+直接结算仅供已经确定名次的单人玩家使用。服务端逐手调用相同的 AI 与出牌校验，保留事件记录和复盘，省略中途等待与画面广播。结算之前的最后一个存档保留到本局打完。
+
+### 复盘练习与个人战绩
+
+新牌谱保留完整规则、进还贡后的起手牌、免憋标记、抗贡触发座位、真人数和赛制。浏览器调用 `restoreDecision`，用起手牌初始化状态，逐步执行分歧前的原始动作，再调用 `projectStateForSeat` 展示练习视角。其他座位调用同一套引擎和原桌难度的 AI。练习过程中没有正式房间操作，练习结果仅在本地保存摘要。已完局的牌谱仍包含六家手牌，盲打只约束展示，不能用于需要防作弊的竞赛。
+
+`GET /api/replays?records=1` 沿用牌谱的访客令牌鉴权。SQLite 在 `replay_players.record` 中为每位参与者缓存个人结算摘要，旧记录和没有个人贡牌明细的缓存首次查询时从原牌谱补算，已缓存的未结算牌谱保持为空。生涯按访客身份和原始座位汇总，包括托管代打的结果。统计查询不受最近 50 条复盘列表的限制，也不返回起手牌或逐步事件。
+
+### 牌桌邀请与换座
+
+公开桌用 `r_`，私人桌用 `p_` 加 16 位随机房号。房号即邀请凭据。服务端从大厅和公开对局查询中剔除私人桌。登录后可用 `lobby:preview` 查询等待中的房间，返回房间设置和空座号，不包含座位成员。入座时服务端重新检查状态和目标位置。真人换座由服务端保存一份待确认申请，`room:answer_swap` 校验申请 ID 和应答者。申请人只能撤回，只有被邀请者可以同意。离座、换到空位或掉线都会撤销相关申请。
+
+### 每日残局与牌友表现
+
+`daily.ts` 保存独立公开牌例的种子、决策位置和目标。浏览器用熟手 AI 回放至该位置，沿用练习分支和座位投影，按开点、接风、领牌权与走科事件判题。题库可在客户端重建，不用于有奖或排位竞赛。调整引擎或熟手策略后要重新验证全题库的起点和解法，测试入口为 `apps/web/tests/daily.test.ts`。人物偏好只存在于前端，依据 AI 昵称匹配已有录音、发言间隔和图案。

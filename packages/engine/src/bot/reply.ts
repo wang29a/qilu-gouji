@@ -211,7 +211,15 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
         rules.menPai.enabled && rules.menPai.condition === 'last_three' &&
         cards.length === hand.length - 1 && !p.hasJoker && p.baseWeight < 15 &&
         state.seats.some(s => s.team !== player.team && capacity(state, s.seat) >= cards.length) &&
-        !(countCards && isSafe(state, seat, cards))) continue;
+        !(countCards && isSafe(state, seat, cards))) {
+      // The unknown pool can beat this play, but the relevant cards may
+      // be spread across several seats. Let the master compare a sprint
+      // with passing instead of discarding the only route to the last 3.
+      // Keep the normal pass as the fallback outside the search horizon.
+      if (state.luanChanActive && target.team !== player.team && target.finishRank === null &&
+          !player.burningActive && hand.some(c => c.rank === '3')) replies?.push(cards);
+      continue;
+    }
     // An ordinary trick is rarely worth a joker, a 2 or our opening group.
     if (!urgent && !close && !claim) {
       if (lowOpener && natural) continue;

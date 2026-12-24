@@ -57,3 +57,19 @@ it('uses a continuous recording for common hands and keeps every attachment in u
     for (let n = 1; n <= 6; n++) expect(read(...Array(n).fill(rank))).toHaveLength(1);
   }
 });
+
+it('牌友换座后仍按人物选择说话时机，真人同名也不会代说', () => {
+  const view = { seats: [
+    { isBot:true, nickname:'李清照' }, { isBot:true, nickname:'秦琼' },
+    { isBot:true, nickname:'鲁班' }, { isBot:false, nickname:'吕雉' },
+    { isBot:true, nickname:'唐赛儿' }, { isBot:true, nickname:'王羲之' },
+  ] } as PlayerTableView;
+  const duel = { type:'GOUJI_TRIGGERED', attacker:0, defender:3 } as const;
+  expect(reaction(view,[{type:'BURN_STARTED',burner:4,target:1}],5,false)?.cooldown).toBe(3);
+  expect(reaction(view,[{type:'BURN_STARTED',burner:5,target:0}],5,false)?.cooldown).toBe(5);
+  expect(reaction(view,[{type:'JIE_FENG',seat:5}],5,false)?.cooldown).toBe(3);
+  expect(reaction(view,[duel],5,false)).toEqual({key:'1-duel',cooldown:16});
+  expect(reaction(view,[{...duel,attacker:1}],5,false)).toEqual({key:'2-duel',cooldown:3});
+  expect(reaction(view,[{type:'MEN_EXECUTED',victim:1,bySeat:2}],6,false)?.key).toBe('5-trap');
+  expect(reaction(view,[{type:'MEN_EXECUTED',victim:1,bySeat:3}],6,false)?.key).toBe('2-trapped');
+});

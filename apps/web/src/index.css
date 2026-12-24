@@ -379,8 +379,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .overlay[open] { display: flex; justify-content: center; align-items: center; }
 .overlay::backdrop { background: #000c10b8; backdrop-filter: blur(4px); }
 .overlay.drawer { justify-content: flex-end; padding: 0; }
-@media (min-width: 761px) {
-}
 @media (max-width: 640px) {
   .play-actions button { padding-inline: 8px; gap: 3px; }
 }
@@ -719,8 +717,6 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 @media (min-width: 1100px) {
   .table-layout { position: relative; }
-  .table-events { position: absolute; top: calc(clamp(6px, 1vw, 20px) + 13px); left: 26%; right: 28%; }
-  .table-layout > header > div:first-child { max-width: 24%; }
   .table-side .player-seat { flex-basis: clamp(170px, 13vw, 230px); }
   .table-center .player-seat { width: clamp(200px, 15vw, 260px); }
   .table-side .seat-history { max-height: min(18vh, 200px); }
@@ -732,7 +728,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .hand-column > button { font-size: 12px; }
 }
 @media (min-width: 620px) and (max-width: 1099px), (orientation: landscape) and (max-width: 619px) {
-  .hand-toolbar > div:first-child > span + span { display: none; }
+  .hand-toolbar > div:first-child > span:not(.rack-count) + span { display: none; }
   .play-actions button { font-size: 12px; padding-inline: 9px; }
   .play-actions button svg { display: none; }
 }
@@ -740,11 +736,9 @@ body:has(dialog[open]) { overflow: hidden; }
   .table-layout { position: relative; padding: 3px 5px; gap: 3px; }
   .table-layout > header { min-height: 32px; padding-block: 1px; }
   .table-layout > header .brush { font-size: 17px; line-height: 1; }
-  .table-layout > header .brush + span, .table-layout > header button:first-child span { display: none; }
+  .table-layout > header .brush + span { display: none; }
   .table-layout > header button { padding: 5px 8px; }
   .table-layout > header button:first-child { min-width: 30px; }
-  .table-events { position: absolute; top: 7px; left: 15%; right: max(22%, 158px); gap: 4px; }
-  .table-events > * { font-size: 11px; }
   .table-controls { padding: 2px 5px; row-gap: 0; }
   .play-actions { min-height: 33px; gap: 4px; }
   .play-actions button, .play-actions .gold { min-height: 28px; padding: 4px 7px; font-size: 12px; }
@@ -839,12 +833,14 @@ body:has(dialog[open]) { overflow: hidden; }
   .profile-identity > .avatar { width: 56px; }
   .avatar-picker > div { gap: 7px; }
 }
-@media (min-width: 640px) and (max-height: 520px) {
-  .entry { padding: 0 12px 8px; }
+@media (min-width: 540px) and (max-height: 520px), (min-width: 960px) and (orientation: landscape) {
   .entry .invitation { width: min(96%, 744px); padding: 18px 26px 22px; display: grid; grid-template-columns: 43% 1fr; align-items: center; gap: 16px; }
   .entry-title .card-fan { position: static; display: block; margin: auto; width: 70%; transform: none; }
   .entry-title { margin-bottom: 0; }
   .entry-title h1 { font-size: min(7.5vw, 59px); }
+}
+@media (min-width: 540px) and (max-height: 520px) {
+  .entry { padding: 0 12px 8px; }
   .profile-identity > .avatar { width: 52px; }
   .profile-fields .name-field input { height: 35px; }
   .profile-fields .name-field button { padding: 7px; }
@@ -863,12 +859,27 @@ body:has(dialog[open]) { overflow: hidden; }
   font: 800 .92em/1 "STKaiti", "KaiTi", serif;
 }
 @media (min-height: 521px) and (max-height: 850px) {
-  .entry { padding-block: 76px 20px; }
+  .entry { padding-block: 72px 44px; }
   .entry .invitation { padding-block: 40px 28px; }
   .entry-title h1 { font-size: min(14vw, 62px); }
   .avatar-picker { margin-top: 13px; }
 }
 @media (max-height: 690px) and (orientation: portrait) {
+  .entry { padding-block: 60px 12px; }
+  .entry-title { margin-bottom: 10px; }
+  .entry-title h1 { font-size: min(13vw, 50px); }
   .entry .invitation { padding-block: 32px 23px; }
   .profile-fields .enter { min-height: 44px; margin-top: 15px; }
+}
+
+@media (min-width: 960px) and (min-height: 521px) and (orientation: landscape) {
+  .entry { padding-block: 10px max(20px, min(8vh, var(--bar))); }
+  .entry .invitation { width: min(94%, 820px); grid-template-columns: 40% minmax(0, 1fr); gap: 28px; padding: 32px 38px 34px; }
+  .entry-title .card-fan { width: 80%; }
+  .entry-title h1 { font-size: clamp(46px, 6vw, 64px); }
+  .entry .profile-fields { padding-left: 28px; border-left: var(--seam); }
+}
+@media (min-width: 540px) and (max-height: 350px) {
+  .entry .invitation { padding: 12px 20px 17px; gap: 8px; }
+  .entry .profile-fields .enter { min-height: 34px; margin-top: 8px; }
 }

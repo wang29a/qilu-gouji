@@ -70,8 +70,11 @@ function score(start: GameState, seat: SeatIndex, action: GameAction, policy: Po
       start.seats[u.toSeat].team !== start.seats[t.fromSeat].team);
     if (alsoOwesLuo) trapMargin += start.seats[t.fromSeat].team === team ? -1 : 1;
   }
-  const trapped = result.rankings.filter(p => p.team === team && p.wasMened).length;
-  return { win: Number(result.winningTeam === team), net, trapped, trapMargin, margin };
+  const ours = result.rankings.filter(p => p.team === team);
+  const rankSum = ours.reduce((sum, p) => sum + p.finishRank, 0);
+  const last = Number(ours.some(p => p.finishRank === 6));
+  const trapped = ours.filter(p => p.wasMened).length;
+  return { win: Number(result.winningTeam === team), rankSum, last, net, trapped, trapMargin, margin };
 }
 
 // Compare a few alternatives on identical deals. On a tie keep the tactical choice.
@@ -127,7 +130,9 @@ export function planEndgame(state: GameState, seat: SeatIndex, base: GameAction,
   // Suits and deck copies cannot affect the distribution of unknown ranks.
   const unseen = sortCardsDesc(unseenCards(state, seat));
   if (unseen.length !== state.seats.reduce((n, p) => n + (p.seat === seat ? 0 : p.hand.length), 0)) return base;
-  const scores = options.map(() => ({ wins: 0, net: 0, trapped: 0, trapMargin: 0, margin: 0 }));
+  const scores = options.map(() => ({
+    wins: 0, rankSum: 0, last: 0, net: 0, trapped: 0, trapMargin: 0, margin: 0,
+  }));
   const known = active.length === 2 && state.seats.every(p => p.finishRank === null || !p.hand.length);
   // Once down to a singleton and the reserved 3, the next lead is
   // forced. Compare outcomes before breaking up the last protected group.
@@ -143,20 +148,26 @@ export function planEndgame(state: GameState, seat: SeatIndex, base: GameAction,
     if (outcomes.some(outcome => !outcome)) continue;
     outcomes.forEach((outcome, j) => {
       scores[j]!.wins += outcome!.win;
+      scores[j]!.rankSum += outcome!.rankSum;
+      scores[j]!.last += outcome!.last;
       scores[j]!.net += outcome!.net;
       scores[j]!.trapped += outcome!.trapped;
       scores[j]!.trapMargin += outcome!.trapMargin;
       scores[j]!.margin += outcome!.margin;
     });
   }
-  // More team wins take precedence, even over a landslide in another deal.
-  // For the same number of wins, prefer fewer traps on our side when
-  // net tribute is tied, even if both teams would otherwise trade traps.
+  // One extra team win always takes precedence. For equal wins, a place
+  // gained by any ally offsets one card of tribute or one exposure to a
+  // trap. This preserves close calls without letting one trap veto a run
+  // which moves multiple partners up the table.
+  const balance = (s: typeof scores[number]) => s.net - s.rankSum - s.trapped;
   let best = 0;
   scores.forEach((value, i) => {
     const incumbent = scores[best]!;
     const advantage = (value.wins - incumbent.wins) ||
+      (balance(value) - balance(incumbent)) ||
       (value.net - incumbent.net) || (incumbent.trapped - value.trapped) ||
+      (incumbent.last - value.last) ||
       (value.trapMargin - incumbent.trapMargin) ||
       (value.margin - incumbent.margin);
     if (advantage > 0) best = i;

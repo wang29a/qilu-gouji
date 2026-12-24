@@ -1,5 +1,5 @@
 import type {
-  GameAction,
+  GameAction, ReplayView, Card,
   PublicGameEvent,
   RuleConfig,
   SeatIndex,
@@ -30,12 +30,8 @@ export interface CreateMatchParams {
   previousTributes?: TributeRequirement[];
 }
 
-export function createMatchState(params: CreateMatchParams): {
-  state: GameState;
-  events: PublicGameEvent[];
-} {
+function initialState(params: CreateMatchParams, hands: Card[][]): GameState {
   const roundNumber = params.roundNumber ?? 1;
-  const hands = dealSixHands(params.rules, params.seed);
   const firstLeadSeat: SeatIndex =
     params.firstLeadSeat ?? ((params.seed % 6) as SeatIndex);
 
@@ -76,7 +72,7 @@ export function createMatchState(params: CreateMatchParams): {
 
   // Pin eligibility at the deal. Leaving mid-round can turn a human seat into a bot.
   const humans = seatStates.filter(s => !s.isBot);
-  let state: GameState = {
+  return {
     matchId: params.matchId,
     soloViewerSeat: humans.length === 1 ? humans[0]!.seat : null,
     roundNumber,
@@ -103,7 +99,42 @@ export function createMatchState(params: CreateMatchParams): {
     tributeRecords: [],
     settlement: null,
   };
+}
 
+// Practice starts after buying threes and paying tribute. No redeal or live room data.
+export function restoreDecision(game: ReplayView, index: number): GameState {
+  const first = game.steps[0];
+  if (!game.rules || !game.settlement || game.partial || !first?.lead || game.players.length !== 6 ||
+      game.steps[index]?.seat !== game.viewer) throw Error('这一步无法重打');
+  let state = initialState({
+    matchId: game.summary.matchId, roundNumber: game.summary.round, seed: 0,
+    rules: game.rules, firstLeadSeat: first.seat,
+    seats: game.players.map((p, i) => ({
+      seat: i, playerId: String(i), nickname: p.nickname, isBot: i !== game.viewer,
+    })) as CreateMatchParams['seats'],
+  }, game.players.map(p => [...p.hand]));
+  state.phase = 'PLAYING';
+  state.buyThreeRecords = game.buyThree;
+  state.tributeRecords = game.tributes;
+  for (const p of state.seats) p.exemptBieSan = !!game.players[p.seat].exemptBieSan;
+  for (const step of game.steps.slice(0, index)) {
+    if (state.turnSubState.actor !== step.seat || (state.turnSubState.kind === 'LEAD') !== step.lead)
+      throw Error('牌谱与当前规则不兼容');
+    const action: GameAction = step.kind === 'PLAY_CARDS'
+      ? { type: step.kind, cardIds: step.cards.map(c => c.id), asBurn: state.turnSubState.kind === 'BURN_WINDOW' }
+      : { type: step.kind };
+    state = applyAction(state, step.seat, action).state;
+  }
+  if (state.phase !== 'PLAYING' || state.turnSubState.actor !== game.viewer) throw Error('无法还原此回合');
+  return state;
+}
+
+export function createMatchState(params: CreateMatchParams): {
+  state: GameState;
+  events: PublicGameEvent[];
+} {
+  let state = initialState(params, dealSixHands(params.rules, params.seed));
+  const { roundNumber } = state;
   const events: PublicGameEvent[] = [{ type: 'ROUND_STARTED', roundNumber }];
 
   // 1. Resolve Buy-Three

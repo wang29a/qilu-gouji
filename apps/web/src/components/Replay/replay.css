@@ -110,7 +110,7 @@
   .review-log { padding-left: 3px; }
   .review-buttons { gap: 2px; }
 }
-@media(max-width:680px), (max-height:440px) {
+@media(max-width:680px) {
   .replay-board { display: block; overflow: auto; }
   .review-log { padding: 0; border: 0; height: clamp(200px, 34dvh, 330px); }
   .review-deck { position: sticky; top: 0; z-index: 2; }
@@ -121,24 +121,152 @@
   .review-buttons button:not(.rank-cards button) { padding-inline: 5px; }
   .review-list button { grid-template-columns: 32px 36% 1fr; }
 }
-@media(max-width:420px) {
-  .lobby-actions { width: 100%; justify-content: space-between; gap: 4px; }
-  .lobby-actions button { padding-inline: 9px; font-size: 13px; }
-}
 .review-tabs { display: none; }
-@media(max-width:680px), (max-height:440px) {
-  .review-tabs { display: flex; justify-content: center; gap: 8px; margin-top: 5px; }
+@media(max-width:680px) {
+  .review-tabs { display:flex; align-items:center; gap:4px; margin-block:6px; }
   .replay-board[data-log=true] .review-hands, .replay-board[data-log=false] .review-log { display: none; }
   .review-log { height: max(210px, 98dvh - 290px); }
-  .review-hands .review-options strong { visibility: hidden; }
-  .review-hands .review-options { justify-content: end; }
-}
-@media (max-height:440px) and (min-width:620px) {
-  .review-deck { display: grid; grid-template-columns: minmax(0,1fr) minmax(270px,45%); gap: 10px; }
-  .review-tabs { margin-block: 2px; }
+  .review-hands .review-options { display:none; }
 }
 .review-shell:has(.replay-board) { height: min(94dvh, 840px); }
 .review-shell .replay-board { flex: 1; }
-@media(max-width:680px), (max-height:440px) {
+@media(max-width:680px) {
   .review-shell:has(.replay-board) { height: 98dvh; }
+}
+
+.review-shell .primary { background: #086e60; color: #fffbee; font-weight: 700; }
+.review-shell .primary:enabled:hover { background: #095e54; }
+.review-shell:has(.practice) { max-width: 820px; }
+.practice, .record-book { overflow-y: auto; overscroll-behavior: contain; padding: 4px; }
+.practice-nav, .practice-actions, .practice-target, .record-row, .record-badges button {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.practice-nav small, .record-row small { margin-left: auto; }
+.review-shell select, .practice-actions button:not(.primary), .practice-nav button {
+  background: var(--card); border: 1px solid var(--edge-line);
+  padding: 6px 10px; border-radius: 8px; min-width: 0;
+}
+.practice-table, .comparison, .record-badges, .record-filters {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin-block: 10px;
+}
+.practice-table { grid-template-columns: repeat(6,minmax(0,1fr)); }
+.practice-table > div, .comparison > div, .record-badges button, .practice-target, .record-row {
+  background: var(--card); border-radius: 10px; padding: 10px; overflow-wrap: anywhere;
+}
+.practice-table > div { padding: 7px 4px; text-align: center; }
+.practice-table b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.practice-table [data-current=true] { background: var(--active); box-shadow: inset 0 0 0 1px #cc963a; }
+.practice-target { flex-wrap: nowrap; min-height: 62px; justify-content: space-between; }
+.practice-target strong { max-width: 50%; }
+.practice-target .watch-cards { align-items: end; }
+.practice-rack { --watch-pip: clamp(24px, 4.2vw, 28px); --lift: 6px; padding: 18px 2px 9px; }
+.practice-rack .watch-cards { pointer-events: auto; align-items: center; gap: 0; }
+.practice-rack .watch-cards button:enabled:hover { background-color: #fff5d2; }
+.practice-rack button[aria-pressed=true] { outline: 2px solid #df9626; background-color: #ffe7a3; }
+.practice-actions { justify-content: center; margin-bottom: 10px; }
+.practice [role=alert] { text-align: center; color: var(--focus); }
+.practice-log { max-height: 23dvh; overflow-y: auto; }
+.practice-log > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border-top: 1px solid var(--edge-line); padding: 5px; }
+.practice-log [data-changed=true] b { color: var(--focus); }
+.practice-log small { margin-left: auto; }
+.comparison h3, .record-book h3 { font-size: 17px; color: var(--focus); font-weight: 700; margin: 10px 0; }
+.comparison p:last-of-type { margin-bottom: 12px; }
+.record-badges button, .record-row { text-align: left; }
+.record-badges button { flex-wrap: nowrap; }
+.record-badges svg { color: var(--focus); flex: none; }
+.review-shell .record-badges button:disabled:not(.rank-cards button) { opacity: .82; }
+.record-row { width: 100%; margin-bottom: 5px; }
+@media(max-width:600px) {
+  .practice-table { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .practice-nav, .practice-actions { gap: 4px; }
+  .practice-nav small { display: none; }
+  .record-badges { grid-template-columns: 1fr; }
+  .practice-log { max-height: none; }
+}
+@media(max-height:480px) {
+  .practice-table { display: none; }
+  .practice-rack { --watch-pip: 22px; padding-block: 10px 5px; }
+  .practice-target { margin-block: 4px; padding: 4px 10px; min-height: 36px; }
+  .practice-log { max-height: none; }
+}
+
+.review-entry { display: flex; gap: 6px; }
+.review-entry button:first-child { flex: 1; min-width: 0; }
+.review-entry .primary { width: auto; }
+.practice-rack .watch-cards .hand-row { height: calc(var(--height) + 6px); }
+.practice-rack .watch-cards .hand-row:not(:last-child) { margin-bottom: -3px; }
+.practice[data-daily] .practice-nav { margin-bottom: 8px; }
+.practice[data-daily] .practice-target[role=status] { flex-wrap: wrap; }
+.practice[data-daily] .practice-target p { flex: 1 1 180px; }
+
+.practice[data-daily] .practice-table { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.practice[data-daily] .practice-table > div { display:grid; align-items:center; justify-content:center; justify-items:center; }
+.practice[data-daily] .practice-table [data-finished=true] { background:transparent; color:var(--muted); }
+.practice[data-daily] .practice-table [data-finished=true] .avatar { filter:saturate(.4); }
+.practice-table .avatar { width:clamp(36px,5vw,50px); border-radius:22%; margin-bottom:4px; }
+.practice[data-daily] .practice-nav { justify-content:space-between; color:var(--focus); }
+.practice[data-daily] .practice-nav strong { flex:1; font-size:15px; }
+.practice[data-daily] .practice-nav small { display:none; }
+.practice[data-daily] .practice-rack { --watch-pip:clamp(30px,5vw,38px); }
+.practice-rack .watch-cards .card-index { top:.17em; gap:.14em; }
+.practice-rack .watch-cards .suit-mark { width:.8em; height:.8em; }
+.practice[data-daily] .practice-actions button { min-height:38px; min-width:72px; }
+.practice[data-daily] .daily-history { width:100%; margin-top:6px; color:var(--muted); background:var(--card); }
+.practice[data-daily] .practice-log { margin-top:6px; }
+@media(min-width:610px) and (min-height:641px) {
+  .practice[data-daily] .practice-table > div { grid-template-columns:auto auto; column-gap:10px; }
+  .practice-table .avatar { grid-row:1/3; margin-bottom:0; }
+}
+@media(max-height:640px) {
+  .practice-table .avatar { display:none; }
+  .practice[data-daily] .practice-rack { --watch-pip:25px; }
+}
+@media(max-height:480px) {
+  .practice[data-daily] .practice-table { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); margin-block:4px; }
+  .practice[data-daily] .practice-table > div { padding:2px; }
+  .practice[data-daily] .practice-target { min-height:0; }
+  .practice[data-daily] .practice-nav { margin-bottom:2px; }
+}
+
+@media(max-width:420px) {
+  .daily-heading small span { display:none; }
+  .review-shell .daily-heading h2 { font-size:16px; }
+}
+.review-tabs .hand-options { display:flex; align-items:center; margin-left:auto; gap:3px; }
+.review-tabs .hand-options button[aria-pressed=true] { background:var(--active); color:var(--focus); }
+.review-meta { min-width:0; }
+.review-meta > strong,.review-meta > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.review-meta > button,.review-meta > b { flex:none; }
+@media(max-width:680px) {
+  .review-meta { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:1px 8px; }
+  .review-meta > strong,.review-meta > span { max-width:100%; grid-column:1; }
+  .review-meta > button { grid-area:1/2/3/3; }
+  .review-meta > b { grid-area:1/3/3/4; }
+  .review-tabs { justify-content:start; }
+  .review-deck { box-shadow:0 2px 4px #00242412; }
+  .review-options button { padding-inline:4px; }
+}
+@media(min-width:681px) and (max-height:530px) {
+  .replay-board { grid-template-columns:minmax(0,1fr) clamp(206px,29vw,300px); gap:3px 10px; }
+  .review-deck { display:flex; gap:4px; align-items:center; justify-content:space-between; }
+  .review-now { flex:1; flex-direction:column; min-width:0; align-items:start; justify-content:center; gap:2px; }
+  .review-play { width:100%; --watch-pip:16px; }
+  .review-play .watch-cards { align-items:start; }
+  .review-play small { text-align:left; }
+  .review-now strong { font-size:14px; line-height:1.2; }
+  .review-controls { width:58%; min-width:246px; }
+  .review-buttons button { padding-inline:5px; }
+  .review-controls .review-buttons { justify-content:space-between; }
+  .review-options { padding-block:2px; }
+  .review-options button { min-width:34px; }
+  .review-player { min-height:38px; }
+  .review-hands .review-options { position:sticky; top:0; z-index:2; background:var(--panel); }
+}
+
+@media (max-height:480px) and (min-width:540px) and (max-width:680px) {
+  .review-deck { display: grid; grid-template-columns: minmax(0,1fr) minmax(270px,45%); gap: 10px; }
+  .review-tabs { margin-block:2px; }
+  .replay-board .review-meta { display:flex; flex-wrap:nowrap; padding:0; }
+  .review-meta > strong { max-width:38%; }
+  .review-play { --watch-pip:16px; }
 }

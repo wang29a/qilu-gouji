@@ -1,5 +1,5 @@
 import type { Card, GameAction, SeatIndex } from '@gouji/shared';
-import { canBeat, parsePlay, validateBieSanPlay, type ParsedPlay } from '../pattern.js';
+import { canBeat, groupHandByRank, parsePlay, validateBieSanPlay, type ParsedPlay } from '../pattern.js';
 import { applyPass } from '../phases/playing.js';
 import type { GameState } from '../state.js';
 import { unseenCards } from './memory.js';
@@ -19,6 +19,21 @@ export function canWaitForTrap(state: GameState, seat: SeatIndex, rivalCards: re
   return !!forced && me.hand.some(c => c.weight > forced.weight);
 }
 
+// A pile of n identical ranks has n + 1 possible remaining counts.
+// Each digit counts one rank. The full hand is the last index, and a
+// legal move can be subtracted without borrowing across digits.
+function rankSubsets(groups: Card[][]) {
+  const hands: Card[][] = [[]];
+  for (const group of groups) {
+    const stride = hands.length;
+    for (let n = 1; n <= group.length; n++) {
+      const pile = group.slice(0, n);
+      for (let i = 0; i < stride; i++) hands.push([...hands[i]!, ...pile]);
+    }
+  }
+  return hands;
+}
+
 // Two opponents left in 乱缠. A finished seat can still be holding its
 // publicly known trapped 3. Never infer the contents of a failed burn.
 export function solveDuel(state: GameState, seat: SeatIndex, other: SeatIndex, base: GameAction): GameAction | undefined {
@@ -26,8 +41,6 @@ export function solveDuel(state: GameState, seat: SeatIndex, other: SeatIndex, b
   if (!state.luanChanActive || (sub.kind !== 'LEAD' && sub.kind !== 'NORMAL_CLOCKWISE') ||
       state.seats.some(p => p.burningActive)) return;
   const me = state.seats[seat], them = state.seats[other];
-  const large = Math.max(me.hand.length, them.hand.length) > 9 || me.hand.length + them.hand.length > 16;
-  if (large && (them.hand.length !== 2 || sub.kind !== 'NORMAL_CLOCKWISE' || sub.lastPlay.seat !== other)) return;
   const pool = unseenCards(state, seat);
   for (const p of state.seats) {
     if (p.finishRank === null || !p.hand.length) continue;
@@ -37,31 +50,42 @@ export function solveDuel(state: GameState, seat: SeatIndex, other: SeatIndex, b
     pool.splice(index, 1);
   }
   if (pool.length !== them.hand.length) return;
-  if (large) return canWaitForTrap(state, seat, pool) ? { type: 'PASS' } : undefined;
+  // Keep the previous joint search budget (2^16 pairs of hands), but
+  // spend it on distinct choices rather than suits or deck copies.
+  const groups = [me.hand, pool].map(cards => [...groupHandByRank(cards).values()]);
+  const sizes = groups.map(piles => piles.reduce((n, pile) => n * (pile.length + 1), 1));
+  const radix = Math.max(...sizes);
+  if (radix > 2048 || sizes[0]! * sizes[1]! > 65536) {
+    if (sub.kind === 'NORMAL_CLOCKWISE' && sub.lastPlay.seat === other &&
+        canWaitForTrap(state, seat, pool)) return { type: 'PASS' };
+    return;
+  }
 
   // Use subsets of the two known hands. Include splits and wildcard plays
   // even if the normal heuristics would have saved the last joker or two.
   const players = [me, them] as const;
-  const cards = [me.hand, pool] as const;
   type Side = 0 | 1;
-  type Move = { mask: number; play: ParsedPlay };
-  const subsets = cards.map(hand => Array.from({ length: 1 << hand.length },
-    (_, mask) => hand.filter((_, i) => mask & (1 << i))));
+  type Move = { code: number; play: ParsedPlay };
+  const subsets = groups.map(rankSubsets);
   const parsed = subsets.map(sets => sets.map(set => parsePlay(set, rules)));
+  const candidates = parsed.map(plays => {
+    const result: Move[] = [];
+    for (let code = plays.length - 1; code > 0; code--) {
+      const play = plays[code];
+      if (play) result.push({ code, play });
+    }
+    return result;
+  });
   const legal = [new Map<number, Move[]>(), new Map<number, Move[]>()] as const;
   function moves(side: Side, hand: number) {
     const cached = legal[side].get(hand);
     if (cached) return cached;
-    const result: Move[] = [];
-    const seen = new Set<string>();
-    for (let mask = hand; mask; mask = (mask - 1) & hand) {
-      const play = parsed[side]![mask];
-      if (!play || !validateBieSanPlay(subsets[side]![hand]!, play.cards, rules, players[side].exemptBieSan)) continue;
-      const ranks = play.cards.map(c => c.rank).join(',');
-      if (seen.has(ranks)) continue;
-      seen.add(ranks);
-      result.push({ mask, play });
-    }
+    // Every pile uses the same prefix of card copies. Membership checks
+    // therefore also enforce the available count for each rank.
+    const held = subsets[side]![hand]!;
+    const result = candidates[side]!.filter(({ play }) =>
+      play.cards.every(c => held.includes(c)) &&
+      validateBieSanPlay(held, play.cards, rules, players[side].exemptBieSan));
     legal[side].set(hand, result);
     return result;
   }
@@ -74,12 +98,12 @@ export function solveDuel(state: GameState, seat: SeatIndex, other: SeatIndex, b
     const foe = side === 0 ? 1 : 0;
     const rest = subsets[foe]![rival]!;
     if (overRival && canTrap && !players[foe].exemptBieSan && rest.length === 1 && rest[0]!.rank === '3') return 2;
-    if (hand === move.mask) return 1;
-    return -search(foe, rival, hand ^ move.mask, move.mask);
+    if (hand === move.code) return 1;
+    return -search(foe, rival, hand - move.code, move.code);
   }
   function search(side: Side, hand: number, rival: number, last: number): number {
-    // Nine bits per mask. Zero last means free lead.
-    const key = (side << 27) | (hand << 18) | (rival << 9) | last;
+    // Avoid 32-bit truncation on larger hands. Zero last means free lead.
+    const key = ((side * radix + hand) * radix + rival) * radix + last;
     const cached = memo.get(key);
     if (cached !== undefined) return cached;
     const foe = side === 0 ? 1 : 0;
@@ -95,7 +119,7 @@ export function solveDuel(state: GameState, seat: SeatIndex, other: SeatIndex, b
     return best;
   }
 
-  const own = (1 << me.hand.length) - 1, rival = (1 << pool.length) - 1;
+  const own = sizes[0]! - 1, rival = sizes[1]! - 1;
   const prev = sub.kind === 'LEAD' ? null : parsePlay(sub.lastPlay.cards, rules);
   let best = -Infinity;
   let pick: GameAction = { type: 'PASS' };

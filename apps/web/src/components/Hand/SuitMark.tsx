@@ -1,7 +1,7 @@
 import type { Suit } from '@gouji/shared';
 
 // Suit codes are part of the game protocol. Only their printed forms change.
-const names = { S: '泰山日出', H: '菏泽牡丹', C: '明湖亭', D: '潍坊纸鸢' } satisfies Record<Suit, string>;
+import { places as names } from './court.js';
 
 // All four silhouettes span the full 100 × 100 square, including the sun
 // and the kite's tail. Keep the cutouts broad enough for a small hand.

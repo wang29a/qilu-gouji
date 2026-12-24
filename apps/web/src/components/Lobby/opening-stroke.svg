@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 108" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="wash" x2=".12" y2="1">
+      <stop stop-color="#227966"/><stop offset=".42" stop-color="#065348"/><stop offset="1" stop-color="#063934"/>
+    </linearGradient>
+    <filter id="bristle" x="-3%" width="106%">
+      <feTurbulence type="fractalNoise" baseFrequency=".107 .47" numOctaves="2" result="grain"/>
+      <feDisplacementMap in="SourceGraphic" in2="grain" scale="5" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>
+  <g filter="url(#bristle)">
+    <path fill="url(#wash)" d="M5 75Q25 47 73 32L22 47Q78 15 130 15L87 13C190 2 266 11 345 9Q417 6 448 36L423 30Q454 39 477 63L441 51L459 64Q433 55 408 72L430 70C383 102 260 86 184 95L205 96Q110 94 53 103L76 92L13 99L37 87L10 90L27 77Z"/>
+    <path fill="#155f53" opacity=".75" d="M15 58Q37 24 141 8Q69 21 62 42ZM314 6Q419 1 464 47Q432 26 377 21Z"/>
+    <g stroke="#075046" fill="none" stroke-width="1.8">
+      <path d="M4 69Q8 53 74 29M28 35Q58 17 114 12M34 98Q80 92 156 91M54 104Q129 96 180 96M252 96Q328 97 361 90M381 12Q419 12 464 49M395 65Q434 42 474 66"/>
+      <path stroke="#cfede2" opacity=".19" d="M12 79Q38 54 89 42M29 80L69 66M38 89Q74 80 138 83M90 18Q173 7 251 15M317 16Q409 9 456 52M377 73L410 54"/>
+    </g>
+  </g>
+  <path fill="#edc983" d="M296 95C371 96 404 43 455 60C411 48 391 104 296 95M359 87Q396 73 425 70Q402 70 389 74Z"/>
+  <path fill="none" stroke="#f9e3aa" d="M347 98Q383 93 402 76T448 64M50 46Q87 20 158 20"/>
+</svg>

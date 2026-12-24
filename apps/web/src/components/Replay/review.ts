@@ -57,3 +57,32 @@ export function frame(game: ReplayView, index: number) {
   }
   return { ranks, opened, forfeited, lastPlay, hands: game.players.map(p => p.hand.filter(c => !used.has(c.id))) };
 }
+
+// Prefer a confirmed result to an attempt. Return a 1-based frame number, matching the scrubber.
+export function keyMoment(game: ReplayView) {
+  if (game.partial || !game.settlement) return;
+  const names = game.players.map((p,i) => i === game.viewer ? '我' : p.nickname);
+  let best: { index: number; text: string; score: number } | undefined;
+  let start: { index: number; seat: number; target: number; text: string } | undefined;
+  game.steps.forEach((step,i) => {
+    for (const e of step.events) {
+      if (e.type === 'BURN_STARTED' && step.seat === e.burner && step.cards.length) {
+        start = { index:i+1, seat:e.burner, target:e.target,
+          text:names[e.burner] + '用' + describeCards(step.cards) + (e.counter ? '反烧' : '烧') + names[e.target] };
+      }
+      const weight = e.type === 'BURN_SUCCEEDED' ? 7 : e.type === 'MEN_EXECUTED' ? 6 :
+        e.type === 'BURN_BROKEN' || e.type === 'BURN_FAILED' ? 5 :
+        e.type === 'PLAYER_FINISHED_RANK' && e.rank === 1 ? 4 : e.type === 'POINT_OPENED' ? 3 : 0;
+      if (!weight) continue;
+      const score = weight + (step.seat === game.viewer ? 1 : 0);
+      if (e.type === 'BURN_SUCCEEDED' && start?.seat === e.burner && start.target === e.target) {
+        const first = game.settlement?.rankings.some(r => r.seat === e.burner && r.finishRank === 1);
+        if (!best || score > best.score) best = { index:start.index, text:start.text + (first ? '，烧成夺头科' : '，最终烧成'), score };
+      } else if (!best || score > best.score) {
+        best = { index:i+1, text:highlight(e,names), score };
+      }
+      if (e.type === 'BURN_FAILED' || e.type === 'BURN_BROKEN' || e.type === 'BURN_SUCCEEDED') start = undefined;
+    }
+  });
+  return best;
+}

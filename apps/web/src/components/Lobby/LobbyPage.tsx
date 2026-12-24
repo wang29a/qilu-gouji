@@ -1,23 +1,32 @@
+import { SceneInscription } from '../ThemeSwitch.js';
+import { DailyChallenge } from '../Replay/DailyChallenge.js';
+import { JoinByCode } from './Invites.js';
 import { ReplayDialog } from '../Replay/ReplayDialog.js';
 import { Dialog } from '../Dialog.js';
 import {
+  SERIES_MODES, SERIES_NAMES, type SeriesMode,
   BOT_LEVELS, BOT_LEVEL_NAMES, BOT_TURN_SECONDS, BotTurnSecondsSchema, DEFAULT_BOT_LEVEL,
   RULE_PRESETS, deckSpec, mergeRuleConfig, type BotLevel, type BotTurnSeconds, type RuleConfig, type RuleConfigOverrides,
 } from '@gouji/shared';
-import { Avatar } from '../Avatar.js';
 import { ProfileForm } from './ProfileForm.js';
 import { CardFan } from './CardFan.js';
-import { History, Pencil, Plus, RefreshCw, Sliders, Users } from 'lucide-react';
+import { CourtBook } from '../Hand/CourtBook.js';
+import { BookOpen, ChartNoAxesColumn, Trash2, History, Plus, RefreshCw, Sliders, Users, X, FolderOpen } from 'lucide-react';
 import { useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 
 export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions: (draft: RuleConfig) => void }) {
-  const { connected, playerId, nickname, avatar, rooms, refreshRooms, createRoom, joinRoom } =
+  const { connected, playerId, rooms, refreshRooms, createRoom, joinRoom, saves, resume, deleteSave } =
     useGameStore();
 
-  const [review, setReview] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [showCreate, setShowCreate] = useState(false);
+  const [review, setReview] = useState<'history' | 'career'>();
+  const [book, setBook] = useState(false);
+  const [setup, setSetup] = useState<'solo' | 'room'>();
+  const setupTitle = setup === 'solo' ? '单人设置' : '创建房间';
+  const [manageSaves, setManageSaves] = useState(false);
+  // listSolo returns the latest checkpoint first.
+  const latest = saves[0];
+  const [privateRoom, setPrivateRoom] = useState(false);
   const [roomName, setRoomName] = useState('周末快乐够级房');
   const [botLevel, setBotLevel] = useState<BotLevel>(() =>
     BOT_LEVELS.find(level => level === localStorage.getItem('gouji_bot_level')) ?? DEFAULT_BOT_LEVEL);
@@ -25,197 +34,228 @@ export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions:
     const saved = BotTurnSecondsSchema.safeParse(Number(localStorage.getItem('gouji_bot_turn_seconds')));
     return saved.success ? saved.data : BOT_TURN_SECONDS.default;
   });
+  const [series, setSeries] = useState<SeriesMode>(() =>
+    SERIES_MODES.find(mode => mode === localStorage.getItem('gouji_series')) ?? 'free');
   const [rules, setRules] = useState(RULE_PRESETS[0]!);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const update = (patch: RuleConfigOverrides) => setRules(current => mergeRuleConfig(current, patch));
   const { total, perSeat, trimCount, trimRank, threes } = deckSpec(rules);
-  const handleCreate = () => {
+  const handleCreate = (solo = false) => {
     const { deckCount, deckMode, bieSan, wildcard, menPai, endgame, tribute, shaoPai } = rules;
-    createRoom(roomName.trim() || '够级房间', rules.id, {
+    createRoom(solo ? '单人练牌' : roomName.trim() || '够级房间', rules.id, {
       deckCount, deckMode, bieSan, wildcard, menPai, endgame, tribute, shaoPai,
-    }, botLevel, botTurnSeconds);
+    }, botLevel, botTurnSeconds, series, solo, !solo && privateRoom);
+    localStorage.setItem('gouji_series', series);
     localStorage.setItem('gouji_bot_turn_seconds', String(botTurnSeconds));
     localStorage.setItem('gouji_bot_level', botLevel);
-    setShowCreate(false);
+    setSetup(undefined);
   };
 
   if (!playerId) return <main className="entry"><ProfileForm /></main>;
 
   return (
-    <main className="club-panel">
-      {review && <ReplayDialog close={() => setReview(false)} />}
-      {editing && (
-        <Dialog label="编辑资料" onClose={() => setEditing(false)}>
-          <ProfileForm onClose={() => setEditing(false)} />
-        </Dialog>
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-700 pb-5">
-        <div className="flex items-center gap-4 min-w-0">
-          <button type="button" className="profile-link" onClick={() => setEditing(true)} aria-label="修改昵称和头像">
-            <Avatar id={avatar} />
-            <span><span className="block truncate font-bold text-slate-100">{nickname}</span>
-              <span className="mt-1 flex items-center gap-1 text-xs text-amber-300"><Pencil size={13}/>编辑资料</span>
-            </span>
+    <main className="club-panel lobby-home">
+      <SceneInscription />
+      {book && <CourtBook close={() => setBook(false)} />}
+      {review && <ReplayDialog career={review === 'career'} close={() => setReview(undefined)} />}
+      <h1 className="hall-title brush">齐鲁够级<small>牌友大厅</small></h1>
+      <section className="solo-desk" aria-label="单人练牌">
+        <div className="start-game">
+          <button type="button" disabled={!connected} className="ink-start brush" onClick={() => handleCreate(true)}>
+            快速开局
           </button>
-          <h1 className="brush text-3xl hidden sm:block border-l border-slate-700 pl-4">牌友大厅</h1>
+          {latest && <button type="button" className="resume-game" disabled={!connected}
+            onClick={() => resume(latest.roomId)}>继续比赛</button>}
         </div>
-        <div className="lobby-actions flex items-center gap-2.5">
-          <button type="button" onClick={() => setReview(true)} className="secondary"><History size={16}/>复盘</button>
-          <button type="button" onClick={refreshRooms} className="secondary" aria-label="刷新" title="刷新">
-            <RefreshCw size={16} />
-          </button>
-          <button type="button" disabled={!connected} onClick={() => setShowCreate(true)} className="gold">
-            <Plus size={18} />创建房间
-          </button>
-        </div>
+        <button type="button" className="solo-options" aria-label="单人设置" onClick={() => setSetup('solo')}>
+          <span>{RULE_PRESETS.includes(rules) ? rules.name : '自定义玩法'} · {rules.deckCount} 副</span>
+          <span>{BOT_LEVEL_NAMES[botLevel]} AI · {botTurnSeconds} 秒 · {SERIES_NAMES[series]}</span>
+          <span><Sliders size={14} />单人设置</span>
+        </button>
+        {latest && <div className="recent-game">
+          <span>上次 · {SERIES_NAMES[latest.series.mode]} · 第 {latest.round} 局</span>
+          <button type="button" onClick={() => setManageSaves(true)}><FolderOpen size={16}/>存档 ({saves.length})</button>
+        </div>}
+      </section>
+
+      {manageSaves && <Dialog label="单人存档" onClose={() => setManageSaves(false)}>
+        <section className="save-book">
+          <header><h2 className="brush">单人存档</h2>
+            <button aria-label="关闭存档" onClick={() => setManageSaves(false)}><X size={20}/></button>
+          </header>
+          {!saves.length && <p>暂无单人存档</p>}
+          {saves.map(save => <div key={save.roomId} className="saved-table">
+            <div><strong>{SERIES_NAMES[save.series.mode]} · 第 {save.round} 局</strong>
+              <small>{save.preset} · {BOT_LEVEL_NAMES[save.level]} · {new Date(save.savedAt).toLocaleString('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</small>
+            </div>
+            <button type="button" disabled={!connected} className="secondary" onClick={() => resume(save.roomId)}>继续比赛</button>
+            <button type="button" disabled={!connected} aria-label="删除存档" onClick={() => {
+              if (window.confirm('删除这份单人存档？已完成的对局复盘会保留。')) deleteSave(save.roomId);
+            }}><Trash2 size={16}/></button>
+          </div>)}
+        </section>
+      </Dialog>}
+
+      <div className="room-tools">
+        <button type="button" disabled={!connected} onClick={() => setSetup('room')} className="room-create">
+          <Plus size={18} />创建房间
+        </button>
+        <JoinByCode />
+      </div>
+      <div className="hall-links">
+        <DailyChallenge />
+        <nav className="lobby-actions" aria-label="牌友工具">
+          <button type="button" onClick={() => setBook(true)}><BookOpen size={22}/>图鉴</button>
+          <button type="button" onClick={() => setReview('career')} aria-label="生涯统计"><ChartNoAxesColumn size={22}/>生涯</button>
+          <button type="button" onClick={() => setReview('history')}><History size={22}/>复盘</button>
+        </nav>
       </div>
 
-      {/* Room List */}
-      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="room-index">
+        <h2>公开牌桌{rooms.length > 0 && ' · ' + rooms.length}</h2>
+        <button type="button" onClick={refreshRooms} aria-label="刷新公开牌桌" title="刷新">
+          <RefreshCw size={15} />
+        </button>
+      </div>
+      <div className="room-list" aria-label="公开房间" role="region">
         {rooms.length === 0 ? (
-          <div className="col-span-full flex flex-col items-center py-11 text-center">
+          <div className="empty-room col-span-full">
             <CardFan />
-            <h2 className="text-xl font-bold text-amber-200">还没有房间</h2>
-            <p className="mt-2 text-sm text-slate-400">单人可用 AI 补位</p>
+            <p>暂无公开房间</p>
           </div>
         ) : (
-          rooms.map((r) => (
-            <div
-              key={r.roomId}
-              className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900 p-4 shadow-md"
-            >
-              <div>
-                <h3 className="truncate font-bold text-white" title={r.name}>{r.name}</h3>
-                <p className="mt-1 text-xs text-amber-300">{r.presetName} · <span className="inline-block">{BOT_LEVEL_NAMES[r.botLevel]} AI · 约 {r.botTurnSeconds} 秒</span></p>
+          rooms.map(r => (
+            <div key={r.roomId} className="public-room">
+              <div className="min-w-0">
+                <h3 className="truncate font-bold" title={r.name}>{r.name}</h3>
+                <p>{r.presetName} · {SERIES_NAMES[r.seriesMode ?? 'free']} · {BOT_LEVEL_NAMES[r.botLevel]} AI · {r.botTurnSeconds} 秒</p>
               </div>
-              <div className="mt-4 flex items-center justify-between border-t border-slate-800 pt-3">
-                <span className="inline-flex items-center gap-1 text-xs text-slate-400">
-                  <Users className="h-3.5 w-3.5" /> {r.occupiedCount}/6 (真人 {r.humanCount})
-                </span>
-                {r.status === 'WAITING' && r.occupiedCount < 6 ? (
-                  <button type="button" disabled={!connected} onClick={() => joinRoom(r.roomId)}
-                    className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-400">
-                    加入
-                  </button>
-                ) : (
-                  <span className="rounded-full bg-amber-500/20 px-2 py-1 text-xs font-bold text-amber-300">
-                    {r.status === 'WAITING' ? '已满员' : '对局中'}
-                  </span>
-                )}
-              </div>
+              <span><Users size={15}/>{r.occupiedCount}/6 <small>真人 {r.humanCount}</small></span>
+              {r.status === 'WAITING' && r.occupiedCount < 6 ? (
+                <button type="button" disabled={!connected} onClick={() => joinRoom(r.roomId)} className="room-create">加入</button>
+              ) : <strong>{r.status === 'WAITING' ? '已满员' : '对局中'}</strong>}
             </div>
           ))
         )}
       </div>
 
       {/* Create Room Modal */}
-      {showCreate && !reading && (
-        <Dialog label="创建房间" onClose={() => setShowCreate(false)}>
-          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-4 sm:p-6 shadow-2xl">
+      {setup && !reading && (
+        <Dialog label={setupTitle} onClose={() => setSetup(undefined)}>
+          <div className="room-form rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
             <div className="flex items-center justify-between gap-1">
-              <h2 className="text-xl font-black text-white">创建房间</h2>
+              <h2 className="text-xl font-black text-white">{setupTitle}</h2>
               <button type="button" className="py-2 text-xs text-amber-300 hover:underline"
                 onClick={() => onOptions(rules)}>选项说明</button>
             </div>
 
-            <div className="mt-4">
-              <label htmlFor="roomName" className="mb-1 block text-xs font-semibold text-slate-300">房间名</label>
-              <input
-                type="text"
-                id="roomName" maxLength={32} value={roomName}
-                onChange={(e) => setRoomName(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white"
-              />
-            </div>
+            <div className="room-form-body">
+              <div className="room-settings">
+                {setup === 'room' && <>
+                  <div className="room-name">
+                    <label htmlFor="roomName" className="mb-1 block text-xs font-semibold text-slate-300">房间名</label>
+                    <input
+                      type="text"
+                      id="roomName" maxLength={32} value={roomName}
+                      onChange={(e) => setRoomName(e.target.value)}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white"
+                    />
+                  </div>
 
-            <label className="mt-3 block text-xs font-semibold text-slate-300">
-              玩法预设
-              <select aria-label="玩法预设" value={RULE_PRESETS.includes(rules) ? rules.id : ""}
-                onChange={e => setRules(RULE_PRESETS.find(p => p.id === e.target.value)!)}
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-amber-200">
-                {!RULE_PRESETS.includes(rules) && <option disabled value="">自定义 · {rules.name.split("·")[0]}</option>}
-                {RULE_PRESETS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
-            <div className="mt-4 space-y-3">
-              <Choices<BotLevel> label="AI 等级" value={botLevel}
-                choices={BOT_LEVELS.map(level => [level, BOT_LEVEL_NAMES[level]])}
-                choose={setBotLevel} />
-              <Choices<BotTurnSeconds> label="AI 出牌" value={botTurnSeconds}
-                choices={BOT_TURN_SECONDS.choices.map(seconds => [seconds, `${seconds} 秒`])}
-                choose={setBotTurnSeconds} />
-              <Choices label="副数" value={rules.deckCount} choices={[[4, '四副'], [6, '六副']]}
-                choose={deckCount => update({ deckCount })} />
-              {threes > 0 && <>
-                <Choices label="留 3" value={rules.bieSan.sixThrees} choices={[[true, '每人一张 3'], [false, '全 3']]}
-                  choose={sixThrees => update({ bieSan: { sixThrees } })} />
-                <Choices label="留 4" value={rules.deckMode}
-                  choices={[['single4', '每人一张 4'], ['full_216', '全 4'], ['no4_192', '去 4']]}
-                  choose={deckMode => update({ deckMode })} />
-              </>}
-            </div>
-            <p aria-live="polite" className="mt-3 text-center text-xs text-slate-300">
-              <strong className="text-amber-200">每人 {perSeat} 张</strong> · 共 {total} 张
-              {!threes && ' · 去 3 去 4'}
-              {trimCount > 0 && ` · 抽掉 ${trimCount} 张 ${trimRank}`}
-            </p>
+                  <Choices<boolean> label="可见" value={privateRoom} choices={[[false,'公开大厅'],[true,'私人邀请']]} choose={setPrivateRoom} />
+                </>}
+                <Choices<SeriesMode> label="赛制" value={series} choices={SERIES_MODES.map(k => [k, SERIES_NAMES[k]])}
+                  choose={setSeries} />
+                {series === 'points6' && <p className="series-note">六局累计联邦三人积分，同分比胜局，再同分则平局。</p>}
+                <Choices<BotLevel> label="AI 等级" value={botLevel}
+                  choices={BOT_LEVELS.map(level => [level, BOT_LEVEL_NAMES[level]])}
+                  choose={setBotLevel} />
+                <Choices<BotTurnSeconds> label="AI 出牌" value={botTurnSeconds}
+                  choices={BOT_TURN_SECONDS.choices.map(seconds => [seconds, `${seconds} 秒`])}
+                  choose={setBotTurnSeconds} />
+              </div>
+              <div className="room-settings">
+                <label className="block text-xs font-semibold text-slate-300">
+                  玩法预设
+                  <select aria-label="玩法预设" value={RULE_PRESETS.includes(rules) ? rules.id : ""}
+                    onChange={e => setRules(RULE_PRESETS.find(p => p.id === e.target.value)!)}
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-amber-200">
+                    {!RULE_PRESETS.includes(rules) && <option disabled value="">自定义 · {rules.name.split("·")[0]}</option>}
+                    {RULE_PRESETS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                </label>
+                <Choices label="副数" value={rules.deckCount} choices={[[4, '四副'], [6, '六副']]}
+                  choose={deckCount => update({ deckCount })} />
+                {threes > 0 && <>
+                  <Choices label="留 3" value={rules.bieSan.sixThrees} choices={[[true, '每人一张 3'], [false, '全 3']]}
+                    choose={sixThrees => update({ bieSan: { sixThrees } })} />
+                  <Choices label="留 4" value={rules.deckMode}
+                    choices={[['single4', '每人一张 4'], ['full_216', '全 4'], ['no4_192', '去 4']]}
+                    choose={deckMode => update({ deckMode })} />
+                </>}
+                <p aria-live="polite" className="text-center text-xs text-slate-300">
+                  <strong className="text-amber-200">每人 {perSeat} 张</strong> · 共 {total} 张
+                  {!threes && ' · 去 3 去 4'}
+                  {trimCount > 0 && ` · 抽掉 ${trimCount} 张 ${trimRank}`}
+                </p>
+              </div>
+              <div className="room-advanced">
+                <button
+                  type="button"
+                  aria-expanded={showAdvanced} onClick={() => setShowAdvanced(!showAdvanced)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:underline"
+                >
+                  <Sliders className="h-3.5 w-3.5" />
+                  {showAdvanced ? '收起设置' : '更多设置'}
+                </button>
 
-            <div className="mt-4">
+                {showAdvanced && (
+                  <div className="mt-2.5 grid grid-cols-2 gap-3 rounded-xl bg-slate-950 p-3 text-xs text-slate-200 sm:grid-cols-3">
+                    {!!threes && <label><input type="checkbox" checked={rules.bieSan.enabled}
+                      onChange={e => update({ bieSan: { enabled: e.target.checked, autoBuyThree: e.target.checked } })} /> 憋三买三</label>}
+                    <label><input type="checkbox" checked={rules.wildcard.twoAsWildcard}
+                      onChange={e => update({ wildcard: { twoAsWildcard: e.target.checked } })} /> 2 可贴普通牌</label>
+                    <label><input type="checkbox" checked={rules.wildcard.doubleBeatsSingleBigJoker}
+                      onChange={e => update({ wildcard: { doubleBeatsSingleBigJoker: e.target.checked } })} /> 双大王压单大王</label>
+                    <label><input type="checkbox" checked={rules.menPai.enabled}
+                      disabled={rules.menPai.condition === 'last_three' && !rules.bieSan.enabled}
+                      onChange={e => update({ menPai: { enabled: e.target.checked } })} /> {rules.menPai.condition === 'last_three' ? '单 3 被闷判落' : '闷牌罚贡'}</label>
+                    <label><input type="checkbox" checked={rules.endgame.playToFive}
+                      onChange={e => update({ endgame: { playToFive: e.target.checked } })} /> 五人定名次</label>
+                    <label><input type="checkbox" checked={rules.shaoPai.enabled}
+                      onChange={e => update({ shaoPai: { enabled: e.target.checked } })} /> 开点后可烧牌</label>
+                    <label><input type="checkbox" checked={rules.tribute.enabled}
+                      onChange={e => update({ tribute: { enabled: e.target.checked } })} /> 下局进贡</label>
+                    {rules.shaoPai.enabled && <fieldset className="col-span-full grid grid-cols-2 gap-3 border-t border-slate-700 pt-2 sm:grid-cols-3">
+                      <legend className="pr-2 font-semibold text-amber-200">烧牌细则</legend>
+                      {([['burnFirst', '烧牌优先'], ['canBurnTeammate', '联邦优先烧牌'],
+                        ['firstHandJieShao', '首手解烧'], ['allowCounterBurn', '反烧']] as const).map(([key, text]) =>
+                        <label key={key}><input type="checkbox" checked={rules.shaoPai[key]}
+                          onChange={e => update({ shaoPai: { [key]: e.target.checked } })} /> {text}</label>)}
+                      {rules.shaoPai.burnFirst
+                        ? <span className="col-span-2 text-amber-200">先询问烧牌，无需再让牌</span>
+                        : <label><input type="checkbox" checked={rules.endgame.allowYield}
+                            onChange={e => update({ endgame: { allowYield: e.target.checked } })} /> 允许让牌</label>}
+                    </fieldset>}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="room-submit">
               <button
                 type="button"
-                aria-expanded={showAdvanced} onClick={() => setShowAdvanced(!showAdvanced)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:underline"
-              >
-                <Sliders className="h-3.5 w-3.5" />
-                {showAdvanced ? '收起设置' : '更多设置'}
-              </button>
-
-              {showAdvanced && (
-                <div className="mt-2.5 grid grid-cols-2 gap-3 rounded-xl bg-slate-950 p-3 text-xs text-slate-200 sm:grid-cols-3">
-                  {!!threes && <label><input type="checkbox" checked={rules.bieSan.enabled}
-                    onChange={e => update({ bieSan: { enabled: e.target.checked, autoBuyThree: e.target.checked } })} /> 憋三买三</label>}
-                  <label><input type="checkbox" checked={rules.wildcard.twoAsWildcard}
-                    onChange={e => update({ wildcard: { twoAsWildcard: e.target.checked } })} /> 2 可贴普通牌</label>
-                  <label><input type="checkbox" checked={rules.wildcard.doubleBeatsSingleBigJoker}
-                    onChange={e => update({ wildcard: { doubleBeatsSingleBigJoker: e.target.checked } })} /> 双大王压单大王</label>
-                  <label><input type="checkbox" checked={rules.menPai.enabled}
-                    disabled={rules.menPai.condition === 'last_three' && !rules.bieSan.enabled}
-                    onChange={e => update({ menPai: { enabled: e.target.checked } })} /> {rules.menPai.condition === 'last_three' ? '单 3 被闷判落' : '闷牌罚贡'}</label>
-                  <label><input type="checkbox" checked={rules.endgame.playToFive}
-                    onChange={e => update({ endgame: { playToFive: e.target.checked } })} /> 五人定名次</label>
-                  <label><input type="checkbox" checked={rules.shaoPai.enabled}
-                    onChange={e => update({ shaoPai: { enabled: e.target.checked } })} /> 开点后可烧牌</label>
-                  <label><input type="checkbox" checked={rules.tribute.enabled}
-                    onChange={e => update({ tribute: { enabled: e.target.checked } })} /> 下局进贡</label>
-                  {rules.shaoPai.enabled && <fieldset className="col-span-full grid grid-cols-2 gap-3 border-t border-slate-700 pt-2 sm:grid-cols-3">
-                    <legend className="pr-2 font-semibold text-amber-200">烧牌细则</legend>
-                    {([['burnFirst', '烧牌优先'], ['canBurnTeammate', '联邦优先烧牌'],
-                      ['firstHandJieShao', '首手解烧'], ['allowCounterBurn', '反烧']] as const).map(([key, text]) =>
-                      <label key={key}><input type="checkbox" checked={rules.shaoPai[key]}
-                        onChange={e => update({ shaoPai: { [key]: e.target.checked } })} /> {text}</label>)}
-                    {rules.shaoPai.burnFirst
-                      ? <span className="col-span-2 text-amber-200">先询问烧牌，无需再让牌</span>
-                      : <label><input type="checkbox" checked={rules.endgame.allowYield}
-                          onChange={e => update({ endgame: { allowYield: e.target.checked } })} /> 允许让牌</label>}
-                  </fieldset>}
-                </div>
-              )}
-            </div>
-
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setShowCreate(false)}
+                onClick={() => setSetup(undefined)}
                 className="rounded-xl bg-slate-800 px-4 py-2 text-sm text-slate-300 hover:bg-slate-700"
               >
-                取消
+                返回
               </button>
+              {setup === 'room' && <button type="button" className="secondary" disabled={!connected} onClick={() => handleCreate(true)}>单人开局</button>}
               <button
                 type="button"
-                onClick={handleCreate}
+                onClick={() => handleCreate(setup === 'solo')}
                 className="gold" disabled={!connected}
               >
-                创建房间
+                {setup === 'solo' ? '单人开局' : '创建房间'}
               </button>
             </div>
           </div>

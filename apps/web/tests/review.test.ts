@@ -1,3 +1,5 @@
+import { divergence } from '../src/components/Replay/practice.js';
+import type { ReplayStep, SeatIndex } from '@gouji/shared';
 import { expect, it } from 'vitest';
 import { createFullFourDecks } from '@gouji/engine';
 import type { ReplayView } from '@gouji/shared';
@@ -34,4 +36,13 @@ it('复盘区分抢烧、反烧和解烧', () => {
   expect(highlight({type:'BURN_STARTED',burner:0,target:1},names)).toBe('甲 抢烧 乙');
   expect(highlight({type:'BURN_STARTED',burner:1,target:0,counter:true},names)).toBe('乙 反烧 甲');
   expect(highlight({type:'BURN_BROKEN',burner:0,bySeat:3},names)).toBe('丁 解烧');
+});
+
+it('compares the first different lead even when passes shift the move numbers', () => {
+  const move = (seat: SeatIndex, lead = false): ReplayStep => ({seat, kind:lead?'PLAY_CARDS':'PASS', lead, cards:[],events:[]});
+  const original = [move(0),move(1),move(2,true),move(3),move(4,true)];
+  const changed = [move(0,true),move(2,true),move(3,true)];
+  expect(divergence(original,changed)).toEqual({index:0,leads:[4,2]});
+  expect(divergence(original,original)).toBeNull();
+  expect(divergence(original,changed.slice(0,2))).toEqual({index:0,leads:[4,-1]});
 });

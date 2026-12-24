@@ -144,6 +144,9 @@ export interface PlayerTableView {
   tributeRecords: TributeExchangeRecord[];
   allowedActions: AllowedActionType[];
   /** Only present for the sole human at the deal, until settlement. */
+  series?: import('./series.js').SeriesScore;
+  canSave?: boolean;
+  watchSpeed?: import('./protocol.js').WatchSpeed | 'finish';
   soloPause?: { paused: false } | { paused: true; remainingMs: number };
   deadlineMs: number | null;
   settlement: RoundSettlement | null;

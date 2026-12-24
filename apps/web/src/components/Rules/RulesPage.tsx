@@ -73,7 +73,7 @@ function Gameplay({ rules }: { rules: RuleConfig }) {
   );
 }
 
-function Options({ rules }: { rules: RuleConfig }) {
+export function RoomOptions({ rules, compact = false }: { rules: RuleConfig; compact?: boolean }) {
   const { threes, fours } = deckSpec(rules);
   const switches: [string, string | boolean, string][] = [
     ['副数', rules.deckCount + ' 副', '四副或六副。每人一张 3、一张 4 时，四副每人 32 张，六副每人 48 张。'],
@@ -95,11 +95,11 @@ function Options({ rules }: { rules: RuleConfig }) {
     ['下局进贡', rules.tribute.enabled, '开启后，先买三，再按点、烧、闷、落进贡。只交王和 2。关闭后只结算本局，不进贡。'],
   ];
   return <section className="book-options">
-    <h2>建房时可以改什么？</h2>
-    <p>{threes ? '先选地方玩法，再调整副数和留牌。' : '极速休闲固定去 3 去 4，不能调整留牌或开启憋三。'}其余开关在“展开更多设置”里。</p>
+    {!compact && <><h2>建房时可以改什么？</h2>
+    <p>{threes ? '先选地方玩法，再调整副数和留牌。' : '极速休闲固定去 3 去 4，不能调整留牌或开启憋三。'}其余开关在“展开更多设置”里。</p></>}
     <dl>{switches.map(([name, value, text]) => <div key={name}>
       <dt>{name}<span data-enabled={value !== false}>{typeof value === 'boolean' ? value ? '开启' : '关闭' : value}</span></dt>
-      <dd>{text}</dd>
+      {!compact && <dd>{text}</dd>}
     </div>)}</dl>
   </section>;
 }
@@ -142,7 +142,7 @@ export function RulesPage({ current, backLabel = '返回大厅', onBack, inPlay,
         <button type="button" aria-pressed={!options} onClick={() => setOptions(false)}><BookOpen />对局玩法</button>
         <button type="button" aria-pressed={options} onClick={() => setOptions(true)}><SlidersHorizontal />建房选项</button>
       </nav>
-      {options ? <Options rules={rules} /> : <Gameplay rules={rules} />}
+      {options ? <RoomOptions rules={rules} /> : <Gameplay rules={rules} />}
     </main>
   </div>;
 }

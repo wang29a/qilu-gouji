@@ -1,9 +1,10 @@
+import { TurnGuide } from './components/Table/TurnGuide.js';
 import { ThemeSwitch } from './components/ThemeSwitch.js';
-import type { RuleConfig } from '@gouji/shared';
+import { SERIES_NAMES, type RuleConfig } from '@gouji/shared';
 import { RulesPage } from './components/Rules/RulesPage.js';
 import { ClubHeader } from './components/Lobby/ClubHeader.js';
 import { BookOpen, LogOut, Pause, Play, Volume2, VolumeX } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { savedSpeech, savedTrack, SoundSettings } from './components/Table/SoundSettings.js';
 import { soundEngine } from './audio/soundEngine.js';
 import { ActionBar } from './components/ActionBar/ActionBar.js';
@@ -16,7 +17,7 @@ import { HexTableHUD } from './components/Table/HexTableHUD.js';
 import { RuleInspectorDrawer } from './components/Table/RuleInspectorDrawer.js';
 import { useGameStore } from './store/useGameStore.js';
 
-export function App({ largeHand = false }: { largeHand?: boolean }) {
+export function App({ largeHand = false, previewControls }: { largeHand?: boolean; previewControls?: ReactNode }) {
   const {
     initConnection,
     connected,
@@ -27,7 +28,7 @@ export function App({ largeHand = false }: { largeHand?: boolean }) {
     muted,
     toggleMute,
     setPaused,
-    leaveRoom,
+    leaveRoom, saveExit,
   } = useGameStore();
 
   const [ruleDrawerOpen, setRuleDrawerOpen] = useState(false);
@@ -37,7 +38,7 @@ export function App({ largeHand = false }: { largeHand?: boolean }) {
   // Keep the game socket and profile form alive while reading. A direct
   // request to rules.html also works without a player session.
   function readRules(options?: RuleConfig) {
-    setDraft(options ? { ...options, name: `建房预览 · ${options.name.split('·')[0]}` } : undefined);
+    setDraft(options ? { ...options, name: `玩法预览 · ${options.name.split('·')[0]}` } : undefined);
     setRuleDrawerOpen(false);
     history.pushState({ reading: true }, '', location.protocol === 'file:' ? '#rules' : '/rules.html');
     setReading(true);
@@ -72,14 +73,18 @@ export function App({ largeHand = false }: { largeHand?: boolean }) {
     return () => window.clearTimeout(timer);
   }, [onTable, kind, deadline, musicOff]);
 
-  const latestEvent = banners.at(-1);
+  const series = tableView?.series;
+  const scoring = series && (series.mode !== 'free' || tableView!.roundNumber > 1);
+  const first = banners.find(b => b.marks.some(m => m.kind === 'head'));
+  const burned = first && banners.find(b => b.marks.some(m => m.kind === 'burn' && m.seat === first.marks[0].seat));
+  const latestEvent = first && burned ? { ...first, text: first.text + ' · 烧成' } : banners.at(-1);
   const finished = !!tableView?.seats[tableView.viewerSeat].finishRank;
 
   return (
     <>
       {reading && <RulesPage current={draft ?? roomSnapshot?.rules} showOptions={!!draft}
         inPlay={!!tableView && !finished}
-        backLabel={draft ? '返回建房' : tableView ? '返回牌桌' : roomSnapshot ? '返回房间' : '返回大厅'}
+        backLabel={draft ? '返回设置' : tableView ? '返回牌桌' : roomSnapshot ? '返回房间' : '返回大厅'}
         onBack={() => history.back()} />}
       <div hidden={reading} className={tableView ? 'game-shell playing' : 'game-shell'}>
         {!tableView && <ClubHeader onRead={() => readRules()} />}
@@ -98,21 +103,36 @@ export function App({ largeHand = false }: { largeHand?: boolean }) {
         ) : (
           <div data-finished={finished} className="table-layout mx-auto flex min-h-dvh w-full flex-col gap-2 p-2 sm:p-4">
             {/* Top Bar */}
-            <header className="flex items-center justify-between gap-1 rounded-xl border border-slate-700 bg-slate-900/95 px-2 sm:px-3 py-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="brush text-xl sm:text-2xl">齐鲁够级</span>
+            <header className="table-tools">
+              <div className="table-identity">
+                {scoring ? <span className="table-score" title={SERIES_NAMES[series.mode]}>
+                  第{tableView.roundNumber}局 · 甲{(series.mode === 'points6' ? series.points : series.wins).join('∶')}乙
+                </span> : <span className="brush text-xl sm:text-2xl">齐鲁够级</span>}
                 <span className="hidden truncate text-xs text-slate-400 sm:inline">{roomSnapshot.name}</span>
               </div>
-              <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+              <div className="table-session">
+                {previewControls}
+                {tableView.soloPause && (
+                  <button type="button" className="solo-pause" aria-label={paused ? '继续' : '暂停'} data-paused={paused} disabled={!connected || tableView.watchSpeed === 'finish'}
+                    onClick={() => setPaused(!paused)}>
+                    {paused ? <Play size={14} fill="currentColor" /> : <Pause size={14} fill="currentColor" />}
+                    <span>{paused ? '继续' : '暂停'}</span>
+                  </button>
+                )}
+                <button type="button" className="rules-link" aria-label="够级标准" title="够级标准" onClick={() => setRuleDrawerOpen(true)}>
+                  <BookOpen size={15}/><span>够级标准</span>
+                </button>
                 <button
                   type="button"
-                  title={tableView.rules.name}
+                  data-full-rules title={tableView.rules.name}
                   onClick={() => readRules()}
                   className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-amber-300 hover:bg-slate-700"
                 >
-                  <BookOpen className="h-3.5 w-3.5" />
                   规则
                 </button>
+              </div>
+              <TurnGuide view={tableView} event={latestEvent} />
+              <div className="table-preferences">
                 <ThemeSwitch compact />
                 <SoundSettings musicOff={musicOff} onMusic={setMusicOff} />
                 <button
@@ -125,28 +145,15 @@ export function App({ largeHand = false }: { largeHand?: boolean }) {
                 </button>
                 <button
                   type="button"
-                  onClick={leaveRoom}
+                  disabled={!connected || tableView.watchSpeed === 'finish'}
+                  onClick={tableView.canSave ? saveExit : leaveRoom}
                   className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
                 >
                   <LogOut className="h-3.5 w-3.5" />
-                  退出
+                  {tableView.canSave ? '存档退出' : '退出'}
                 </button>
               </div>
             </header>
-
-            <div className="table-events flex gap-2">
-              <button type="button" aria-label="够级标准" className="rules-link" onClick={() => setRuleDrawerOpen(true)}>够级标准</button>
-              {tableView.soloPause && (
-                <button type="button" className="solo-pause" data-paused={paused} disabled={!connected}
-                  onClick={() => setPaused(!paused)}>
-                  {paused ? <Play size={14} fill="currentColor" /> : <Pause size={14} fill="currentColor" />}
-                  {paused ? '继续' : '暂停'}
-                </button>
-              )}
-              <div className="event-line min-w-0 flex-1" data-tone={latestEvent?.tone} role="status">
-                {paused ? null : latestEvent?.text}
-              </div>
-            </div>
 
             {/* 6-Player Hex Table */}
             <HexTableHUD view={tableView} showRemaining={!largeHand} />
@@ -161,7 +168,7 @@ export function App({ largeHand = false }: { largeHand?: boolean }) {
             )}
 
             <RuleInspectorDrawer
-              onRead={() => readRules()}
+              onRead={() => { setRuleDrawerOpen(false); readRules(); }}
               open={ruleDrawerOpen}
               onClose={() => setRuleDrawerOpen(false)}
               rules={tableView.rules}

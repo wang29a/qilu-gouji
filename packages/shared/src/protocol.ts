@@ -1,3 +1,4 @@
+import { SERIES_MODES, type SeriesMode, type SeriesScore } from './series.js';
 import { z } from 'zod';
 import type { RuleConfig, RuleConfigOverrides } from './rules.js';
 import type { PlayerTableView, PublicGameEvent, SeatIndex, TeamIndex } from './view.js';
@@ -58,6 +59,19 @@ export const BOT_PROFILES = [
   { nickname: '鲁班', avatar: 10 },
 ] as const;
 
+export const WatchSpeedSchema = z.union([z.literal(1), z.literal(2), z.literal(4)]);
+export type WatchSpeed = z.infer<typeof WatchSpeedSchema>;
+
+export interface SoloSummary {
+  roomId: string;
+  name: string;
+  level: BotLevel;
+  preset: string;
+  round: number;
+  series: SeriesScore;
+  savedAt: number;
+}
+
 export const C2SMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('auth:guest'),
@@ -74,6 +88,9 @@ export const C2SMessageSchema = z.discriminatedUnion('type', [
     presetId: z.string().min(1),
     botLevel: z.enum(BOT_LEVELS).optional(),
     botTurnSeconds: BotTurnSecondsSchema.optional(),
+    seriesMode: z.enum(SERIES_MODES).optional(),
+    solo: z.boolean().optional(),
+    privateRoom: z.boolean().optional(),
     customOverrides: z.record(z.unknown()).optional(),
   }),
   z.object({
@@ -81,6 +98,13 @@ export const C2SMessageSchema = z.discriminatedUnion('type', [
     roomId: z.string().min(1),
     preferredSeat: SeatIndexSchema.optional(),
   }),
+  z.object({ type: z.literal('lobby:preview'), roomId: z.string().min(1).max(32) }),
+  z.object({ type: z.literal('room:answer_swap'), id: z.string().max(48), accept: z.boolean() }),
+  z.object({ type: z.literal('lobby:resume'), roomId: z.string().min(1) }),
+  z.object({ type: z.literal('lobby:delete_save'), roomId: z.string().min(1) }),
+  z.object({ type: z.literal('room:save_exit'), matchId: z.string().min(1) }),
+  z.object({ type: z.literal('game:watch'), matchId: z.string().min(1),
+    speed: z.union([WatchSpeedSchema, z.literal('finish')]) }),
   z.object({
     type: z.literal('room:leave'),
   }),
@@ -132,7 +156,21 @@ export interface RoomSeatMember {
   connected: boolean;
 }
 
+export interface RoomPreview {
+  roomId: string;
+  name: string;
+  seriesMode: SeriesMode;
+  rules: RuleConfig;
+  botLevel: BotLevel;
+  botTurnSeconds: BotTurnSeconds;
+  available: SeatIndex[];
+  privateRoom: boolean;
+}
+
 export interface RoomSnapshot {
+  privateRoom?: boolean;
+  swap?: { id: string; from: SeatIndex; to: SeatIndex };
+  seriesMode?: SeriesMode;
   botLevel: BotLevel;
   botTurnSeconds: BotTurnSeconds;
   roomId: string;
@@ -144,6 +182,7 @@ export interface RoomSnapshot {
 }
 
 export interface RoomSummary {
+  seriesMode?: SeriesMode;
   botLevel: BotLevel;
   botTurnSeconds: BotTurnSeconds;
   roomId: string;
@@ -156,6 +195,8 @@ export interface RoomSummary {
 }
 
 export type S2CMessage =
+  | { type: 'lobby:preview'; roomId: string; preview: RoomPreview | null }
+  | { type: 'lobby:saves'; saves: SoloSummary[] }
   | {
       type: 'auth:ok';
       playerId: string;

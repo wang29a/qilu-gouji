@@ -1,0 +1,82 @@
+.table-scenery, .seat-effect { display: none; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .felt-table[data-motion=true] .table-scenery {
+    display: block; position: fixed; inset: 0; z-index: -1; overflow: hidden;
+  }
+  .table-scenery > * { position: absolute; }
+  [data-theme=night] :is(.willow,.egret), [data-theme=day] :is(.mist,.lanterns) { display: none; }
+  .willow { width: min(12vw, 18vh); top: -2%; left: 12%; transform-origin: 20% top;
+    opacity: .68; animation: breeze 6s ease-in-out infinite alternate; }
+  .egret { width: clamp(32px,4vw,70px); top: 18%; animation: glide 32s linear infinite; }
+  .wing { transform-origin: 45px 25px; animation: beat 1.6s ease-in-out infinite alternate; }
+  .mist { width: 58vw; height: 14vh; top: 19%; left: 19%;
+    background: radial-gradient(ellipse, #ddfffa22, transparent 68%);
+    animation: drift 28s ease-in-out infinite alternate; }
+  .lanterns { right: 2%; top: 36%; width: 21%; height: 36%;
+    background: radial-gradient(ellipse at 57% 41%, #ffb7375c, transparent 28%),
+      radial-gradient(ellipse at 65% 68%, #fd9e2863, transparent 40%);
+    animation: kindle 3.7s ease-in-out infinite alternate; }
+  .reflection { left: 14%; width: 19%; top: 69%; height: 14%;
+    background: repeating-linear-gradient(178deg, #ffdd97aa 0 1px, transparent 2px 7px);
+    mask-image: radial-gradient(ellipse,#000,transparent 65%);
+    animation: ripple 4s ease-in-out infinite alternate; }
+  [data-theme=day] .reflection { left: 28%; top: 58%; width: 32%;
+    background: repeating-linear-gradient(179deg, #ffffffbb 0 1px, transparent 2px 6px); }
+
+}
+@keyframes breeze { from { rotate: -5deg; } to { rotate: 6deg; } }
+@keyframes glide {
+  0%, 63% { translate: -10vw 0; opacity: 0; }
+  68%, 94% { opacity: .88; }
+  100% { translate: 105vw -7vh; opacity: 0; }
+}
+@keyframes beat { to { transform: scaleY(-.65); } }
+@keyframes drift { from { translate: -36vw; } to { translate: 39vw; } }
+@keyframes kindle { from { opacity: .32; } to { opacity: .92; } }
+@keyframes ripple { from { opacity:.22; transform:scaleX(.75); } to { opacity:.65; transform:translateY(5px) scaleX(1.1); } }
+
+/* Use seat width, independent of the player's name or a changing timer. */
+@media (prefers-reduced-motion: no-preference) {
+  .felt-table[data-motion=true] .seat-effect {
+    position:absolute; left:50%; top:43%; z-index:5; pointer-events:none;
+    display:flex; align-items:center; gap:2px; width:max-content;
+    transform:translate(-50%,-50%) rotate(-8deg);
+    font:700 clamp(17px,31cqi,40px)/1 "STKaiti",KaiTi,serif;
+    color:#fff8de; filter:drop-shadow(0 2px 2px #1a080670);
+    animation:press-ink .94s ease-out both;
+  }
+  .seat-effect b { position:relative; padding:.17em .31em; isolation:isolate; }
+  .seat-effect b::before, .seat-effect b::after {
+    content:""; position:absolute; z-index:-1; inset:-4% -5%; background:var(--pigment,#b32b18);
+    clip-path:polygon(1% 19%,19% 8%,13% 6%,81% 0,76% 5%,99% 10%,92% 19%,99% 21%,94% 53%,99% 40%,94% 76%,99% 74%,93% 90%,69% 91%,79% 94%,4% 100%,9% 95%,2% 96%,6% 72%,0 80%,4% 33%,0 43%);
+  }
+  .seat-effect b::after {
+    inset:-14% -12%; background:currentColor;
+    clip-path:polygon(5% 18%,39% 8%,13% 17%,5% 18%,0 29%,0 27%,13% 22%,0 29%,0 95%,75% 85%,45% 92%,0 95%,0 100%,100% 90%,79% 94%,0 100%);
+  }
+  .seat-effect .ink-word { display:block; height:1em; width:auto; overflow:visible; }
+  .seat-effect small {
+    writing-mode:vertical-rl; font:700 .49em/1.14 var(--song); transform:rotate(11deg);
+    background:#ab2618; box-shadow:0 0 0 1px #a43119; border:1px solid #ffe5b2; padding:.2em .06em; color:white;
+    animation:small-seal .27s .16s ease-out both;
+  }
+  .seat-effect:is([data-effect=start],[data-effect=counter]) b { animation:write-ink .18s ease-out both; }
+  .seat-effect[data-effect=counter] b { animation-name:reverse-ink; }
+  .seat-effect[data-effect=head] { color:#ffda79; --pigment:#3c2715; }
+  .seat-effect:is([data-effect=broken],[data-effect=wind]) { --pigment:#085b52; }
+  .seat-effect:is([data-effect=trapped],[data-effect=giveUp],[data-effect=fail]) { --pigment:#312725; }
+  .seat-effect:is([data-effect=point],[data-effect=giveUp],[data-effect=burn]) b {
+    background:var(--pigment,#ac2518); border:1px solid #fff5d8; outline:2px solid var(--pigment,#ac2518); border-radius:3px;
+  }
+  .seat-effect:is([data-effect=point],[data-effect=giveUp],[data-effect=burn]) b::before,
+  .seat-effect:is([data-effect=point],[data-effect=giveUp],[data-effect=burn]) b::after { display:none; }
+}
+@keyframes press-ink {
+  0% { opacity:0; scale:1.34 }
+  13% { opacity:1; scale:.96 }
+  21%,75% { opacity:1; scale:1 }
+  100% { opacity:0; scale:.93 }
+}
+@keyframes write-ink { from { clip-path:inset(-30% 110% -30% -30%) } to { clip-path:inset(-30%) } }
+@keyframes reverse-ink { from { clip-path:inset(-30% -30% -30% 110%) } to { clip-path:inset(-30%) } }
+@keyframes small-seal { from { opacity:0; scale:1.7 } to { opacity:1; scale:1 } }

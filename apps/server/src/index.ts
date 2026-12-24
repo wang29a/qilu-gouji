@@ -31,6 +31,10 @@ function sendToPlayer(playerId: string, msg: S2CMessage) {
   if (ws) sendWs(ws, msg);
 }
 
+function sendSaves(playerId: string) {
+  sendToPlayer(playerId, { type: 'lobby:saves', saves: db.listSolo(playerId) });
+}
+
 function broadcastLobby() {
   const rooms = roomManager.listRooms();
   for (const [playerId, socket] of playerSockets) {
@@ -50,12 +54,13 @@ app.get('/api/matches', async () => {
   return { matches: recent };
 });
 
-app.get<{ Querystring: { matchId?: string } }>('/api/replays', async (request, reply) => {
+app.get<{ Querystring: { matchId?: string; records?: string } }>('/api/replays', async (request, reply) => {
   reply.header('Cache-Control', 'private, no-store');
   const header = request.headers.authorization;
   const player = header?.startsWith('Bearer ') && db.findUserByToken(header.slice(7));
   if (!player) return reply.code(401).send({ error: '请重新登录' });
   const { matchId } = request.query;
+  if (request.query.records === '1') return db.listRecords(player.id);
   if (matchId === undefined) return db.listReplays(player.id);
   const replay = typeof matchId === 'string' && db.getReplay(player.id, matchId);
   if (!replay) return reply.code(404).send({ error: '未找到本局复盘' });
@@ -107,6 +112,7 @@ wss.on('connection', (ws) => {
         if (activeRoom && !editing) {
           roomManager.joinRoom(session.playerId, session.nickname, activeRoom.roomId, undefined, session.avatar);
         } else {
+          sendSaves(session.playerId);
           sendWs(ws, { type: 'lobby:rooms', rooms: roomManager.listRooms() });
         }
         return;
@@ -119,11 +125,21 @@ wss.on('connection', (ws) => {
       }
 
       switch (msg.type) {
+        case 'lobby:resume':
+          roomManager.resume(identity.playerId, identity.nickname, identity.avatar, msg.roomId);
+          break;
+        case 'lobby:delete_save':
+          if (roomManager.getPlayerRoom(identity.playerId)) throw Error('请先返回大厅');
+          db.deleteSolo(identity.playerId, msg.roomId);
+          sendSaves(identity.playerId);
+          break;
         case 'lobby:list_rooms':
+          sendSaves(identity.playerId);
           sendWs(ws, { type: 'lobby:rooms', rooms: roomManager.listRooms() });
           break;
 
         case 'lobby:create_room': {
+          if (roomManager.getPlayerRoom(identity.playerId)) throw Error('请先退出当前房间');
           const room = roomManager.createRoom(
             identity.playerId,
             identity.nickname,
@@ -132,12 +148,23 @@ wss.on('connection', (ws) => {
             msg.customOverrides as RuleConfigOverrides | undefined,
             identity.avatar,
             msg.botLevel,
-            msg.botTurnSeconds
+            msg.botTurnSeconds,
+            msg.seriesMode,
+            msg.solo, msg.privateRoom
           );
           sendWs(ws, { type: 'room:snapshot', room: room.getSnapshot() });
           break;
         }
 
+        case 'lobby:preview':
+          sendWs(ws, { type: 'lobby:preview', roomId: msg.roomId, preview: roomManager.preview(msg.roomId) });
+          break;
+        case 'room:answer_swap': {
+          const room = roomManager.getPlayerRoom(identity.playerId);
+          if (!room) throw Error('不在房间中');
+          room.answerSwap(identity.playerId, msg.id, msg.accept);
+          break;
+        }
         case 'lobby:join_room': {
           const room = roomManager.joinRoom(
             identity.playerId,
@@ -150,8 +177,11 @@ wss.on('connection', (ws) => {
           break;
         }
 
+        case 'room:save_exit':
         case 'room:leave': {
-          roomManager.leaveRoom(identity.playerId);
+          if (msg.type === 'room:save_exit') roomManager.saveAndLeave(identity.playerId, msg.matchId);
+          else roomManager.leaveRoom(identity.playerId);
+          sendSaves(identity.playerId);
           sendWs(ws, { type: 'room:left' });
           break;
         }
@@ -166,6 +196,7 @@ wss.on('connection', (ws) => {
         case 'room:fill_bots': {
           const room = roomManager.getPlayerRoom(identity.playerId);
           if (!room) throw new Error('不在房间中');
+          if (room.hostId !== identity.playerId) throw Error('只有房主可以补位');
           room.fillBots();
           broadcastLobby();
           break;
@@ -190,6 +221,13 @@ wss.on('connection', (ws) => {
           const room = roomManager.getPlayerRoom(identity.playerId);
           if (!room) throw new Error('不在房间中');
           room.handleAction(identity.playerId, msg.matchId, msg.expectedSeq, msg.action);
+          break;
+        }
+
+        case 'game:watch': {
+          const room = roomManager.getPlayerRoom(identity.playerId);
+          if (!room) throw Error('不在房间中');
+          room.setWatchSpeed(identity.playerId, msg.matchId, msg.speed);
           break;
         }
 

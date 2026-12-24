@@ -1,10 +1,17 @@
+import { InkWord } from './calligraphy.js';
+import { InkSweep } from './InkSweep.js';
+import { useMotion } from '../ThemeSwitch.js';
+import { inkWords, seatInk } from './ink.js';
+import { BotMark } from '../BotMark.js';
 import { RANK_LABELS, type PlayerTableView, type PublicSeatState } from '@gouji/shared';
-import { Crosshair, Crown, Medal, Shield, Swords, UserRound } from 'lucide-react';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { ArrowUp, Crosshair, Shield, Swords, UserRound } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 import { TrickHistory } from './TrickHistory.js';
-import { burnActionLabel, goujiLabel, showPointLabels, tableName } from './tableLabels.js';
+import { turnCue, goujiLabel, showPointLabels, tableName } from './tableLabels.js';
 import { useTableMotion } from './useTableMotion.js';
+import { TableSurface, EmptyTrick } from './TableSurface.js';
+import { TableScenery } from './TableScenery.js';
 import { OpeningDeal } from './OpeningDeal.js';
 import { Avatar } from '../Avatar.js';
 import { CardTile } from '../Hand/CardTile.js';
@@ -16,7 +23,60 @@ const positions = [
   { label: '对头', icon: Crosshair, color: 'text-rose-300' },
 ];
 
-function SeatCard({ seat, offset, active, countdown, side, showRemaining, showPoint, solo, played }: {
+function useFreshMarks(motion: boolean) {
+  const banners = useGameStore(s => s.banners);
+  const id = banners[0]?.id;
+  const seen = useRef(id);
+  const [playing, setPlaying] = useState<number>();
+  useEffect(() => {
+    const fresh = id !== seen.current;
+    seen.current = id;
+    setPlaying(fresh && motion ? id : undefined);
+  }, [id, motion]);
+  if (!motion || !id || id !== playing) return null;
+  return { id, marks: banners.flatMap(b => b.marks) };
+}
+
+type FreshMarks = ReturnType<typeof useFreshMarks>;
+function SeatEffect({ seat, fresh }: { seat: number; fresh: FreshMarks }) {
+  if (!fresh) return null;
+  const { id, marks } = fresh;
+  const cue = seatInk(marks, seat);
+  if (!cue) return null;
+  return <span key={id} aria-hidden className="seat-effect" data-effect={cue.main}>
+    <b><InkWord kind={cue.main}/></b>{cue.seal && <small>{inkWords[cue.seal]}</small>}
+  </span>;
+}
+
+function SeatAvatar({ seat }: { seat: number }) {
+  const avatar = useGameStore(state => state.roomSnapshot?.seats[seat]?.avatar ?? seat);
+  return <Avatar id={avatar} />;
+}
+
+// Only the clock ticks. A new deadline mounts with its own time immediately.
+function SeatClock({ deadline }: { deadline: number }) {
+  const [seconds, setSeconds] = useState(() => Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+  useEffect(() => {
+    let timer: number | undefined;
+    function update() {
+      window.clearTimeout(timer);
+      const remaining = Math.max(0, deadline - Date.now());
+      setSeconds(Math.ceil(remaining / 1000));
+      if (remaining > 0) timer = window.setTimeout(update, remaining % 1000 || 1000);
+    }
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [deadline]);
+  return <span className="seat-clock" data-urgent={seconds <= 10}>{seconds}s</span>;
+}
+
+function SeatCard({ cue, fresh, seat, offset, active, deadline, side, showRemaining, showPoint, solo, played }: {
+  cue?: string;
+  fresh: FreshMarks;
   played: boolean;
   solo: boolean;
   showPoint: boolean;
@@ -25,31 +85,30 @@ function SeatCard({ seat, offset, active, countdown, side, showRemaining, showPo
   seat: PublicSeatState;
   offset: number;
   active: boolean;
-  countdown: number | null;
+  deadline: number | null;
 }) {
   const { label, icon: Icon, color } = positions[Math.min(offset, 6 - offset)]!;
-  const avatar = useGameStore(state => state.roomSnapshot?.seats[seat.seat]?.avatar ?? seat.seat);
   const pointLabel = seat.forfeitedPoint ? '已弃点' : seat.openedPoint ? '已开点' : '未开点';
   const rank = seat.finishRank;
   const nickname = tableName(seat);
   const selfResponse = !offset && !active && (seat.lastActionLabel === '过' || seat.lastActionLabel === '让牌');
   const status = [
-    !rank && seat.burningActive && '烧牌',
+    !rank && seat.burningActive && '烧牌中',
     !rank && offset !== 0 && seat.trustee && '托管',
     !rank && seat.exemptBieSan && '免憋',
   ].filter(Boolean).join(' · ');
 
   return (
-    <article className="player-seat" data-seat={offset} data-active={active} data-duel={side} data-played={played}>
-      <Avatar id={avatar} />
+    <article className="player-seat" data-seat={offset} data-active={active} data-duel={side} data-played={played} data-burning={seat.burningActive || undefined}>
+      <SeatAvatar seat={seat.seat} />
+      <SeatEffect fresh={fresh} seat={seat.seat} />
       {rank && (
         <span className="finish-badge" data-finish={rank}>
-          {rank === 1 ? <Crown aria-hidden /> : rank <= 3 ? <Medal aria-hidden /> : null}
           {RANK_LABELS[rank]}
         </span>
       )}
       <span className="pass-mark" aria-hidden="true">{seat.lastActionLabel === '让牌' ? '让牌' : '过'}</span>
-      {side && <span className="duel-flag">{side === 'attack' ? '出击' : '应战'}</span>}
+      {cue && <span className="duel-flag">{cue}</span>}
       <div className="seat-role flex w-full items-center justify-between gap-1 text-xs">
         <span className={`flex items-center gap-1 font-bold ${color}`}>
           <Icon size={14} />{selfResponse ? `我${seat.lastActionLabel}` : label}
@@ -65,10 +124,10 @@ function SeatCard({ seat, offset, active, countdown, side, showRemaining, showPo
           </span>
         )}
       </div>
-      {active && countdown === null && (seat.isBot || seat.trustee || !seat.connected) && (
-        <span className="thinking" aria-label="思考中" role="img"><i /><i /><i /></span>
+      {active && deadline === null && (seat.isBot || seat.trustee || !seat.connected) && (
+        <span className="thinking" aria-label="思考中" role="img"><BotMark player={seat}/><i /><i /><i /></span>
       )}
-      {active && countdown !== null && <span className="seat-clock" data-urgent={countdown <= 10}>{countdown}s</span>}
+      {active && deadline !== null && <SeatClock key={deadline} deadline={deadline} />}
       {status && <span className="seat-status text-[11px] text-emerald-200">{status}</span>}
     </article>
   );
@@ -77,20 +136,10 @@ function SeatCard({ seat, offset, active, countdown, side, showRemaining, showPo
 export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableView; showRemaining?: boolean }) {
   const seq = useGameStore(state => state.seq);
   const dealMatchId = useGameStore(state => state.dealMatchId);
-  const { table, releasing } = useTableMotion(view, seq);
-  const [countdown, setCountdown] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (!view.deadlineMs) {
-      setCountdown(null);
-      return;
-    }
-    const update = () => setCountdown(Math.max(0, Math.ceil((view.deadlineMs! - Date.now()) / 1000)));
-    update();
-    const timer = setInterval(update, 500);
-    return () => clearInterval(timer);
-  }, [view.deadlineMs]);
-
+  const motion = useMotion() && !view.soloPause?.paused && (view.watchSpeed ?? 1) === 1;
+  const fresh = useFreshMarks(motion);
+  const brush = fresh?.marks.find(m => m.kind === 'counter' || m.kind === 'start');
+  const { table, releasing } = useTableMotion(view, seq, motion);
   const { actor, kind } = view.turnSubState;
   const last = view.currentTrick.lastPlay ?? view.currentTrick.uncontestedBurn;
   // Passing, yielding and pausing can change the actor without changing the cards.
@@ -98,11 +147,9 @@ export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableV
   const active = view.phase === 'PLAYING' && !view.soloPause?.paused && actor !== null ? view.seats[actor] : undefined;
   const focus = releasing ? owner : active;
   const place = (seat: number) => (seat - view.viewerSeat + 6) % 6;
-  const mine = active?.seat === view.viewerSeat;
-  const action = view.turnSubState.mustPlayFour ? '发 4 开点' :
-    burnActionLabel(view) ?? (kind === 'GOUJI_OPPONENT' ? '应战' :
-    kind === 'GOUJI_YIELDED' ? '联邦接牌' : kind === 'LEAD' ? '先出牌' : '出牌');
-  const duel = kind === 'GOUJI_OPPONENT' && view.phase === 'PLAYING';
+  const turn = turnCue(view);
+  const duel = !!active && kind === 'GOUJI_OPPONENT';
+  const asking = !!active && kind === 'BURN_WINDOW';
   const reason = last?.isGouji && goujiLabel(last.cards, view.rules);
   const playKey = last?.cards.map(card => card.id).join('-');
   // Only beaten hands return to the seats. A pass leaves the current hand in the middle.
@@ -114,10 +161,13 @@ export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableV
     const seat = view.seats[(view.viewerSeat + offset) % 6]!;
     const side = !duel ? undefined : seat.seat === actor ? 'defend' :
       seat.seat === last?.seat ? 'attack' : undefined;
+    const cue = side === 'attack' ? '出击' : side === 'defend' ? (owner?.burningActive ? '可解烧' : '应战')
+      : asking && seat.seat === actor ? (owner?.burningActive ? '待反烧' : '待烧')
+      : kind === 'GOUJI_YIELDED' && active?.seat === seat.seat ? '接牌' : undefined;
     return (
       <div className="seat-place" data-place={offset}>
         <SeatCard seat={seat} offset={offset} played={seat.seat === owner?.seat}
-          active={!releasing && active?.seat === seat.seat} countdown={countdown} side={side}
+          active={active?.seat === seat.seat} fresh={fresh} cue={cue} deadline={view.deadlineMs} side={side}
           showPoint={showPoint} showRemaining={showRemaining} solo={solo} />
         <div className="played-zone" aria-label={`${seat.nickname}本轮出牌`}>
           <TrickHistory history={previousPlays} seat={seat.seat} />
@@ -131,32 +181,41 @@ export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableV
 
   // Clockwise from the viewer. Left and right allies flank the opponent.
   return (
-    <section ref={table} className="felt-table" data-dueling={duel} data-focus={focus && place(focus.seat)} data-releasing={releasing} aria-label="六人牌桌">
+    <section ref={table} className="felt-table" data-motion={motion && view.phase === 'PLAYING'} data-asking={asking} data-dueling={duel} data-focus={focus && place(focus.seat)} data-releasing={releasing} aria-label="六人牌桌">
+      <TableScenery />
+      <TableSurface />
       <div className="table-side" data-side="left">{seatAt(2)}{seatAt(1)}</div>
       <div className="table-center">
         {seatAt(3)}
         <div className="trick">
+          {!last && view.phase === 'PLAYING' && <EmptyTrick />}
           {view.phase === 'TRIBUTING' && <strong>{view.allowedActions.includes('SUBMIT_TRIBUTE') ? '进贡 · 大王、小王、2' : '等待进贡'}</strong>}
           {view.phase === 'RETURNING_TRIB' && <strong>{view.allowedActions.includes('RETURN_TRIBUTE') ? '选小牌还贡' : '等待还贡'}</strong>}
           {last && owner && (
             <div className="current-play" role="group" data-owner={place(owner.seat)}
               aria-label={`${tableName(owner)}已出，第${history.length || 1}手`}>
+              {brush?.seat === owner.seat && last.isBurn && <InkSweep key={fresh?.id} counter={brush.kind === 'counter'}/>}
               <div className="trick-cards" key={playKey}
                 style={{ '--count': last.cards.length } as CSSProperties}
                 data-play={last.isBurn ? 'burn' : last.isGouji ? 'gouji' : 'normal'}>
                 {last.cards.map(c => <CardTile key={c.id} card={c} mini />)}
+              </div>
+              <div className="play-owner" aria-hidden="true" title={tableName(owner)}>
+                <SeatAvatar seat={owner.seat} />
+                <span className="truncate">{owner.seat === view.viewerSeat ? '我' : tableName(owner)}</span>
+                {owner.seat !== view.viewerSeat && <ArrowUp strokeWidth={3} />}
               </div>
             </div>
           )}
         </div>
         <div role="status" aria-atomic="true" className="sr-only turn-announcement">
           {owner && `${tableName(owner)}已出${last?.isBurn ? '烧牌' : ''}${reason || ''}。`}
-          {active && !releasing && `轮到${mine ? '你' : tableName(active)}${action}`}
+          {turn && turn.text}
         </div>
         {seatAt(0)}
       </div>
       <div className="table-side" data-side="right">{seatAt(4)}{seatAt(5)}</div>
-      {dealMatchId === view.matchId && <OpeningDeal key={dealMatchId} />}
+      {motion && dealMatchId === view.matchId && <OpeningDeal key={dealMatchId} />}
     </section>
   );
 }

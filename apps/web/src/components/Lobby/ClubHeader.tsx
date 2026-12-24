@@ -1,14 +1,32 @@
+import { useState } from 'react';
+import { Avatar } from '../Avatar.js';
+import { Dialog } from '../Dialog.js';
+import { ProfileForm } from './ProfileForm.js';
 import { ThemeSwitch } from '../ThemeSwitch.js';
-import { BookOpen, Volume2, VolumeX } from 'lucide-react';
+import { BookOpen, Pencil, Volume2, VolumeX } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore.js';
 
 export function ClubHeader({ onRead }: { onRead: () => void }) {
-  const { connected, muted, toggleMute, playerId } = useGameStore();
+  const { connected, muted, toggleMute, playerId, avatar, nickname, roomSnapshot } = useGameStore();
+  const [editing, setEditing] = useState(false);
+  const inLobby = playerId && !roomSnapshot;
 
   return (
     <header className="club-header">
-      <div className="flex items-center gap-4">
-        {playerId && <span className="brush text-3xl">齐鲁够级</span>}
+      {inLobby && editing && (
+        <Dialog label="编辑资料" onClose={() => setEditing(false)}>
+          <ProfileForm onClose={() => setEditing(false)} />
+        </Dialog>
+      )}
+      <div className="lobby-profile flex items-center gap-4 min-w-0">
+        {inLobby ? (
+          <button type="button" className="profile-link" onClick={() => setEditing(true)} aria-label="修改昵称和头像">
+            <Avatar id={avatar} />
+            <span><span className="block truncate font-bold text-slate-100">{nickname}</span>
+              <span className="mt-1 flex items-center gap-1 text-xs text-amber-300"><Pencil size={13}/>编辑资料</span>
+            </span>
+          </button>
+        ) : playerId && <span className="brush text-3xl">齐鲁够级</span>}
         <span className="connection" role="status" data-online={connected}>
           {connected ? <span className="sr-only">已连接</span> : '连接中…'}
         </span>

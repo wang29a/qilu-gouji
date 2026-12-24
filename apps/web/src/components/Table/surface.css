@@ -1,0 +1,165 @@
+/* One playing field for every scene. The landscape remains visible beyond
+   the rail, and only the play layer sits above this surface. */
+.table-layout, .seating-plan {
+  --brass:#d8b777;
+  --engraving:#ffdd98;
+  --water:#94d6bd;
+  --wood:#093935;
+  --joint:#001f20;
+  --tool:#114744;
+  --desk:#032529;
+  --legend:#f6eacc;
+  --field-side:8.6%;
+  --field-top:14%;
+}
+[data-theme=day] :is(.table-layout,.seating-plan) {
+  --brass:#977039;
+  --engraving:#87622a;
+  --water:#288678;
+  --wood:#327460;
+  --joint:#20564e;
+  --tool:#faffed;
+  --desk:#e8f7e8;
+  --legend:#103d35;
+}
+[data-theme] .table-layout .felt-table { background:radial-gradient(ellipse,#0036321a,transparent 85%); }
+.table-layout .felt-table::before { content:none; }
+.table-layout .felt-table:not([data-releasing=true]) { --edge-glow:#ffbd5555; }
+.table-layout .felt-table[data-focus="0"]::after { bottom:-2%; }
+.table-surface {
+  --lip:clamp(4px,.8dvh,10px);
+  position:absolute;
+  inset:var(--field-top) var(--field-side) 4%;
+  border-radius:46% / 50%;
+  z-index:-1;
+  opacity:.85;
+  pointer-events:none;
+  background:linear-gradient(160deg,#d5b778,#675537 34%,#c8a86f 45%,#745b31 68%,#e0c38b);
+  box-shadow:0 1px 0 var(--joint),0 4px 0 var(--wood),0 5px 0 #8d764b,
+    0 7px 0 var(--joint),0 14px 22px #00191865,0 18px 44px #03272136;
+}
+.table-surface::before,.jade-felt,.jade-felt::before,.jade-felt::after {
+  position:absolute; border-radius:inherit; content:""; pointer-events:none;
+}
+.table-surface::before {
+  inset:1.5px;
+  background:linear-gradient(172deg,#ffffff21,transparent 36% 75%,#03251f55),var(--wood);
+  box-shadow:inset 0 2px 2px #ffffff2e,inset 0 -2px 2px #00161677;
+}
+.jade-felt {
+  inset:var(--lip); overflow:hidden; border:1px solid var(--brass);
+  background:radial-gradient(ellipse at 48% 44%,#18765e 0%,#105748 47%,#062d2c 85%);
+  box-shadow:inset 0 0 0 2px var(--joint),inset 0 5px 18px #001c1c7a,inset 0 0 5vw #062a28a3;
+}
+[data-theme=day] .jade-felt {
+  background:radial-gradient(ellipse at 48% 43%,#92cdb2,#54ac8d 57%,#217b6d 85%);
+  box-shadow:inset 0 0 0 2px var(--joint),inset 0 6px 16px #0027215c,inset 0 0 4vw #14625694;
+}
+.jade-felt::before {
+  inset:0; opacity:.45;
+  background:repeating-linear-gradient(38deg,transparent 0 2px,#f8ffe610 2px 3px),
+             repeating-linear-gradient(-38deg,transparent 0 2px,#00271818 2px 3px);
+}
+.jade-felt::after {
+  inset:3.8% 2.25%;
+  border:1px solid #ffe3a865; outline:1px solid #ffd98f30; outline-offset:3px;
+}
+.water-lines {
+  position:absolute; top:33%; left:0; width:31%; height:39%;
+  color:var(--water); opacity:.24;
+  mask-image:linear-gradient(90deg,#000 20%,transparent);
+}
+.water-lines + .water-lines { left:auto; right:0; transform:scale(-1); }
+.rim-knot {
+  position:absolute; width:min(18%,164px); left:50%; bottom:6%;
+  transform:translate(-50%,50%); color:#ffde9c; opacity:.72;
+}
+.trick:has(.trick-landscape) { position:relative; }
+.trick-landscape {
+  position:absolute; width:min(65%,30dvh); height:45%; top:22%;
+  color:var(--engraving); opacity:.52; pointer-events:none;
+}
+[data-theme=day] .trick-landscape { color:#135647; opacity:.62; }
+
+/* Keep the six sight lines on the rail, with the local seat beside its hand. */
+@media(min-width:761px) and (min-height:596px) {
+  .table-layout .felt-table { padding-inline:5.8%; }
+}
+@media(orientation:landscape) and (max-height:595px) {
+  .table-layout { --field-side:6%; --field-top:12%; }
+  .table-layout .felt-table { padding-inline:3.6%; }
+  .table-surface { bottom:6%; }
+  .rim-knot { display:none; }
+}
+@media(orientation:portrait) and (max-width:760px) {
+  .table-layout { --field-side:2.5%; --field-top:11%; }
+  .table-surface { border-radius:48% / 42%; bottom:5%; }
+  .jade-felt::after { inset:3.5%; }
+  .water-lines { width:32%; opacity:.18; }
+  .rim-knot { width:22%; bottom:7%; }
+  .trick-landscape { width:90%; }
+}
+
+/* Give the top line and the controls the same axis as the current hand. */
+@media(min-width:1100px) {
+  .table-layout > .table-tools:not(:has(.story-controls)) {
+    grid-template-columns:minmax(0,1fr) auto 30% calc(35% - var(--head-gap));
+    --head-gap:clamp(6px,1vw,18px);
+    gap:var(--head-gap);
+  }
+  .table-tools .table-preferences { justify-self:end; }
+  .table-tools .turn-guide .turn-line { font-size:clamp(15px,1.15vw,19px); padding-inline:28px; }
+  .table-tools .table-identity .brush { font-size:clamp(23px,2vw,32px); }
+  .table-tools .table-identity .brush + span { border-left:1px solid var(--brass); padding-inline-start:10px; margin-left:4px; }
+}
+.game-shell.playing .table-layout > .table-tools {
+  background:linear-gradient(color-mix(in srgb,var(--desk) 94%, transparent),color-mix(in srgb,var(--desk) 56%,transparent) 72%, transparent);
+}
+.table-tools .table-identity .truncate { color:var(--legend); opacity:.85; }
+.table-layout .table-tools :is(.table-preferences,.table-session) > button:not(.solo-pause) {
+  border:1px solid color-mix(in srgb,var(--brass) 42%,transparent);
+  background:color-mix(in srgb,var(--desk) 76%,transparent); color:var(--legend);
+  box-shadow:inset 0 1px 0 #fff1;
+}
+.table-layout .table-tools :is(.table-preferences,.table-session) > button:enabled:hover {
+  border-color:var(--brass); background:var(--tool);
+}
+
+/* A fixed strip for the local hand. Even when no cards are selected,
+   the player can check how much of the hand is still in play. */
+.game-shell.playing .table-layout .table-controls {
+  background:linear-gradient(color-mix(in srgb,var(--desk) 36%,transparent),color-mix(in srgb,var(--desk) 86%,transparent));
+  box-shadow:0 -6px 18px #00222326;
+}
+.table-layout .hand-toolbar .rack-count { color:var(--legend); white-space:nowrap; font-weight:500; }
+.rack-count b { font-size:1.15em; font-variant-numeric:tabular-nums; }
+.rack-count:not(:last-child) { padding-right:.75em; border-right:1px solid var(--brass); }
+.game-shell.playing .table-layout .hand-toolbar > div:first-child {
+  box-shadow:none; background:transparent; padding-inline-start:0; text-shadow:none;
+}
+.game-shell.playing .table-layout .hand-toolbar > div:last-child { background:none; box-shadow:none; }
+.table-layout .table-controls .play-actions button.table-secondary,
+.table-controls .hand-toolbar button {
+  color:var(--legend);
+  background:var(--tool);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brass) 48%,transparent),inset 0 2px 2px #fff1,0 2px 4px #061c1c26;
+}
+.table-layout .table-controls .play-actions .trustee-control[aria-pressed=false] {
+  color:var(--legend); background:transparent; box-shadow:inset 0 0 0 1px #7dad9c82;
+}
+.table-controls .play-actions button:not(.gold,.burn-command):enabled:hover,
+.table-controls .hand-toolbar button:hover { filter:brightness(1.12); outline:1px solid var(--brass); }
+@media (min-width:920px) and (min-height:596px) {
+  .table-layout .table-controls .play-actions { gap:clamp(10px,1vw,18px); }
+  .table-layout .table-controls .play-actions button { min-width:clamp(82px,7vw,116px); }
+  .table-layout .table-controls .play-actions button:is(.gold,.burn-command) { min-width:clamp(106px,9.25vw,158px); }
+  .table-layout .hand-toolbar button { min-height:clamp(30px,4dvh,38px); padding-inline:1em; border-radius:7px; }
+}
+@media (max-width:1099px) {
+  .rack-count:not(:last-child) { display:none; }
+}
+@media (orientation:portrait) and (max-width:760px) {
+  .game-shell.playing .table-layout .table-controls::before {
+    background:linear-gradient(var(--desk),var(--rail-wash) 76%,transparent);
+  }
+}

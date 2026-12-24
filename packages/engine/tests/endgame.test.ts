@@ -311,3 +311,55 @@ it('单挑超出穷举范围，用公开余牌判断能否等对手领出最后�
   const reply = applyAction(other, 0, { type: 'PLAY_CARDS', cardIds: [other.seats[0].hand[0]!.id] }).state;
   expect(chooseBotAction(reply, 1, 'master').type).toBe('PLAY_CARDS');
 });
+
+it('三家救闷先算联邦名次，保留大王反闷能以 10 比 11 赢牌', () => {
+  // Seed 638262134, step 169. Seat 4 has already been trapped in sixth.
+  const s = position([['SJ','J','J','3'], [], [], ['2','3'], ['3'],
+    ['BJ','2','2','2','Q','Q','Q','J','J','J','10','10','10','9','9','9','7','7','7','3']], [2,1,4], 3);
+  s.seats[4].finishRank = 6;
+  s.seats[4].wasMenedBy = 3;
+  const next = step(s);
+  expect(next.turnSubState.actor).toBe(5);
+  expect(chooseBotAction(next, 5, 'master')).toEqual({ type: 'PASS' });
+  const held = finish(next);
+  expect(held.seats[0].wasMenedBy).toBe(5);
+  expect(held.settlement?.winningTeam).toBe(1);
+  const covered = applyAction(next, 5, { type: 'PLAY_CARDS', cardIds: [s.seats[5].hand[0]!.id] }).state;
+  expect(finish(covered).settlement?.winningTeam).toBe(0);
+});
+
+it('最后两家各有十张时算到走科，四张 8 带一张 2 才能拿回牌权', () => {
+  const s = position([[], [], ['SJ','2','2','K','K','8','8','8','8','3'], [], [],
+    ['BJ','2','2','K','K','7','7','7','7','3']], [1,0,4,3], 2);
+  const four = s.seats[2].hand.filter(c => c.rank === '8').map(c => c.id);
+  const plain = applyAction(s, 2, { type: 'PLAY_CARDS', cardIds: four }).state;
+  expect(finish(plain).finishOrder.slice(-2)).toEqual([5,2]);
+  const first = step(s);
+  expect(first.seats[2].hand.map(c => c.rank)).toEqual(['SJ','2','K','K','3']);
+  expect(finish(first).finishOrder.slice(-2)).toEqual([2,5]);
+});
+
+it('乱缠有机会抢三科时，比较整手接五张 8 和过牌的联邦胜负', () => {
+  const s = position([['2','2','K','K','K','3'], ['SJ','2','Q','Q','J','J','J','8','8','8','3'],
+    [], [], ['BJ','SJ','J','J','J','10','10','10','3'], ['BJ','A','A','9','9','9','8','8','8','8','8','3']], [2,3], 5);
+  const reply = applyAction(s, 5, { type: 'PLAY_CARDS',
+    cardIds: s.seats[5].hand.filter(c => c.rank === '8').map(c => c.id) }).state;
+  expect(finish(applyAction(reply, 0, { type: 'PASS' }).state).settlement?.winningTeam).toBe(1);
+  const take = step(reply);
+  expect(take.seats[0].hand.map(c => c.rank)).toEqual(['3']);
+  const end = finish(take);
+  expect(end.finishOrder[2]).toBe(0);
+  expect(end.settlement?.winningTeam).toBe(0);
+});
+
+it('能让联邦先走时，不抢四张 8 把自己逼到小王和单 3', () => {
+  const s = position([['SJ','2','J','J','J','3'], ['SJ','2','2','J','J','J','J','9','9','9','3'],
+    ['BJ','SJ','2','2','A','A','Q','Q','10','10','9','8','3'], ['BJ','8','8','8','8','3'], [], []], [4,5], 3);
+  const reply = applyAction(s, 3, { type: 'PLAY_CARDS',
+    cardIds: s.seats[3].hand.filter(c => c.rank === '8').map(c => c.id) }).state;
+  const take = applyAction(reply, 0, { type: 'PLAY_CARDS',
+    cardIds: reply.seats[0].hand.slice(1, 5).map(c => c.id) }).state;
+  expect(finish(take).seats[0].wasMenedBy).toBe(3);
+  expect(chooseBotAction(reply, 0, 'master')).toEqual({ type: 'PASS' });
+  expect(finish(reply).finishOrder.slice(2,4)).toEqual([2,0]);
+});

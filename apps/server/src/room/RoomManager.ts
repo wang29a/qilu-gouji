@@ -6,7 +6,8 @@ import {
   mergeRuleConfig,
   type BotLevel,
   type BotTurnSeconds,
-  type RoomSummary,
+  type RoomSummary, type RoomPreview,
+  type SeriesMode,
   type RuleConfigOverrides,
   type SeatIndex,
 } from '@gouji/shared';
@@ -29,9 +30,10 @@ export class RoomManager {
   ) {}
 
   public listRooms(): RoomSummary[] {
-    return [...this.rooms.values()].map((r) => ({
+    return [...this.rooms.values()].filter(r => !r.privateRoom).map((r) => ({
       roomId: r.roomId,
       name: r.name,
+      seriesMode: r.seriesMode,
       botLevel: r.botLevel,
       botTurnSeconds: r.botTurnSeconds,
       presetName: r.rules.name,
@@ -40,6 +42,14 @@ export class RoomManager {
       humanCount: r.getHumanCount(),
       occupiedCount: r.getOccupiedCount(),
     }));
+  }
+
+  preview(roomId: string): RoomPreview | null {
+    const room = this.rooms.get(roomId);
+    if (!room || room.status !== 'WAITING') return null;
+    const { name, seriesMode, rules, botLevel, botTurnSeconds, privateRoom } = room;
+    const available = room.seats.filter(s => !s.playerId).map(s => s.seat);
+    return { roomId, name, seriesMode, rules, botLevel, botTurnSeconds, available, privateRoom };
   }
 
   public getPlayerRoom(playerId: string): GameRoom | null {
@@ -56,7 +66,10 @@ export class RoomManager {
     customOverrides?: RuleConfigOverrides,
     avatar = 0,
     botLevel?: BotLevel,
-    botTurnSeconds?: BotTurnSeconds
+    botTurnSeconds?: BotTurnSeconds,
+    seriesMode?: SeriesMode,
+    solo = false,
+    privateRoom = false
   ): GameRoom {
     const existing = this.getPlayerRoom(hostId);
     if (existing) {
@@ -72,12 +85,19 @@ export class RoomManager {
       rules.name = `${basePreset.name.split('·')[0]}·${rules.deckCount}副${three}${four}`;
       rules.description = deckLabel(rules);
     }
-    const roomId = `r_${randomUUID().slice(0, 6)}`;
-    const room = new GameRoom(roomId, name, hostId, rules, this.db, this.sendToPlayer, botLevel, botTurnSeconds);
+    let roomId: string;
+    do {
+      roomId = privateRoom ? 'p_' + randomUUID().replaceAll('-', '').slice(0, 16) : 'r_' + randomUUID().slice(0, 6);
+    } while (this.rooms.has(roomId));
+    const room = new GameRoom(roomId, name, hostId, rules, this.db, this.sendToPlayer, botLevel, botTurnSeconds, seriesMode, privateRoom);
     this.rooms.set(roomId, room);
 
     room.joinPlayer(hostId, hostNickname, 0, avatar);
     this.playerToRoom.set(hostId, roomId);
+    if (solo) {
+      room.fillBots();
+      room.setReady(hostId, true);
+    }
     this.onRoomsChanged();
     return room;
   }
@@ -93,12 +113,37 @@ export class RoomManager {
     if (!room) throw new Error('房间不存在');
 
     const prev = this.getPlayerRoom(playerId);
-    if (prev && prev.roomId !== roomId) {
-      this.leaveRoom(playerId);
-    }
+    if (prev && prev.roomId !== roomId) throw Error('请先退出当前房间');
 
     room.joinPlayer(playerId, nickname, preferredSeat, avatar);
     this.cancelDisconnect(playerId);
+    this.playerToRoom.set(playerId, roomId);
+    this.onRoomsChanged();
+    return room;
+  }
+
+  saveAndLeave(playerId: string, matchId: string) {
+    const room = this.getPlayerRoom(playerId);
+    if (!room) throw Error('不在房间中');
+    room.saveForExit(playerId, matchId);
+    this.detachSolo(playerId, room);
+  }
+
+  private detachSolo(playerId: string, room: GameRoom) {
+    this.cancelDisconnect(playerId);
+    this.playerToRoom.delete(playerId);
+    this.rooms.delete(room.roomId);
+    // Keep the replay private while the round is resumable.
+    room.dispose();
+    this.onRoomsChanged();
+  }
+
+  resume(playerId: string, name: string, avatar: number, roomId: string) {
+    if (this.getPlayerRoom(playerId) || this.rooms.has(roomId)) throw Error('已有进行中的牌局');
+    const raw = this.db.loadSolo(playerId, roomId);
+    if (!raw) throw Error('未找到存档');
+    const room = GameRoom.restore(raw, playerId, name, avatar, this.db, this.sendToPlayer);
+    this.rooms.set(roomId, room);
     this.playerToRoom.set(playerId, roomId);
     this.onRoomsChanged();
     return room;
@@ -109,6 +154,7 @@ export class RoomManager {
     const room = this.getPlayerRoom(playerId);
     if (!room) return;
     this.playerToRoom.delete(playerId);
+    if (room.canSave) this.db.deleteSolo(playerId, room.roomId);
     room.leavePlayer(playerId);
     if (room.getHumanCount() === 0) {
       room.dispose();
@@ -131,7 +177,8 @@ export class RoomManager {
       this.disconnectTimers.delete(playerId);
       const seat = room.findPlayerSeat(playerId);
       if (this.getPlayerRoom(playerId) === room && seat !== null && !room.seats[seat].connected) {
-        this.leaveRoom(playerId);
+        if (room.canSave) this.detachSolo(playerId, room);
+        else this.leaveRoom(playerId);
       }
     }, room.paused ? PAUSED_RECONNECT_GRACE_MS : RECONNECT_GRACE_MS));
   }

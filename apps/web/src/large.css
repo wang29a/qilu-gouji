@@ -309,6 +309,42 @@
 }
 .current-play { --room: 100cqi; }
 
+/* The six packets share the table centre. The real rack keeps its full footprint. */
+.opening-deal {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.opening-deal > span {
+  grid-area: 1 / 1;
+  position: relative;
+  width: calc(var(--face) * .79);
+  aspect-ratio: 7 / 10;
+  border-radius: 9%;
+  border: 2px solid #ffe7a2;
+  background:
+    url(/favicon.png) center / 58% auto no-repeat,
+    radial-gradient(circle closest-side, #ffedbd 62%, #b77b31 63% 66%, transparent 67%),
+    repeating-linear-gradient(45deg, #e6c48222 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(-45deg, #e6c48222 0 1px, transparent 1px 6px),
+    #063634;
+  box-shadow: 0 1px #875826, 0 3px #fff1cc, 0 4px #996a32, 0 6px #ffe5ab, 0 8px 15px #00171770;
+  opacity: 0;
+}
+.opening-deal > span::before,
+.opening-deal > span::after {
+  content: "";
+  position: absolute;
+  inset: 3% 5%;
+  border: 1px solid #f0c272;
+  border-radius: 7%;
+  background: url('./assets/qilu-tide.svg') center bottom / 100% 19% no-repeat;
+}
+.opening-deal > span::before { transform: rotate(180deg); }
+
 /* 齐鲁风物. The index is the same print on every surface. */
 .qilu-card {
   --paper: #fff9e9;
@@ -838,8 +874,8 @@
 @media (orientation: landscape), (min-width: 761px) {
   .table-side .played-zone, .table-side .seat-history { align-items: start; }
   .table-side .seat-history { justify-content: start; }
-  .table-side:last-child .played-zone { align-items: end; }
-  .table-side:last-child .seat-history { justify-content: end; }
+  .table-side[data-side="right"] .played-zone { align-items: end; }
+  .table-side[data-side="right"] .seat-history { justify-content: end; }
   /* Keep the opposite player centered as cards appear and clear. */
   .table-center .seat-place[data-place="3"] {
     width: 100%;

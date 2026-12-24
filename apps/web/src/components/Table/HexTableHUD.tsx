@@ -5,6 +5,7 @@ import { useGameStore } from '../../store/useGameStore.js';
 import { TrickHistory } from './TrickHistory.js';
 import { burnActionLabel, goujiLabel, showPointLabels, tableName } from './tableLabels.js';
 import { useTableMotion } from './useTableMotion.js';
+import { OpeningDeal } from './OpeningDeal.js';
 import { Avatar } from '../Avatar.js';
 import { CardTile } from '../Hand/CardTile.js';
 
@@ -75,6 +76,7 @@ function SeatCard({ seat, offset, active, countdown, side, showRemaining, showPo
 
 export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableView; showRemaining?: boolean }) {
   const seq = useGameStore(state => state.seq);
+  const dealMatchId = useGameStore(state => state.dealMatchId);
   const { table, releasing } = useTableMotion(view, seq);
   const [countdown, setCountdown] = useState<number | null>(null);
 
@@ -130,7 +132,7 @@ export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableV
   // Clockwise from the viewer. Left and right allies flank the opponent.
   return (
     <section ref={table} className="felt-table" data-dueling={duel} data-focus={focus && place(focus.seat)} data-releasing={releasing} aria-label="六人牌桌">
-      <div className="table-side">{seatAt(2)}{seatAt(1)}</div>
+      <div className="table-side" data-side="left">{seatAt(2)}{seatAt(1)}</div>
       <div className="table-center">
         {seatAt(3)}
         <div className="trick">
@@ -153,7 +155,8 @@ export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableV
         </div>
         {seatAt(0)}
       </div>
-      <div className="table-side">{seatAt(4)}{seatAt(5)}</div>
+      <div className="table-side" data-side="right">{seatAt(4)}{seatAt(5)}</div>
+      {dealMatchId === view.matchId && <OpeningDeal key={dealMatchId} />}
     </section>
   );
 }

@@ -32,6 +32,7 @@ interface GameStoreState {
   rooms: RoomSummary[];
   roomSnapshot: RoomSnapshot | null;
   tableView: PlayerTableView | null;
+  dealMatchId: string | null;
   seq: number;
   selectedCardIds: number[];
   errorMsg: string | null;
@@ -63,7 +64,7 @@ let wsClient: WsClient | null = null;
 let bannerSeq = 1;
 
 function clearedRoom() {
-  return { roomSnapshot: null, tableView: null, selectedCardIds: [], banners: [], seq: 0 };
+  return { roomSnapshot: null, tableView: null, dealMatchId: null, selectedCardIds: [], banners: [], seq: 0 };
 }
 
 const STORAGE_TOKEN_KEY = 'gouji_guest_token';
@@ -108,6 +109,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   rooms: [],
   roomSnapshot: null,
   tableView: null,
+  dealMatchId: null,
   seq: 0,
   selectedCardIds: [],
   errorMsg: null,
@@ -148,6 +150,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           case 'game:view_sync': {
             const validIds = new Set(msg.view.myHand.map((c) => c.id));
             const before = get();
+            // A reconnect can also have seq 0, but only a fresh deal carries ROUND_STARTED.
+            const started = pending?.seq === 0 && pending.events.some(e =>
+              e.type === 'ROUND_STARTED' && e.roundNumber === msg.view.roundNumber);
+            const dealMatchId = msg.seq === 0 && !msg.view.soloPause?.paused &&
+              (started || before.dealMatchId === msg.view.matchId) ? msg.view.matchId : null;
             if (pending?.seq === msg.seq && msg.seq === before.seq + 1 &&
                 before.tableView?.matchId === msg.view.matchId) {
               soundEngine.speakTurn(msg.view, msg.seq, pending.events, before.tableView.turnSubState.kind === 'GOUJI_OPPONENT');
@@ -163,13 +170,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
               : opening ? msg.view.myHand.filter(c => c.rank === '4').map(c => c.id)
               : finishedTurn || before.tableView?.matchId !== msg.view.matchId
               ? [] : before.selectedCardIds.filter((id) => validIds.has(id));
-            set({ tableView: msg.view, seq: msg.seq, selectedCardIds: filteredSel });
+            set({ tableView: msg.view, dealMatchId, seq: msg.seq, selectedCardIds: filteredSel });
             break;
           }
 
           case 'game:events': {
             const view = get().tableView;
-            pending = view?.phase === 'PLAYING' && !view.soloPause?.paused && msg.seq === get().seq + 1 ? msg : undefined;
+            const nextTurn = view?.phase === 'PLAYING' && !view.soloPause?.paused && msg.seq === get().seq + 1;
+            pending = msg.seq === 0 || nextTurn ? msg : undefined;
             if (view) soundEngine.playEvents(msg.events, view.turnSubState.kind === 'GOUJI_OPPONENT');
             const newBanners: BannerItem[] = [];
             for (const ev of msg.events) {

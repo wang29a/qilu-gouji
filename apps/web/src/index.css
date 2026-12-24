@@ -636,7 +636,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .duel-flag { z-index: 1; }
 @media (min-width: 761px) {
   .table-side .seat-place { flex-direction: row; gap: 12px; }
-  .table-side:last-child .seat-place { flex-direction: row-reverse; }
+  .table-side[data-side="right"] .seat-place { flex-direction: row-reverse; }
   .table-side .player-seat { flex: 0 0 min(52%, 170px); }
   .table-side .seat-history { max-height: 112px; }
   .table-center { gap: 6px; }
@@ -756,7 +756,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .felt-table { grid-template-columns: 30% minmax(0, 1fr) 30%; gap: 5px; padding: 8px; border-radius: 15px; }
   .table-center, .table-side { gap: 3px; }
   .table-side .seat-place, .table-center .seat-place { flex-direction: row; gap: 5px; }
-  .table-side:last-child .seat-place { flex-direction: row-reverse; }
+  .table-side[data-side="right"] .seat-place { flex-direction: row-reverse; }
   .table-center .played-zone:empty { display: none; }
   .table-side .player-seat, .table-center .player-seat { flex: 0 0 min(48%, 145px); }
   .player-seat, .player-seat[data-duel] { gap: 1px; padding: 5px; border-radius: 9px; }

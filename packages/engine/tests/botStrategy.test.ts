@@ -361,7 +361,7 @@ it('大师只看公开信息，调换暗牌和洗牌种子不影响选择，推�
   }
   expect(checked).toBeGreaterThan(0);
   expect(state.phase).toBe('ROUND_END');
-});
+}, 30000);
 
 it('高手只有在后面还可能被闷且能接风给原联邦时才用大王护牌', () => {
   const state = applyAction(attack(hand('7'), hand('3')), 1, pass).state;

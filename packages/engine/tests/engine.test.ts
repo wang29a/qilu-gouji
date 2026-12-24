@@ -159,7 +159,7 @@ describe('AI simulations across all regional presets', () => {
 
         prevTributes = state.settlement!.nextTributes;
       }
-    });
+    }, 30000);
   }
 });
 

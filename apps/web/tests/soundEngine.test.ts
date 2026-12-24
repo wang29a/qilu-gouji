@@ -4,7 +4,7 @@ import { SoundEngine } from '../src/audio/soundEngine.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
-function setup(withSpeech = false) {
+function setup(withSpeech = false, extra: ConstructorParameters<typeof SoundEngine>[0] = {}) {
   const start = vi.fn();
   const stop = vi.fn();
   const sources: { buffer?: string; loop?: boolean }[] = [];
@@ -27,7 +27,7 @@ function setup(withSpeech = false) {
   vi.stubGlobal('document', new EventTarget());
   const fetchAudio = vi.fn(async (url: string) => ({ ok: true, arrayBuffer: async () => url }));
   vi.stubGlobal('fetch', fetchAudio);
-  const engine = new SoundEngine({ table: 'music', single: 'single', group: 'group', stack: "stack", ...(withSpeech ? { calls: "calls", voices: "voices", pass: "pass" } : {}) });
+  const engine = new SoundEngine({ ...extra, table: 'music', single: 'single', group: 'group', stack: "stack", ...(withSpeech ? { calls: "calls", voices: "voices", pass: "pass" } : {}) });
   engine.listen(false);
   window.dispatchEvent(new Event('pointerup'));
   return { engine, sources, stop, start, fetchAudio, advance: (time: number) => { now += time; } };
@@ -187,4 +187,41 @@ it('does not overlap a quick pass with the previous or next card announcement', 
   engine.speakTurn(turn, 6, [play], false);
   expect(start).toHaveBeenCalledTimes(3);
   expect(stop).toHaveBeenCalledTimes(2);
+});
+
+it('loads only the selected track and ignores a stale decode after switching', async () => {
+  const { engine, sources, fetchAudio, stop } = setup(false, { lake: 'lake' });
+  engine.setScene('play');
+  await vi.waitFor(() => expect(sources.map(s => s.buffer)).toEqual(['lake']));
+  expect(fetchAudio).not.toHaveBeenCalledWith('music');
+  engine.setMusicTrack('table');
+  engine.setMusicTrack('lake');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(sources).toHaveLength(1);
+  engine.setMusicTrack('table');
+  expect(sources.map(s => s.buffer)).toEqual(['lake', 'music']);
+  expect(stop).toHaveBeenCalledOnce();
+  engine.setScene('play', true);
+  engine.setMusicTrack('lake');
+  expect(sources).toHaveLength(2);
+  engine.setScene('play');
+  expect(sources.at(-1)?.buffer).toBe('lake');
+  expect(fetchAudio.mock.calls.filter(([url]) => url === 'lake')).toHaveLength(1);
+});
+
+it('preloads the deal and plays only the highest priority accent even with music off', async () => {
+  const { engine, sources, fetchAudio } = setup(false, { deal: 'deal', burn: 'burn', duel: 'duel', win: 'win' });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(fetchAudio.mock.calls).toEqual([['deal']]);
+  engine.playDeal();
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const burn = { type: 'BURN_STARTED', burner: 1, target: 4 } as const;
+  engine.playEvents([duel], true);
+  engine.playEvents([duel, burn], false);
+  engine.playEvents([burn, { type: 'ROUND_ENDED', winningTeam: 0 }], false);
+  engine.setMuted(true);
+  engine.playDeal();
+  engine.playEvents([duel], false);
+  expect(sources.map(s => s.buffer)).toEqual(['deal', 'duel', 'burn', 'win']);
 });

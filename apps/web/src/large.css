@@ -843,7 +843,7 @@
   inset: clamp(40px, 7dvh, 64px) max(12px, var(--edge)) auto auto;
   margin: 0;
   padding: 6px;
-  width: 206px;
+  width: min(232px, calc(100vw - 32px));
   max-height: calc(100dvh - 55px);
   background: #082b30;
   color: #fff4da;
@@ -868,7 +868,7 @@
 #audio-settings [aria-checked=true] i, #audio-settings [aria-pressed=true] { background: #097d69; color: white; }
 #audio-settings [aria-checked=true] i::after { margin-left: auto; }
 #audio-settings > div { margin-top: 4px; padding: 7px 6px 1px 10px; border-top: 1px solid #829f9b66; }
-#audio-settings > div button { width: 46px; background: #85a6a42e; }
+#audio-settings > div button { min-width: 46px; white-space: nowrap; background: #85a6a42e; }
 #audio-settings > div button:first-child { margin-left: auto; }
 
 @media (orientation: landscape), (min-width: 761px) {

@@ -11,11 +11,18 @@ import voiceTimes from '../assets/audio/voices.json';
 import single from '../assets/audio/single.wav?url';
 import group from '../assets/audio/group.wav?url';
 import stack from '../assets/audio/stack.wav?url';
+import deal from '../assets/audio/deal.wav?url';
+import duel from '../assets/audio/duel.wav?url';
+import burn from '../assets/audio/burn.wav?url';
+import win from '../assets/audio/win.wav?url';
+import lake from '../assets/audio/lake.mp3?url';
 import table from '../assets/audio/table.mp3?url';
 
 const cues: Record<'calls' | 'voices', Record<string, number[]>> = { calls: callTimes, voices: voiceTimes };
 const passCues: Record<string, number[][]> = passTimes;
-type Clip = 'pass' | 'table' | 'single' | 'group' | 'stack' | keyof typeof cues;
+export type MusicTrack = 'lake' | 'table';
+type Effect = 'single' | 'group' | 'stack' | 'deal' | 'duel' | 'burn' | 'win';
+type Clip = 'pass' | MusicTrack | Effect | keyof typeof cues;
 export type MusicScene = 'idle' | 'play' | 'duel' | 'urgent';
 
 const mix = {
@@ -29,6 +36,7 @@ export class SoundEngine {
   private master?: GainNode;
   private scene: MusicScene = 'idle';
   private musicOff = false;
+  private musicTrack: MusicTrack;
   private muted = false;
   private speech: SpeechOptions = { calls: true, voices: true, ace: '尖' };
   private speaking = new Map<AudioBufferSourceNode, keyof typeof cues>();
@@ -43,9 +51,19 @@ export class SoundEngine {
   private failed = new Set<Clip>();
   private track?: { source: AudioBufferSourceNode; filter: BiquadFilterNode; level: GainNode; duck: GainNode };
 
-  constructor(private readonly urls: Partial<Record<Clip, string>>) {}
+  constructor(private readonly urls: Partial<Record<Clip, string>>) {
+    this.musicTrack = urls.lake ? 'lake' : 'table';
+  }
 
-  get hasMusic() { return !!this.urls.table; }
+  get hasMusic() { return !!this.urls[this.musicTrack]; }
+
+  setMusicTrack(track: MusicTrack) {
+    if (!this.urls[track] || this.musicTrack === track) return;
+    this.failed.delete(track);
+    this.musicTrack = track;
+    this.prepare();
+    this.updateMusic();
+  }
 
   // Only a user gesture can unlock Web Audio on mobile, including after a reload.
   private unlock = () => {
@@ -108,12 +126,14 @@ export class SoundEngine {
   }
 
   private prepare() {
-    if (!this.ctx || this.scene === 'idle' || this.muted || document.hidden) return;
-    for (const clip of ['pass', 'single', 'group', 'stack', 'calls', 'voices', 'table'] as const) {
+    if (!this.ctx || this.muted || document.hidden) return;
+    // The deal starts before the first table render. Warm up just this cue in the lobby.
+    for (const clip of ['deal', 'pass', 'single', 'group', 'stack', 'duel', 'burn', 'win', 'calls', 'voices', this.musicTrack] as const) {
+      if (this.scene === 'idle' && clip !== 'deal') continue;
       if ((clip === 'calls' || clip === 'voices') && !this.speech[clip]) continue;
       if (clip === 'pass' && !this.speech.calls && !this.speech.voices) continue;
       const url = this.urls[clip];
-      if (!url || this.failed.has(clip) || this.loading.has(clip) || this.buffers.has(clip) || (clip === 'table' && this.musicOff)) continue;
+      if (!url || this.failed.has(clip) || this.loading.has(clip) || this.buffers.has(clip) || (clip === this.musicTrack && this.musicOff)) continue;
       this.loading.add(clip);
       void this.load(clip, url, this.ctx);
     }
@@ -235,7 +255,7 @@ export class SoundEngine {
       if (!response.ok) throw new Error('音频加载失败');
       this.buffers.set(clip, await ctx.decodeAudioData(await response.arrayBuffer()));
       // A late download must not start music after leaving the room or muting.
-      if (clip === 'table') this.updateMusic();
+      if (clip === this.musicTrack) this.updateMusic();
     } catch {
       // Retry the missing asset on the next game.
       this.failed.add(clip);
@@ -248,16 +268,15 @@ export class SoundEngine {
     const ctx = this.ctx;
     if (!ctx || !this.master) return;
     const now = ctx.currentTime;
-    if (this.scene === 'idle' || this.musicOff || this.muted) {
-      if (this.track) {
-        this.track.level.gain.setTargetAtTime(0, now, 0.06);
-        this.track.source.stop(now + 0.3);
-        this.track = undefined;
-      }
-      return;
+    const scene = this.musicOff || this.muted ? 'idle' : this.scene;
+    const buffer = this.buffers.get(this.musicTrack);
+    // Keep the old loop playing until its replacement has decoded.
+    if (this.track && (scene === 'idle' || (buffer && buffer !== this.track.source.buffer))) {
+      this.track.level.gain.setTargetAtTime(0, now, 0.06);
+      this.track.source.stop(now + 0.3);
+      this.track = undefined;
     }
-    const buffer = this.buffers.get('table');
-    if (!buffer) return;
+    if (scene === 'idle' || !buffer) return;
     if (!this.track) {
       const source = ctx.createBufferSource();
       source.buffer = buffer;
@@ -274,33 +293,34 @@ export class SoundEngine {
       source.start();
     }
     // Keep the same playhead through exchanges. Only open the filter and raise the mix.
-    const { cutoff, gain } = mix[this.scene];
+    const { cutoff, gain } = mix[scene];
     this.track.filter.frequency.setTargetAtTime(cutoff, now, 0.28);
     this.track.level.gain.setTargetAtTime(gain, now, 0.18);
   }
 
-  private tone(freq: number, duration: number, type: OscillatorType = 'sine', gainVal = 0.08, delay = 0) {
+  playDeal() {
+    this.effect('deal', 0.48);
+  }
+
+  private effect(clip: Effect, volume: number, delay = 0) {
     const ctx = this.ctx;
-    if (!ctx || !this.master || this.muted || document.hidden || ctx.state !== 'running') return;
-    const now = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    gain.gain.setValueAtTime(gainVal, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-    osc.connect(gain);
-    gain.connect(this.master);
-    osc.start(now);
-    osc.stop(now + duration);
+    if (!ctx || !this.master || ctx.state !== 'running' || this.muted || document.hidden) return;
+    const buffer = this.buffers.get(clip);
+    if (!buffer) return;
+    const source = ctx.createBufferSource();
+    const level = ctx.createGain();
+    source.buffer = buffer;
+    level.gain.value = volume;
+    source.connect(level).connect(this.master);
+    source.start(ctx.currentTime + delay);
   }
 
   private playCard(count: number) {
     const ctx = this.ctx;
     if (!ctx || !this.master || ctx.state !== 'running') return;
     const size = count === 1 ? 'single' : count < 5 ? 'group' : 'stack';
-    const buffer = this.buffers.get(size) ?? this.buffers.get('group') ?? this.buffers.get('single') ?? this.buffers.get('stack');
-    if (!buffer) return;
+    const clip = ([size, 'group', 'single', 'stack'] as const).find(key => this.buffers.has(key));
+    if (!clip) return;
     // Match the first landing in the 420ms card flight, without delaying reduced motion.
     const delay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 0.22;
     const now = ctx.currentTime + delay;
@@ -310,12 +330,7 @@ export class SoundEngine {
       gain.setTargetAtTime(0.45, Math.max(ctx.currentTime, now - 0.04), 0.018);
       gain.setTargetAtTime(1, now + 0.14, 0.12);
     }
-    const source = ctx.createBufferSource();
-    const level = ctx.createGain();
-    source.buffer = buffer;
-    level.gain.value = 0.48;
-    source.connect(level).connect(this.master);
-    source.start(now);
+    this.effect(clip, 0.48, delay);
   }
 
   playEvents(events: readonly PublicGameEvent[], counter: boolean) {
@@ -323,28 +338,10 @@ export class SoundEngine {
     const play = events.find(e => e.type === 'CARDS_PLAYED');
     if (play) this.playCard(play.count);
     // A burn may also trigger a duel. Play only the most important accent.
-    if (events.some(e => e.type === 'ROUND_ENDED')) this.playWin();
-    else if (events.some(e => e.type === 'BURN_STARTED')) this.playBurn();
-    else if (events.some(e => e.type === 'GOUJI_TRIGGERED')) this.playGouji(counter);
-  }
-
-  private playGouji(counter: boolean) {
-    this.tone(146.83, 0.23, 'sine', 0.12);
-    this.tone(counter ? 587.33 : 440, 0.22, 'triangle', 0.08, 0.34);
-    this.tone(counter ? 880 : 659.25, 0.38, 'sine', 0.09, counter ? 0.47 : 0.59);
-  }
-
-  private playBurn() {
-    this.tone(180, 0.18, 'sawtooth', 0.09, 0);
-    this.tone(360, 0.22, 'sawtooth', 0.08, 0.08);
-    this.tone(540, 0.26, 'triangle', 0.1, 0.16);
-  }
-
-  private playWin() {
-    this.tone(523.25, 0.14, 'triangle', 0.1, 0);
-    this.tone(659.25, 0.14, 'triangle', 0.1, 0.12);
-    this.tone(783.99, 0.25, 'triangle', 0.12, 0.24);
+    if (events.some(e => e.type === 'ROUND_ENDED')) this.effect('win', 0.46);
+    else if (events.some(e => e.type === 'BURN_STARTED')) this.effect('burn', 0.23);
+    else if (events.some(e => e.type === 'GOUJI_TRIGGERED')) this.effect('duel', counter ? 0.46 : 0.34);
   }
 }
 
-export const soundEngine = new SoundEngine({ table, single, group, stack, calls, voices, pass });
+export const soundEngine = new SoundEngine({ lake, table, single, group, stack, deal, duel, burn, win, calls, voices, pass });

@@ -16,6 +16,8 @@ it('loads the full hand with each new deal and skips reconnects and resumed turn
   vi.stubGlobal('localStorage', { getItem: () => null });
   vi.stubGlobal('document', { hidden: true });
   const { useGameStore } = await import('../src/store/useGameStore.js');
+  const { soundEngine } = await import('../src/audio/soundEngine.js');
+  const deal = vi.spyOn(soundEngine, 'playDeal');
   const { getState } = useGameStore;
   getState().initConnection();
   const { state } = createMatchState({
@@ -32,6 +34,7 @@ it('loads the full hand with each new deal and skips reconnects and resumed turn
 
   receive(sync);
   expect(getState().dealMatchId).toBeNull();
+  expect(deal).not.toHaveBeenCalled();
   start(2);
   const next = { ...sync, view: { ...view, matchId: 'next', roundNumber: 2 } };
   receive(next);
@@ -43,10 +46,13 @@ it('loads the full hand with each new deal and skips reconnects and resumed turn
   receive(next);
   expect(getState().dealMatchId).toBeNull();
 
+  expect(deal).toHaveBeenCalledOnce();
   start(3);
   const third = { ...sync, view: { ...view, matchId: 'third', roundNumber: 3 } };
   receive(third);
   expect(getState().dealMatchId).toBe('third');
+  expect(deal).toHaveBeenCalledTimes(2);
+  deal.mockRestore();
   receive({ ...third, seq: 1 });
   expect(getState().dealMatchId).toBeNull();
 });

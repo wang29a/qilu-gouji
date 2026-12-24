@@ -1,7 +1,11 @@
 import { AudioLines, Mic2, Music2, UsersRound } from 'lucide-react';
 import { useState } from 'react';
-import { soundEngine } from '../../audio/soundEngine.js';
+import { soundEngine, type MusicTrack } from '../../audio/soundEngine.js';
 import type { SpeechOptions } from '../../audio/speech.js';
+
+export function savedTrack(): MusicTrack {
+  return localStorage.getItem('gouji_music_track') === 'table' ? 'table' : 'lake';
+}
 
 export function savedSpeech(): SpeechOptions {
   return {
@@ -12,6 +16,13 @@ export function savedSpeech(): SpeechOptions {
 }
 
 export function SoundSettings({ musicOff, onMusic }: { musicOff: boolean; onMusic: (off: boolean) => void }) {
+  const [track, setTrack] = useState(savedTrack);
+  function selectTrack(next: MusicTrack) {
+    localStorage.setItem('gouji_music_track', next);
+    setTrack(next);
+    soundEngine.setMusicTrack(next);
+  }
+
   const [speech, setSpeech] = useState(savedSpeech);
   function update(change: Partial<SpeechOptions>) {
     const next = { ...speech, ...change };
@@ -41,6 +52,14 @@ export function SoundSettings({ musicOff, onMusic }: { musicOff: boolean; onMusi
           <Icon size={16} />{label}<i aria-hidden />
         </button>
       ))}
+      <div role="group" aria-label="背景曲目">
+        曲目
+        {(['lake', 'table'] as const).map(id => (
+          <button key={id} type="button" aria-pressed={track === id} onClick={() => selectTrack(id)}>
+            {id === 'lake' ? '泉边夜局' : '双流'}
+          </button>
+        ))}
+      </div>
       <div role="group" aria-label="A 的读法">
         A 读作
         {(['尖', '帽'] as const).map(ace => (

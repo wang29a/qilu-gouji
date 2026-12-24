@@ -155,6 +155,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
               e.type === 'ROUND_STARTED' && e.roundNumber === msg.view.roundNumber);
             const dealMatchId = msg.seq === 0 && !msg.view.soloPause?.paused &&
               (started || before.dealMatchId === msg.view.matchId) ? msg.view.matchId : null;
+            if (started && dealMatchId && dealMatchId !== before.dealMatchId) soundEngine.playDeal();
             if (pending?.seq === msg.seq && msg.seq === before.seq + 1 &&
                 before.tableView?.matchId === msg.view.matchId) {
               soundEngine.speakTurn(msg.view, msg.seq, pending.events, before.tableView.turnSubState.kind === 'GOUJI_OPPONENT');

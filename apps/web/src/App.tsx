@@ -4,7 +4,7 @@ import { RulesPage } from './components/Rules/RulesPage.js';
 import { ClubHeader } from './components/Lobby/ClubHeader.js';
 import { BookOpen, LogOut, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { savedSpeech, SoundSettings } from './components/Table/SoundSettings.js';
+import { savedSpeech, savedTrack, SoundSettings } from './components/Table/SoundSettings.js';
 import { soundEngine } from './audio/soundEngine.js';
 import { ActionBar } from './components/ActionBar/ActionBar.js';
 import { GroupedColumnHand } from './components/Hand/GroupedColumnHand.js';
@@ -54,6 +54,7 @@ export function App({ largeHand = false }: { largeHand?: boolean }) {
 
   const [musicOff, setMusicOff] = useState(() => localStorage.getItem('gouji_music_off') === '1');
   useEffect(() => {
+    soundEngine.setMusicTrack(savedTrack());
     soundEngine.setSpeech(savedSpeech());
     return soundEngine.listen(useGameStore.getState().muted);
   }, []);

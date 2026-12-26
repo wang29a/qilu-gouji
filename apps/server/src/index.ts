@@ -10,6 +10,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { AuthService } from './auth.js';
 import { createDb } from './db/schema.js';
 import { RoomManager } from './room/RoomManager.js';
+import { replacePlayerSocket, type SocketIdentity } from './wsSession.js';
 
 const PORT = Number(process.env.PORT ?? 3001);
 const HOST = process.env.HOST ?? '0.0.0.0';
@@ -18,7 +19,7 @@ const db = createDb('./data/gouji.db');
 const auth = new AuthService(db);
 
 const playerSockets = new Map<string, WebSocket>();
-const socketToPlayer = new Map<WebSocket, { playerId: string; nickname: string; avatar: number }>();
+const socketToPlayer = new Map<WebSocket, SocketIdentity>();
 
 function sendWs(ws: WebSocket, msg: S2CMessage) {
   if (ws.readyState === ws.OPEN) {
@@ -54,23 +55,42 @@ app.get('/api/matches', async () => {
   return { matches: recent };
 });
 
-app.get<{ Querystring: { matchId?: string; records?: string } }>('/api/replays', async (request, reply) => {
+app.get<{ Querystring: { matchId?: string; records?: string; offset?: string } }>('/api/replays', async (request, reply) => {
   reply.header('Cache-Control', 'private, no-store');
   const header = request.headers.authorization;
   const player = header?.startsWith('Bearer ') && db.findUserByToken(header.slice(7));
   if (!player) return reply.code(401).send({ error: '请重新登录' });
   const { matchId } = request.query;
   if (request.query.records === '1') return db.listRecords(player.id);
-  if (matchId === undefined) return db.listReplays(player.id);
+  if (matchId === undefined) {
+    const offset = Math.max(0, Math.floor(Number(request.query.offset) || 0));
+    return db.listReplays(player.id, 50, offset);
+  }
   const replay = typeof matchId === 'string' && db.getReplay(player.id, matchId);
   if (!replay) return reply.code(404).send({ error: '未找到本局复盘' });
   return replay;
 });
 
-const wss = new WebSocketServer({ server: app.server, path: '/ws' });
+const wss = new WebSocketServer({ server: app.server, path: '/ws', maxPayload: 64 * 1024 });
+const aliveSockets = new WeakSet<WebSocket>();
+
+const heartbeatTimer = setInterval(() => {
+  for (const client of wss.clients) {
+    if (!aliveSockets.has(client)) {
+      client.terminate();
+      continue;
+    }
+    aliveSockets.delete(client);
+    if (client.readyState === client.OPEN) client.ping();
+  }
+}, 30_000);
+heartbeatTimer.unref();
 
 wss.on('connection', (ws) => {
+  aliveSockets.add(ws);
+  ws.on('pong', () => aliveSockets.add(ws));
   ws.on('message', (raw) => {
+    aliveSockets.add(ws);
     let parsedJson: unknown;
     try {
       parsedJson = JSON.parse(raw.toString());
@@ -96,8 +116,13 @@ wss.on('connection', (ws) => {
       if (msg.type === 'auth:guest') {
         const session = auth.authenticateGuest(msg.nickname, msg.token, msg.avatar);
         const editing = socketToPlayer.get(ws)?.playerId === session.playerId;
-        playerSockets.set(session.playerId, ws);
-        socketToPlayer.set(ws, { playerId: session.playerId, nickname: session.nickname, avatar: session.avatar });
+        replacePlayerSocket(
+          playerSockets,
+          socketToPlayer,
+          ws,
+          { playerId: session.playerId, nickname: session.nickname, avatar: session.avatar },
+          sendWs
+        );
 
         const activeRoom = roomManager.getPlayerRoom(session.playerId);
         sendWs(ws, {
@@ -213,7 +238,7 @@ wss.on('connection', (ws) => {
         case 'room:start_next_round': {
           const room = roomManager.getPlayerRoom(identity.playerId);
           if (!room) throw new Error('不在房间中');
-          room.startNextRound();
+          room.startNextRound(identity.playerId);
           break;
         }
 
@@ -242,6 +267,13 @@ wss.on('connection', (ws) => {
           const room = roomManager.getPlayerRoom(identity.playerId);
           if (!room) throw new Error('不在房间中');
           room.toggleTrustee(identity.playerId, msg.enabled);
+          break;
+        }
+
+        case 'room:signal': {
+          const room = roomManager.getPlayerRoom(identity.playerId);
+          if (!room) throw new Error('不在房间中');
+          room.handleSignal(identity.playerId, msg.signalId);
           break;
         }
       }

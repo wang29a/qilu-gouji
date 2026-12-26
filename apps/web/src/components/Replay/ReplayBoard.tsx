@@ -1,18 +1,23 @@
+import { restoreDecision } from '@gouji/engine';
 import { CourtBook } from '../Hand/CourtBook.js';
 import { portraitIndex } from '../Hand/court.js';
 import { BOT_LEVEL_NAMES, type ReplayView } from '@gouji/shared';
 import { Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { analyzeMasterDecision } from './advisor.js';
 import { PracticeBoard } from './PracticeBoard.js';
 import { Avatar } from '../Avatar.js';
 import { SpectatorHand } from '../Hand/HandRows.js';
 import { describeCards, describeStep, frame, highlight, relation } from './review.js';
 
-export function ReplayBoard({ game, initial = 0, blind }: { game: ReplayView; initial?: number; blind?: boolean }) {
+export function ReplayBoard({ game, initial = 0, blind, initialPractice, onExitPractice, practiceBackLabel }: { game: ReplayView; initial?: number; blind?: boolean; initialPractice?: number; onExitPractice?: () => void; practiceBackLabel?: string }) {
   const { summary, steps, viewer, players, partial } = game;
   const [book, setBook] = useState(false);
   const [index, setIndex] = useState(initial);
   const [practice, setPractice] = useState<number | undefined>(() => {
+    if (initialPractice != null && game.rules && game.settlement && !partial && steps[initialPractice]?.seat === viewer) {
+      return initialPractice;
+    }
     const first = steps.findIndex(s => s.seat === viewer);
     return blind && game.rules && game.settlement && !partial && first >= 0 ? first : undefined;
   });
@@ -28,6 +33,26 @@ export function ReplayBoard({ game, initial = 0, blind }: { game: ReplayView; in
   const notes = useMemo(() => steps.map(s => s.events.map(e => highlight(e, names)).filter(Boolean).join(' · ')), [steps,names]);
   const current = steps[index - 1];
   const { hands, ranks, opened, forfeited, lastPlay } = useMemo(() => frame(game, index), [game, index]);
+  const masterReview = useMemo(() => {
+    if (blind || partial || !game.rules || !current || current.seat !== viewer || current.auto) return null;
+    try {
+      const state = restoreDecision(game, index - 1);
+      const advice = analyzeMasterDecision(state, viewer);
+      if (!advice) return null;
+      const actualIds = current.cards.map(c => c.id).sort((a, b) => a - b);
+      const masterIds = [...advice.cardIds].sort((a, b) => a - b);
+      const sameAction =
+        (current.kind === 'PASS' && advice.action.type === 'PASS') ||
+        (current.kind === 'YIELD_TO_TEAM' && advice.action.type === 'YIELD_TO_TEAM') ||
+        (current.kind === 'PLAY_CARDS' &&
+          advice.action.type === 'PLAY_CARDS' &&
+          actualIds.length === masterIds.length &&
+          actualIds.every((id, i) => id === masterIds[i]));
+      return { advice, sameAction };
+    } catch {
+      return null;
+    }
+  }, [blind, partial, game, current, viewer, index]);
   const end = steps.length;
   function jump(n: number) { setPlaying(false); setIndex(n); }
   function adjacent(direction: 1 | -1) {
@@ -56,7 +81,11 @@ export function ReplayBoard({ game, initial = 0, blind }: { game: ReplayView; in
     resize.observe(box);
     return () => resize.disconnect();
   }, [index, filter, showLog, practice]);
-  if (practice != null) return <PracticeBoard game={game} start={practice} back={() => setPractice(undefined)} />;
+  if (practice != null) return <PracticeBoard game={game} start={practice} backLabel={practiceBackLabel} back={() => onExitPractice ? onExitPractice() : setPractice(undefined)} />;
+  if (blind) return <section className="practice">
+    <p>本局没有可盲打的出牌回合。</p>
+    {onExitPractice && <button type="button" className="primary" onClick={onExitPractice}>{practiceBackLabel ?? '返回列表'}</button>}
+  </section>;
   const mine = steps.flatMap((s,i) => s.seat === viewer ? [i] : []);
   const decision = mine.find(i => i >= index-1) ?? mine.at(-1);
   const order = [0,3,2,4,1,5].map(n => (viewer + n) % 6);
@@ -96,6 +125,31 @@ export function ReplayBoard({ game, initial = 0, blind }: { game: ReplayView; in
           <SpectatorHand cards={lastPlay.cards} />
         </div>}
       </div>
+      {masterReview && (
+        <div className="advisor-strip" role="status">
+          <div className="advisor-body">
+            <span className="jinshi-seal advisor-seal" data-unlocked="true" aria-hidden="true">
+              {masterReview.sameAction ? '合' : '谋'}
+            </span>
+            <div className="advisor-copy">
+              <div className="advisor-headline">
+                <strong>
+                  {masterReview.sameAction
+                    ? `大师参谋：与大师走法一致（${masterReview.advice.label}）`
+                    : `大师参谋建议：${masterReview.advice.label}`}
+                </strong>
+                {masterReview.advice.isIronPlay && <em className="iron-seal">铁牌</em>}
+              </div>
+              <small>{masterReview.advice.reason}</small>
+            </div>
+          </div>
+          {!masterReview.sameAction && game.settlement && summary.level && (
+            <button type="button" className="secondary" onClick={() => { setPlaying(false); setPractice(index - 1); }}>
+              按此步重打
+            </button>
+          )}
+        </div>
+      )}
       <div className="review-controls">
         <div className="review-scrub">
           <span>{index} / {end}</span>

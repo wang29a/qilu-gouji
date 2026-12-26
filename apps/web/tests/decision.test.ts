@@ -20,7 +20,8 @@ it('烧牌要压过且留王，挂王续烧后允许三收尾', () => {
   const [ask, , lead, finish] = story.slice(2);
   const kings = ask.myHand.filter(c => c.rank === 'K');
   const joker = ask.myHand.find(c => c.rank === 'SJ')!;
-  expect(selectionIssue(ask, kings.slice(0, 2))).toBe('需 3 张');
+  expect(selectionIssue(ask, kings.slice(0, 2))).toBe('还差 1 张');
+  expect(selectionIssue(ask, [...kings, joker])).toBe('多选 1 张');
   expect(selectionIssue(ask, [...kings.slice(0, 2), joker])).toBe('需留王');
   expect(selectionIssue(ask, kings)).toBeUndefined();
   expect(turnCue(lead)?.text).toBe('你领牌需挂王');
@@ -54,4 +55,39 @@ it.each(['success','failed','counter','broken'] as const)('牌例 %s 中每种�
       else expect(play).not.toThrow();
     }
   }
+});
+
+it('非法或张数不符的选牌绝不会被 isGuaranteedTopPlay 误判为铁牌', async () => {
+  const { applyAction, chooseBotAction, createMatchState, isGuaranteedTopPlay, projectStateForSeat } = await import('@gouji/engine');
+  const { BOT_PROFILES, PRESET_SHANDONG_BIESAN } = await import('@gouji/shared');
+  const seats = BOT_PROFILES.map(({ nickname }, seat) => ({
+    nickname,
+    seat,
+    playerId: String(seat),
+    isBot: seat !== 0,
+  })) as Parameters<typeof createMatchState>[0]['seats'];
+
+  let checkedInvalid = 0;
+  for (let seed = 1; seed <= 10; seed++) {
+    let { state } = createMatchState({ matchId: `iron-sweep-${seed}`, seats, rules: PRESET_SHANDONG_BIESAN, seed });
+    for (let step = 0; step < 120 && state.phase === 'PLAYING'; step++) {
+      const actor = state.turnSubState.actor;
+      if (actor === 0) {
+        const view = projectStateForSeat(state, 0);
+        if (view.allowedActions.includes('PLAY_CARDS') || view.allowedActions.includes('BURN_PLAY')) {
+          for (const rank of ['BJ', 'SJ', '2', 'A', 'K', 'Q', '4', '3'] as const) {
+            const group = view.myHand.filter((c) => c.rank === rank);
+            if (!group.length) continue;
+            const single = [group[0]!];
+            if (selectionIssue(view, single)) {
+              checkedInvalid++;
+              expect(isGuaranteedTopPlay(view, single)).toBe(false);
+            }
+          }
+        }
+      }
+      state = applyAction(state, actor, chooseBotAction(state, actor)).state;
+    }
+  }
+  expect(checkedInvalid).toBeGreaterThan(20);
 });

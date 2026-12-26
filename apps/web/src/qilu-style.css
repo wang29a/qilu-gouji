@@ -1,0 +1,1953 @@
+/* ============================================================================
+   齐鲁够级 · 「青绿笺谱 · 金石牌局」 (Gongbi Woodblock & Lacquer Scroll)
+   Four-color sovereignty:
+     01 桑皮宣米 Xuan Cream    #F6EFE0
+     02 泰山松黛 Pine Lacquer  #0B2A2B
+     03 齐鲁哑金 Bronze Ochre  #D5A253 / #F2CA7E
+     04 印泥朱砂 Cinnabar Seal #B83324
+   Switchable dimensions on :root:
+     data-surface="water" | "lacquer"   (临水留白场 / 半透海棠切角漆案)
+     data-paper="xuan" | "scene"        (日夜统一素笺 / 随景昼素夜漆)
+   ============================================================================ */
+
+:root {
+  --ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-poise: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.22, 1.16, 0.36, 1);
+  --ease-release: cubic-bezier(0.25, 1, 0.5, 1);
+
+  --xuan-paper: #f6efe0;
+  --xuan-inset: #ebe0c9;
+  --xuan-card: #fff9eb;
+  --pine-lacquer: #0b2a2b;
+  --pine-deep: #071d1e;
+  --pine-mid: #143f3f;
+  --bronze-ochre: #d5a253;
+  --bronze-bright: #f2ca7e;
+  --bronze-line: #b68b46;
+  --bronze-ink: #241504;
+  --cinnabar-seal: #b83324;
+  --cinnabar-bright: #d94e3b;
+
+  /* Unified scroll / book modal tokens (default: 素笺 Xuan Cream) */
+  --scroll-bg: #f6efe0;
+  --scroll-bg-alt: #efe5cf;
+  --scroll-card: #ebe0c9;
+  --scroll-input: #fbf6eb;
+  --scroll-ink: #0b2a2b;
+  --scroll-muted: #47625c;
+  --scroll-accent: #8a5618;
+  --scroll-border: #b68b46;
+  --scroll-line: rgba(154, 115, 56, 0.36);
+  --scroll-active: #e6d1a4;
+  --scroll-shadow: 0 18px 54px rgba(4, 20, 21, 0.45);
+
+  /* Unified HUD plaque tokens — Night default: 乌漆描金 (Pine Lacquer & Bronze) */
+  --hud-bg: rgba(11, 42, 43, 0.90);
+  --hud-bg-strong: #0b2a2b;
+  --hud-bg-sub: #082021;
+  --hud-bg-chip: rgba(14, 48, 50, 0.90);
+  --hud-bg-hover: #154243;
+  --hud-ink: #f6efe0;
+  --hud-muted: #b8d0c8;
+  --hud-accent: #f2ca7e;
+  --hud-rival: #ef8370;
+  --hud-border: rgba(213, 162, 83, 0.60);
+  --hud-inner: rgba(246, 239, 224, 0.07);
+  --hud-shadow: 0 4px 12px rgba(4, 18, 19, 0.44);
+  --hud-ledge: rgba(5, 22, 23, 0.65);
+  --hud-top-wash: linear-gradient(180deg, rgba(7, 30, 32, 0.84), rgba(7, 30, 32, 0.42) 70%, transparent);
+  --hud-played-bg: #143a39;
+  --hud-played-ink: #f2ca7e;
+  --hud-disabled-bg: rgba(23, 52, 50, 0.78);
+  --hud-disabled-ink: rgba(246, 239, 224, 0.54);
+  --hud-disabled-border: rgba(213, 162, 83, 0.36);
+  --hud-point-bg: #1b3b3b;
+  --hud-point-ink: #d6e2de;
+  --hud-open-bg: #1c4e44;
+  --hud-open-ink: #f2ca7e;
+  --hud-gouji-bg: #173a35;
+  --hud-gouji-ink: #f2ca7e;
+  --hud-watch-row: rgba(246, 239, 224, 0.08);
+  --hud-watch-turn: rgba(213, 162, 83, 0.22);
+  --hud-focus-ring: #f2ca7e;
+
+  /* Five-scene translucent multi-tone hand stage washes (default: 泰山月夜) */
+  --hand-ribbon: rgba(8, 36, 39, 0.62);
+  --hand-line: rgba(213, 162, 83, 0.62);
+  --hand-glaze:
+    radial-gradient(ellipse 46% 72% at 18% 36%, rgba(168, 214, 206, 0.16), transparent 72%),
+    radial-gradient(ellipse 46% 72% at 84% 44%, rgba(232, 168, 78, 0.18), transparent 72%),
+    linear-gradient(180deg, rgba(9, 40, 43, 0.28), rgba(7, 32, 36, 0.44) 52%, rgba(5, 22, 26, 0.58));
+}
+
+/* Unified HUD plaque tokens — Day: 素宣金石 (Xuan Paper & Bronze Ink) */
+:root[data-theme=day] {
+  --hud-bg: rgba(247, 240, 224, 0.93);
+  --hud-bg-strong: #f6efe0;
+  --hud-bg-sub: #e8dcc0;
+  --hud-bg-chip: rgba(237, 226, 200, 0.94);
+  --hud-bg-hover: #e2d1ab;
+  --hud-ink: #0b2a2b;
+  --hud-muted: #425d57;
+  --hud-accent: #8a5314;
+  --hud-rival: #a82b1e;
+  --hud-border: rgba(168, 124, 54, 0.74);
+  --hud-inner: rgba(255, 252, 244, 0.72);
+  --hud-shadow: 0 3px 10px rgba(14, 48, 46, 0.16);
+  --hud-ledge: rgba(138, 83, 20, 0.28);
+  --hud-top-wash: linear-gradient(180deg, rgba(248, 242, 228, 0.88), rgba(248, 242, 228, 0.44) 70%, transparent);
+  --hud-played-bg: #e4cda0;
+  --hud-played-ink: #5c3507;
+  --hud-disabled-bg: rgba(232, 221, 198, 0.88);
+  --hud-disabled-ink: rgba(11, 42, 43, 0.44);
+  --hud-disabled-border: rgba(168, 124, 54, 0.44);
+  --hud-point-bg: #ddd0b3;
+  --hud-point-ink: #38514c;
+  --hud-open-bg: #e2c992;
+  --hud-open-ink: #5c3507;
+  --hud-gouji-bg: #efe0bd;
+  --hud-gouji-ink: #78460e;
+  --hud-watch-row: rgba(11, 42, 43, 0.06);
+  --hud-watch-turn: rgba(213, 162, 83, 0.28);
+  --hud-focus-ring: #9e6b20;
+}
+
+:root[data-scene=minghu] {
+  --hand-ribbon: rgba(242, 234, 214, 0.58);
+  --hand-line: rgba(168, 124, 54, 0.72);
+  --hand-glaze:
+    radial-gradient(ellipse 45% 75% at 16% 70%, rgba(242, 182, 190, 0.20), transparent 70%),
+    radial-gradient(ellipse 62% 80% at 52% 60%, rgba(26, 122, 106, 0.24), rgba(246, 239, 222, 0.16) 62%, transparent 95%),
+    linear-gradient(180deg, rgba(246, 240, 224, 0.28), rgba(36, 126, 110, 0.18) 54%, rgba(16, 78, 72, 0.26));
+}
+
+:root[data-scene=laoshan] {
+  --hand-ribbon: rgba(238, 244, 248, 0.60);
+  --hand-line: rgba(168, 124, 54, 0.68);
+  --hand-glaze:
+    radial-gradient(ellipse 44% 72% at 18% 40%, rgba(248, 220, 162, 0.22), transparent 70%),
+    radial-gradient(ellipse 64% 80% at 54% 62%, rgba(22, 108, 158, 0.24), rgba(236, 246, 252, 0.14) 62%, transparent 95%),
+    linear-gradient(180deg, rgba(238, 247, 252, 0.28), rgba(24, 114, 164, 0.20) 54%, rgba(12, 70, 108, 0.28));
+}
+
+:root[data-scene=autumn] {
+  --hand-ribbon: rgba(246, 236, 214, 0.60);
+  --hand-line: rgba(178, 118, 48, 0.72);
+  --hand-glaze:
+    radial-gradient(ellipse 46% 74% at 20% 65%, rgba(216, 112, 48, 0.22), transparent 72%),
+    radial-gradient(ellipse 62% 80% at 56% 62%, rgba(38, 88, 110, 0.22), rgba(248, 236, 212, 0.16) 62%, transparent 95%),
+    linear-gradient(180deg, rgba(248, 238, 218, 0.28), rgba(164, 98, 44, 0.16) 48%, rgba(26, 68, 86, 0.26));
+}
+
+:root[data-scene=snow] {
+  --hand-ribbon: rgba(242, 248, 248, 0.62);
+  --hand-line: rgba(154, 126, 76, 0.66);
+  --hand-glaze:
+    radial-gradient(ellipse 44% 72% at 84% 45%, rgba(238, 196, 128, 0.20), transparent 70%),
+    radial-gradient(ellipse 62% 80% at 48% 62%, rgba(26, 128, 124, 0.22), rgba(242, 250, 250, 0.18) 62%, transparent 95%),
+    linear-gradient(180deg, rgba(244, 250, 250, 0.30), rgba(38, 136, 132, 0.18) 52%, rgba(18, 80, 84, 0.24));
+}
+
+/* 随景模式（夜间自动切为松烟乌漆金字笺） */
+:root[data-paper=scene][data-theme=night] {
+  --scroll-bg: #0b2a2b;
+  --scroll-bg-alt: #082021;
+  --scroll-card: #123839;
+  --scroll-input: #071c1d;
+  --scroll-ink: #f6efe0;
+  --scroll-muted: #a6c1b9;
+  --scroll-accent: #f2ca7e;
+  --scroll-border: #c8984e;
+  --scroll-line: rgba(213, 162, 83, 0.34);
+  --scroll-active: #2c3f31;
+  --scroll-shadow: 0 20px 60px rgba(0, 12, 14, 0.65);
+}
+
+/* Global Error Toast & Unified Focus Ring */
+:focus-visible,
+[data-theme=day] :focus-visible {
+  outline: 2px solid var(--hud-focus-ring);
+  outline-offset: 2px;
+}
+.qilu-toast {
+  border-radius: 3px;
+  border: 1px solid var(--bronze-bright);
+  background: var(--cinnabar-seal);
+  color: var(--xuan-paper);
+}
+
+/* ============================================================================
+   1. Global Woodblock Command Plaques & Utility Tags (Day 素宣金石 / Night 乌漆描金)
+   ============================================================================ */
+.utility, .secondary, .gold, .theme-icon, .solo-pause {
+  border-radius: 3px;
+  backdrop-filter: none;
+}
+.utility, .secondary, .theme-icon, .solo-pause,
+[data-theme=day] :is(.utility, .secondary, .theme-icon, .solo-pause, .table-layout > header button) {
+  border: 1px solid var(--hud-border);
+  color: var(--hud-ink);
+  background: var(--hud-bg);
+  box-shadow: inset 0 0 0 1px var(--hud-inner), var(--hud-shadow);
+  text-shadow: none;
+}
+.utility:enabled:hover, .secondary:enabled:hover, .theme-icon:enabled:hover, .solo-pause:enabled:hover,
+[data-theme=day] :is(.utility, .secondary, .theme-icon, .solo-pause, .table-layout > header button):enabled:hover {
+  background: var(--hud-bg-hover);
+  border-color: var(--bronze-ochre);
+  filter: none;
+}
+.table-session .solo-pause[data-paused=true],
+[data-theme=day] .table-session .solo-pause[data-paused=true] {
+  color: var(--bronze-ink);
+  background: var(--bronze-ochre);
+  border-color: var(--bronze-bright);
+}
+.gold {
+  color: var(--bronze-ink);
+  font-weight: 700;
+  background: var(--bronze-ochre);
+  border: 1px solid var(--bronze-bright);
+  box-shadow: inset 0 0 0 1px rgba(36, 21, 4, 0.22), 0 2px 0 #7b541c;
+}
+.gold:enabled:hover {
+  background: #e1b164;
+  filter: none;
+}
+.gold:disabled,
+[data-theme=day] .table-controls .gold:disabled {
+  background: var(--hud-disabled-bg);
+  color: var(--hud-disabled-ink);
+  border-color: var(--hud-disabled-border);
+  box-shadow: none;
+  filter: none;
+  opacity: 1;
+}
+.game-shell.playing .play-actions .burn-command {
+  background: var(--cinnabar-seal);
+  color: var(--xuan-paper);
+  border: 1px solid var(--bronze-bright);
+  border-radius: 3px;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px #6d1910, 0 2px 0 #52110a;
+}
+.game-shell.playing .play-actions .burn-command:enabled:hover {
+  background: var(--cinnabar-bright);
+}
+.game-shell.playing .play-actions .burn-command:disabled {
+  background: #5b2e28;
+  border-color: #8e564e;
+  box-shadow: none;
+  opacity: .72;
+}
+.game-shell.playing .table-layout .play-actions button[data-issue] {
+  opacity: 1;
+  background: #3d1a16;
+  color: var(--xuan-paper);
+  border: 1px solid var(--cinnabar-bright);
+  box-shadow: none;
+}
+[data-theme=day] .game-shell.playing .table-layout .play-actions button[data-issue] {
+  background: #3d1a16;
+  color: var(--xuan-paper);
+  border: 1px solid var(--cinnabar-bright);
+}
+.table-layout .play-actions button {
+  border-radius: 3px;
+}
+
+/* ============================================================================
+   2. Six-Seat Plaques & Colophon Owner Tag (Day 素宣绫裱 / Night 乌漆描金)
+   ============================================================================ */
+.felt-table .seat-place .player-seat,
+[data-theme=day] .felt-table .seat-place .player-seat {
+  color: var(--hud-ink);
+  background: var(--hud-bg-strong);
+  border: 1px solid var(--hud-border);
+  border-radius: 4px;
+  box-shadow: var(--hud-shadow);
+}
+.felt-table .player-seat > .avatar {
+  border-radius: 3px 3px 0 0;
+}
+[data-theme=day] .felt-table .player-seat > .avatar {
+  box-shadow: inset 0 -1.3em 0.9em -1em rgba(246, 239, 224, 0.88);
+}
+[data-theme=day] .felt-table .player-seat .player-name {
+  background: linear-gradient(transparent, rgba(246, 239, 224, 0.86) 24%, rgba(246, 239, 224, 0.98));
+  color: var(--hud-ink);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+@container seat (max-width: 65px) {
+  [data-theme=day] .felt-table .player-seat .player-name {
+    background: var(--hud-bg-strong);
+  }
+}
+.felt-table .player-seat .seat-role {
+  background: var(--hud-bg-sub);
+  border-top: 1px solid var(--hud-border);
+  border-radius: 0 0 3px 3px;
+}
+.felt-table .player-seat .seat-role > span:first-child {
+  color: var(--hud-muted);
+}
+.felt-table .player-seat:is([data-seat="0"], [data-seat="2"], [data-seat="4"]) .seat-role > span:first-child {
+  color: var(--hud-accent);
+}
+.felt-table .player-seat[data-seat="3"] .seat-role > span:first-child {
+  color: var(--hud-rival);
+}
+.felt-table .player-seat .bot-label {
+  color: var(--hud-muted);
+}
+:root .felt-table .player-seat .seat-role > span:last-child {
+  color: var(--hud-accent);
+}
+:root .felt-table .seat-place .player-seat:not([data-burning]) .seat-status {
+  background: var(--hud-bg);
+  color: var(--hud-ink);
+  border: 1px solid var(--hud-border);
+  border-radius: 2px;
+}
+.felt-table .player-seat .point-label {
+  border-radius: 2px;
+  background: var(--hud-point-bg);
+  color: var(--hud-point-ink);
+}
+.felt-table .player-seat .point-label[data-open=true] {
+  background: var(--hud-open-bg);
+  color: var(--hud-open-ink);
+}
+.felt-table .player-seat .thinking {
+  background: var(--hud-bg-strong);
+  border: 1px solid var(--hud-border);
+  border-radius: 2px;
+  color: var(--hud-accent);
+}
+.felt-table .player-seat .thinking i {
+  background: var(--hud-accent);
+}
+
+/* Played owner seat: muted bronze double hairline (replaces neon mint #91f8dc) */
+.felt-table .seat-place .player-seat[data-played=true],
+[data-theme=day] .felt-table .seat-place .player-seat[data-played=true]:not([data-active=true]) {
+  border-color: var(--bronze-ochre);
+  box-shadow: 0 0 0 1px var(--bronze-ochre), var(--hud-shadow);
+}
+.felt-table .player-seat[data-played=true] .seat-role {
+  background: var(--hud-played-bg);
+  border-radius: 0 0 3px 3px;
+}
+.felt-table .player-seat[data-played=true] .seat-role > span {
+  color: var(--hud-played-ink);
+}
+
+/* Active acting seat: sole high-visibility bronze-gold focus */
+.felt-table .seat-place .player-seat[data-active=true],
+[data-theme=day] .felt-table .seat-place .player-seat[data-active=true] {
+  --light: #d5a253;
+  --rim: #f2ca7e;
+  border-color: var(--rim);
+  box-shadow: 0 0 0 2px var(--light), 0 0 0 3px rgba(36, 21, 4, 0.52), 0 0 16px rgba(213, 162, 83, 0.45);
+}
+.felt-table[data-releasing=true] .player-seat[data-played=true] {
+  --light: #d5a253;
+  --rim: #f2ca7e;
+}
+.felt-table[data-releasing=true]::after {
+  --edge-glow: rgba(213, 162, 83, 0.4);
+  --edge-line: #f2ca7e;
+}
+.felt-table .player-seat[data-active=true] .seat-role {
+  background: var(--bronze-ochre);
+  border-radius: 0 0 3px 3px;
+}
+:root .felt-table .player-seat[data-active=true] .seat-role > span {
+  color: var(--bronze-ink);
+}
+
+/* Square seal badges: 头科, duel/burn flags, clock */
+.felt-table .finish-badge {
+  border-radius: 2px;
+  border: 1px solid var(--hud-border);
+  background: var(--hud-bg-strong);
+  color: var(--hud-ink);
+  font-family: var(--song);
+}
+.felt-table .finish-badge[data-finish="1"] {
+  background: var(--cinnabar-seal);
+  color: var(--xuan-paper);
+  border-color: var(--bronze-bright);
+  box-shadow: 0 2px 6px rgba(36, 8, 5, 0.55);
+}
+.felt-table .player-seat .duel-flag {
+  border-radius: 2px;
+  font-family: var(--song);
+  letter-spacing: .04em;
+}
+.felt-table .player-seat[data-duel=attack] .duel-flag,
+.felt-table .player-seat[data-burning] .seat-status {
+  background: var(--cinnabar-seal);
+  color: var(--xuan-paper);
+  border: 1px solid var(--bronze-bright);
+  box-shadow: none;
+}
+.felt-table .player-seat .seat-clock {
+  border-radius: 2px;
+  background: var(--bronze-bright);
+  color: var(--bronze-ink);
+}
+.felt-table .player-seat .seat-clock[data-urgent=true] {
+  background: var(--cinnabar-seal);
+  color: var(--xuan-paper);
+}
+
+/* Center play colophon plaque (Day 素宣描金 / Night 乌漆描金) */
+.play-owner {
+  border-radius: 3px;
+  border: 1px solid var(--hud-border);
+  background: var(--hud-bg-strong);
+  box-shadow: inset 0 0 0 1px var(--hud-inner), var(--hud-shadow);
+  color: var(--hud-ink);
+  font-family: var(--song);
+}
+.play-owner .avatar {
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--hud-border);
+}
+.play-owner svg {
+  color: var(--hud-accent);
+}
+
+/* Turn guide, event line & top table chips */
+.turn-guide,
+[data-theme=day] .turn-guide {
+  --guide-ink: var(--hud-ink);
+  --guide-gold: var(--hud-accent);
+  --guide-line: var(--hud-border);
+  --guide-wash: var(--hud-bg);
+}
+.event-line,
+[data-theme=day] .event-line {
+  border-radius: 3px;
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  color: var(--hud-accent);
+  box-shadow: var(--hud-shadow);
+}
+.event-line[data-tone=fire],
+[data-theme=day] .event-line[data-tone=fire] { color: var(--hud-rival); }
+.event-line[data-tone=success],
+[data-theme=day] .event-line[data-tone=success] { color: var(--hud-accent); }
+[data-theme=day] :is(.trick > strong, .history-cards > b) {
+  color: #0b2a2b;
+  text-shadow: 0 1px 1px #fff, 0 0 6px rgba(255, 253, 245, 0.92);
+}
+:root[data-surface=lacquer][data-theme=day] :is(.trick > strong, .history-cards > b) {
+  color: var(--bronze-bright);
+  text-shadow: 0 1px 3px #041617, 0 0 8px rgba(4, 22, 23, 0.85);
+}
+.table-layout .table-controls::before {
+  background: linear-gradient(90deg, transparent, var(--hand-ribbon) 20% 80%, transparent);
+}
+.felt-table[data-focus="0"][data-releasing=false] + .table-controls {
+  background:
+    radial-gradient(ellipse 48% 55% at 50% 0%, rgba(218, 166, 78, 0.30), transparent 75%),
+    var(--hand-glaze);
+}
+.table-layout .table-controls::after {
+  background: linear-gradient(90deg, transparent 2%, var(--hand-line) 24% 76%, transparent 98%);
+}
+.table-layout .table-controls:has(.play-actions[data-deciding=true])::after,
+[data-theme=day] .table-layout .table-controls:has(.play-actions[data-deciding=true])::after {
+  background: linear-gradient(90deg, transparent 2%, var(--bronze-ochre) 20% 80%, transparent 98%);
+}
+.game-shell.playing .table-layout .hand-toolbar > div:first-child > span:not(.selected-gouji) {
+  color: inherit;
+}
+.game-shell.playing .table-controls .selected-gouji,
+[data-theme=day] .game-shell.playing .table-controls .selected-gouji {
+  background: var(--hud-gouji-bg);
+  color: var(--hud-gouji-ink);
+  border: 1px solid var(--hud-border);
+  border-radius: 3px;
+}
+.game-shell.playing .table-controls .selected-gouji[data-cost=true] {
+  background: #3d1a16;
+  color: #ffd7ce;
+  border-color: var(--cinnabar-bright);
+}
+[data-theme=day] .game-shell.playing .table-controls .selected-gouji[data-cost=true] {
+  background: #f6e0da;
+  color: #8f2419;
+  border-color: var(--cinnabar-seal);
+}
+.game-shell.playing .table-controls .play-actions > span,
+[data-theme=day] .game-shell.playing .table-controls .play-actions > span {
+  background: var(--hud-bg);
+  color: var(--hud-ink);
+  border: 1px solid var(--hud-border);
+  border-radius: 3px;
+}
+
+/* Spectator bar */
+.watch-bar,
+[data-theme=day] .watch-bar {
+  background: var(--hud-bg);
+  border-top: 1px solid var(--hud-border);
+  color: var(--hud-ink);
+}
+.watch-bar > span:first-child,
+.watch-toggle,
+[data-theme=day] .watch-bar > span:first-child,
+[data-theme=day] .watch-toggle {
+  color: var(--hud-accent);
+}
+.watch-speed {
+  border-radius: 3px;
+  border-color: var(--hud-border);
+}
+.watch-speed button { border-radius: 2px; }
+.watch-speed button[aria-pressed=true] {
+  background: var(--bronze-ochre);
+  color: var(--bronze-ink);
+}
+:root .watch-player, :root[data-theme=day] .watch-player {
+  border-radius: 3px;
+  background: var(--hud-watch-row);
+  color: var(--hud-ink);
+}
+:root .watch-player[data-turn=true], :root[data-theme=day] .watch-player[data-turn=true] {
+  background: var(--hud-watch-turn);
+  border-color: var(--bronze-ochre);
+  color: var(--hud-accent);
+}
+
+/* ============================================================================
+   3. Lobby & Six-Seat Waiting Room (Day 素宣金石 / Night 乌漆描金)
+   ============================================================================ */
+.club-header,
+[data-theme=day] .club-header {
+  background: var(--hud-top-wash);
+  text-shadow: none;
+}
+.club-header .brush,
+.table-tools .brush,
+:root .table-score {
+  color: var(--hud-accent);
+  text-shadow: 0 2px 6px rgba(4, 18, 19, 0.72);
+}
+[data-theme=day] .club-header .brush,
+[data-theme=day] .table-tools .brush {
+  color: var(--hud-ink);
+  text-shadow: 0 1px 2px rgba(255, 253, 245, 0.85);
+}
+:root[data-theme=day] .table-score {
+  color: var(--hud-accent);
+  text-shadow: 0 1px 2px rgba(255, 253, 245, 0.85);
+}
+.connection,
+[data-theme=day] .connection {
+  color: var(--hud-ink);
+  font-weight: 600;
+}
+.club-header .connection:not(:has(.sr-only:only-child)) {
+  gap: 6px;
+  min-height: 26px;
+  padding: 2px 9px;
+  border-radius: 3px;
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  box-shadow: var(--hud-shadow);
+}
+.edition-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 3px;
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  box-shadow: var(--hud-shadow);
+}
+.edition-switch button {
+  min-height: 30px;
+  padding: 0 9px;
+  border-radius: 2px;
+  border: none;
+  background: transparent;
+  color: var(--hud-muted);
+  font-family: var(--song);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.edition-switch button:hover {
+  color: var(--hud-ink);
+  background: var(--hud-bg-hover);
+}
+.edition-switch button[aria-pressed=true] {
+  background: var(--bronze-ochre);
+  color: var(--bronze-ink);
+}
+.table-session .edition-table-btn {
+  color: var(--hud-accent);
+  border-color: var(--bronze-ochre);
+  font-family: var(--song);
+}
+.table-layout > .table-tools .table-latency {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--hud-border);
+  background: var(--hud-bg);
+  color: var(--hud-ink);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.table-layout > .table-tools .table-latency i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #2c8a66;
+  box-shadow: 0 0 5px rgba(44, 138, 102, 0.55);
+}
+.table-layout > .table-tools .table-latency[data-tier='fair'] i {
+  background: #d99b38;
+  box-shadow: 0 0 5px rgba(217, 155, 56, 0.55);
+}
+.table-layout > .table-tools .table-latency[data-tier='slow'] i {
+  background: #cf4532;
+  box-shadow: 0 0 5px rgba(207, 69, 50, 0.65);
+}
+.table-layout > .table-tools .table-latency[data-tier='slow'] b {
+  color: var(--hud-rival);
+}
+.table-layout > .table-tools .table-latency b {
+  font-weight: 700;
+}
+@media (max-width: 640px) {
+  .table-session .edition-table-btn:not(.exp-return-renew),
+  .table-layout > .table-tools .table-latency { display: none; }
+}
+@media (max-width: 420px) {
+  .club-header .edition-switch { display: none; }
+}
+.connection::before,
+[data-theme=day] .connection::before {
+  background: var(--bronze-ochre);
+  box-shadow: 0 0 6px rgba(213, 162, 83, 0.55);
+}
+.connection[data-online=true]::before,
+[data-theme=day] .connection[data-online=true]::before {
+  background: #2c8a66;
+  box-shadow: 0 0 6px rgba(44, 138, 102, 0.45);
+}
+.connection[data-tier=fair]::before {
+  background: #d99b38;
+  box-shadow: 0 0 6px rgba(217, 155, 56, 0.55);
+}
+.connection[data-tier=slow]::before {
+  background: #cf4532;
+  box-shadow: 0 0 6px rgba(207, 69, 50, 0.65);
+}
+.connection .latency-ms {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: .88;
+}
+.table-latency {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: 3px;
+  border: 1px solid var(--hud-border);
+  background: var(--hud-bg);
+  color: var(--hud-ink);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.table-latency i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #2e9e73;
+  box-shadow: 0 0 5px rgba(46, 158, 115, 0.6);
+}
+.table-latency[data-tier=fair] i {
+  background: #d99b38;
+  box-shadow: 0 0 5px rgba(217, 155, 56, 0.6);
+}
+.table-latency[data-tier=slow] i {
+  background: #cf4532;
+  box-shadow: 0 0 5px rgba(207, 69, 50, 0.65);
+}
+.table-latency[data-tier=slow] b { color: var(--hud-rival); }
+@media (max-width: 359px) {
+  .table-latency { display: none; }
+}
+.club-header .profile-link,
+[data-theme=day] .club-header .profile-link {
+  color: var(--hud-ink);
+  background: linear-gradient(90deg, transparent, var(--hud-bg) 22% 78%, transparent);
+}
+.club-header .profile-link span span:last-child,
+[data-theme=day] .club-header .profile-link span span:last-child {
+  color: var(--hud-accent);
+}
+.lobby-home .room-tools > :is(.room-create, .secondary),
+.resume-game {
+  border-radius: 4px;
+  color: var(--hud-ink);
+  border: 1px solid var(--hud-border);
+  background: var(--hud-bg-strong);
+  box-shadow: inset 0 0 0 2px var(--hud-bg-strong), inset 0 0 0 3px var(--hud-border), var(--hud-shadow);
+}
+.lobby-home .room-tools > button:enabled:hover,
+.resume-game:enabled:hover {
+  background: var(--hud-bg-hover);
+  border-color: var(--bronze-ochre);
+}
+.public-room {
+  border-radius: 4px;
+  background: var(--hud-bg-strong);
+  color: var(--hud-ink);
+  border: 1px solid var(--hud-border);
+}
+.public-room p, .public-room > span { color: var(--hud-muted); }
+.public-room > strong { color: var(--hud-accent); }
+.public-room .room-create {
+  border-radius: 3px;
+  background: var(--bronze-ochre);
+  color: var(--bronze-ink);
+  border: 1px solid var(--bronze-bright);
+}
+
+/* Waiting room: full Day 素宣金石 / Night 乌漆描金 symmetry */
+.wait-heading, .wait-invite, .wait-footer {
+  background: var(--hud-bg);
+  color: var(--hud-ink);
+  border-color: var(--hud-border);
+}
+.wait-heading h1 { color: var(--hud-ink); }
+.wait-heading p, .wait-footer p { color: var(--hud-muted); }
+.wait-invite .invite-tools { color: var(--hud-ink); }
+.wait-invite .invite-tools b { color: var(--hud-accent); }
+[data-theme=day] .wait-heading .secondary,
+[data-theme=day] .wait-invite .secondary,
+[data-theme=day] .wait-footer .secondary {
+  background: var(--hud-bg-chip);
+  color: var(--hud-ink);
+  border-color: var(--hud-border);
+  box-shadow: inset 0 0 0 1px var(--hud-inner);
+}
+[data-theme=day] .wait-heading .secondary:hover,
+[data-theme=day] .wait-invite .secondary:hover,
+[data-theme=day] .wait-footer .secondary:hover {
+  background: var(--hud-bg-hover);
+  border-color: var(--bronze-ochre);
+}
+.seating-plan .ready-meter,
+[data-theme=day] .seating-plan .ready-meter {
+  color: var(--hud-ink);
+  padding: 14px 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--hud-bg-strong) 54%, var(--hud-bg) 74%, transparent 100%);
+}
+.seating-plan .ready-dial,
+[data-theme=day] .seating-plan .ready-dial { color: var(--hud-accent); }
+.seating-plan .ready-dial [data-lit=false],
+[data-theme=day] .seating-plan .ready-dial [data-lit=false] { fill: var(--hud-bg-sub); stroke: var(--hud-border); }
+.seating-plan .ready-dial [data-lit=true],
+[data-theme=day] .seating-plan .ready-dial [data-lit=true] { fill: var(--bronze-ochre); stroke: var(--hud-ink); }
+
+.seating-plan button.waiting-seat {
+  border-radius: 4px;
+  background: var(--hud-bg-strong);
+  color: var(--hud-ink);
+  border: 1px solid var(--hud-border);
+  box-shadow: inset 0 0 0 2px var(--hud-bg-strong), inset 0 0 0 3px var(--hud-border), var(--hud-shadow);
+  --side: var(--hud-rival);
+}
+.seating-plan .waiting-seat[data-ally=true] { --side: var(--hud-accent); }
+.seating-plan .waiting-seat[data-pos="0"] {
+  border-color: var(--bronze-ochre);
+  outline: 2px solid var(--bronze-ochre);
+  outline-offset: 1px;
+}
+.seating-plan .waiting-seat[data-vacant=true] {
+  border-radius: 4px;
+  background: var(--hud-bg);
+  border-style: dashed;
+  border-color: var(--hud-border);
+  box-shadow: var(--hud-shadow);
+}
+.seating-plan .seat-intent { color: var(--hud-accent); }
+.seating-plan .vacant-mark { border-color: var(--hud-border); color: var(--hud-accent); }
+.seating-plan .identity-lines { color: var(--hud-ink); }
+.seating-plan .identity-lines > span { color: var(--hud-muted); }
+.seating-plan .identity-lines > span[data-ready=true] { color: var(--hud-accent); }
+@media (min-width: 760px) and (min-height: 561px) {
+  .wait-heading { background: linear-gradient(90deg, transparent, var(--hud-bg) 8%); }
+  .wait-invite { background: linear-gradient(-90deg, transparent, var(--hud-bg) 19%); }
+  .wait-footer { background: linear-gradient(90deg, transparent, var(--hud-bg) 14% 86%, transparent); }
+  .wait-actions button { border-radius: 4px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-simple=false] .seating-plan { animation: take-seat-qilu .16s ease-out; }
+}
+@keyframes take-seat-qilu {
+  from { opacity: .92; translate: 0 4px; }
+}
+
+/* ============================================================================
+   4. Unified Song-Edition Scroll / Book Modals (素笺 / 随景 switchable!)
+   ============================================================================ */
+:root .scene-menu,
+:root .court-book,
+:root .overlay .round-report,
+:root .review-shell,
+:root .room-form,
+:root .save-book,
+:root .join-panel,
+:root .rule-book,
+:root .invitation,
+:root #audio-settings {
+  color: var(--scroll-ink);
+  background: var(--scroll-bg);
+  border: 1px solid var(--scroll-border);
+  outline: 1px solid var(--scroll-line);
+  outline-offset: -5px;
+  border-radius: 4px;
+  box-shadow: var(--scroll-shadow);
+  backdrop-filter: none;
+}
+.rule-drawer {
+  color: var(--scroll-ink);
+  background: var(--scroll-bg);
+  border-left: 1px solid var(--scroll-border);
+  box-shadow: var(--scroll-shadow);
+}
+.rule-drawer h3 {
+  color: var(--scroll-ink);
+  font-family: var(--song);
+  border-left: 3px solid var(--cinnabar-seal);
+  padding-left: 9px;
+  line-height: 1.2;
+}
+.rule-drawer p { color: var(--scroll-muted); }
+.rule-drawer > div:first-child > button {
+  color: var(--scroll-muted);
+  border: 1px solid transparent;
+  border-radius: 2px;
+}
+.rule-drawer > div:first-child > button:hover {
+  color: var(--scroll-ink);
+  border-color: var(--scroll-line);
+  background: var(--scroll-card);
+}
+.rule-drawer .gouji-guide {
+  background: var(--scroll-card);
+  border: 1px solid var(--scroll-line);
+  color: var(--scroll-ink);
+  border-radius: 3px;
+}
+.rule-drawer .gouji-guide h4 { color: var(--scroll-accent); font-family: var(--song); }
+.rule-drawer .thresholds div {
+  background: var(--scroll-bg);
+  border: 1px solid var(--scroll-line);
+  color: var(--scroll-ink);
+  border-radius: 2px;
+}
+
+/* Unified Table Drawer Tabs, Tactical Ledger & Quick Signals */
+.rule-drawer .drawer-tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.rule-drawer .drawer-tabs button {
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: var(--song);
+  border: 1px solid var(--scroll-line);
+  border-radius: 3px;
+  background: var(--scroll-card);
+  color: var(--scroll-ink);
+  cursor: pointer;
+}
+.rule-drawer .drawer-tabs button[aria-pressed='true'] {
+  background: var(--pine-lacquer);
+  color: var(--xuan-paper);
+  border-color: var(--bronze-ochre);
+}
+:root[data-paper='scene'][data-theme='night'] .rule-drawer .drawer-tabs button[aria-pressed='true'] {
+  background: var(--bronze-ochre);
+  color: var(--bronze-ink);
+  border-color: var(--bronze-bright);
+}
+.ledger-iron {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(184, 51, 36, 0.10), transparent 65%), var(--scroll-card);
+  border: 1px solid var(--scroll-border);
+  border-left: 3px solid var(--cinnabar-seal);
+  color: var(--scroll-ink);
+  font-size: 12px;
+}
+.ledger-iron-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ledger-iron strong { color: var(--cinnabar-seal); font-family: var(--song); font-size: 13px; }
+:root[data-paper='scene'][data-theme='night'] .ledger-iron strong { color: #f2ca7e; }
+.ledger-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--scroll-card);
+  border: 1px solid var(--scroll-line);
+  border-radius: 3px;
+}
+.ledger-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ledger-head h4 {
+  margin: 0;
+  padding-left: 7px;
+  border-left: 2px solid var(--scroll-border);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: var(--song);
+  color: var(--scroll-accent);
+}
+.ledger-head small { font-size: 11px; color: var(--scroll-muted); }
+.ledger-group { display: flex; flex-direction: column; gap: 5px; }
+.ledger-group-title { font-size: 11.5px; font-weight: 700; font-family: var(--song); color: var(--scroll-muted); }
+.ledger-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 6px;
+}
+.ledger-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 4px 5px;
+  border-radius: 2px;
+  background: var(--scroll-bg);
+  border: 1px solid var(--scroll-line);
+  font-variant-numeric: tabular-nums;
+}
+.ledger-cell[data-empty='true'] { opacity: 0.42; }
+.ledger-cell[data-hot='true'] {
+  border-color: var(--bronze-ochre);
+  box-shadow: inset 0 2px 0 var(--cinnabar-seal);
+}
+.ledger-rank { font-size: 11.5px; font-weight: 700; font-family: var(--song); color: var(--scroll-muted); }
+.ledger-out { font-size: 16px; line-height: 1.2; font-weight: 800; font-family: var(--song); color: var(--scroll-ink); }
+.ledger-cell[data-hot='true'] .ledger-out { color: var(--cinnabar-seal); }
+:root[data-paper='scene'][data-theme='night'] .ledger-cell[data-hot='true'] .ledger-out { color: #f2ca7e; }
+.ledger-cell small { font-size: 10px; color: var(--scroll-muted); }
+.ledger-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: var(--scroll-ink);
+}
+.ledger-note { margin: 0; font-size: 12px; color: var(--scroll-muted); }
+.ledger-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--scroll-ink);
+}
+.signal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.signal-btn {
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: var(--song);
+  border-radius: 3px;
+  border: 1px solid var(--scroll-border);
+  background: var(--scroll-bg);
+  color: var(--scroll-ink);
+  cursor: pointer;
+}
+.signal-btn:hover {
+  border-color: var(--bronze-ochre);
+  background: var(--scroll-active);
+}
+.shortcut-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  font-size: 12px;
+  color: var(--scroll-ink);
+}
+.shortcut-grid kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 5px;
+  margin-right: 5px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: var(--song);
+  border-radius: 2px;
+  border: 1px solid var(--scroll-border);
+  background: var(--scroll-bg);
+  box-shadow: 0 1px 0 var(--scroll-border);
+}
+.seat-signal {
+  position: absolute;
+  left: 50%;
+  top: -28px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 3px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: var(--song);
+  background: var(--hud-bg-strong);
+  color: var(--hud-ink);
+  border: 1px solid var(--hud-border);
+  border-radius: 2px;
+  box-shadow: var(--hud-shadow);
+  z-index: 20;
+  pointer-events: none;
+}
+
+/* Master AI Tactical Advisor & 35-Puzzle Catalog */
+.daily-heading {
+  border-bottom: 1px solid var(--scroll-line);
+  margin-bottom: 8px;
+}
+.puzzle-bank-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.jinshi-slip-mark {
+  display: inline-block;
+  width: 11px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-radius: 1px;
+  box-shadow: inset 3px 0 0 -1px currentColor;
+  flex: none;
+}
+.advisor-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  margin-top: 8px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(184, 51, 36, 0.06), transparent 48%), var(--scroll-bg);
+  border: 1px solid var(--scroll-border);
+  border-left: 3px solid var(--cinnabar-seal);
+  box-shadow: inset 0 0 0 2px var(--scroll-card);
+  font-size: 12px;
+  color: var(--scroll-ink);
+}
+.advisor-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 220px;
+}
+.advisor-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.advisor-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.advisor-strip strong { color: var(--scroll-ink); font-family: var(--song); font-size: 13.5px; }
+.advisor-strip small { color: var(--scroll-muted); }
+.iron-seal {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: var(--song);
+  color: var(--xuan-paper);
+  background: var(--cinnabar-seal);
+  border: 1px solid var(--bronze-bright);
+  border-radius: 2px;
+  line-height: 1.45;
+}
+.puzzle-catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0 8px;
+}
+.puzzle-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.puzzle-filters button {
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: var(--song);
+  border-radius: 3px;
+  border: 1px solid var(--scroll-line);
+  background: var(--scroll-card);
+  color: var(--scroll-ink);
+  cursor: pointer;
+}
+.puzzle-filters button[aria-pressed='true'] {
+  background: var(--pine-lacquer);
+  color: var(--xuan-paper);
+  border-color: var(--bronze-ochre);
+}
+:root[data-paper='scene'][data-theme='night'] .puzzle-filters button[aria-pressed='true'] {
+  background: var(--bronze-ochre);
+  color: var(--bronze-ink);
+  border-color: var(--bronze-bright);
+}
+.puzzle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 8px;
+  max-height: 54dvh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.puzzle-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 9px 10px;
+  text-align: left;
+  border-radius: 3px;
+  border: 1px solid var(--scroll-line);
+  background: var(--scroll-card);
+  color: var(--scroll-ink);
+  cursor: pointer;
+}
+.puzzle-card:hover {
+  border-color: var(--bronze-ochre);
+  background: var(--scroll-active);
+}
+.puzzle-card[data-solved='true'] {
+  border-color: var(--scroll-border);
+  background: linear-gradient(180deg, rgba(213, 162, 83, 0.12), transparent 72%), var(--scroll-card);
+}
+.puzzle-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.puzzle-card-top span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--scroll-muted);
+}
+.puzzle-today-tag {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: var(--song);
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--cinnabar-seal);
+  color: var(--xuan-paper);
+}
+.puzzle-seal {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: var(--song);
+  border-radius: 2px;
+  border: 1px dashed var(--scroll-line);
+  background: var(--scroll-bg);
+  color: var(--scroll-muted);
+  flex: none;
+}
+.puzzle-seal[data-solved='true'] {
+  border: 1px solid var(--bronze-bright);
+  outline: 1px solid rgba(246, 239, 224, 0.52);
+  outline-offset: -2px;
+  background: var(--cinnabar-seal);
+  color: var(--xuan-paper);
+}
+.puzzle-card strong {
+  font-size: 13.5px;
+  font-family: var(--song);
+  color: var(--scroll-ink);
+}
+.puzzle-card .puzzle-sub {
+  font-size: 11px;
+  color: var(--scroll-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Theme & Scene Popover Menu */
+.scene-menu > strong {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.scene-menu > button {
+  border-radius: 3px;
+  border-color: var(--scroll-line);
+  color: var(--scroll-ink);
+}
+.scene-menu img { border-radius: 2px; }
+.scene-menu > div {
+  margin: 8px 0 5px;
+  font-size: 13px;
+}
+.scene-menu > div span {
+  min-width: 2.6em;
+  color: var(--scroll-muted);
+  font-weight: 600;
+}
+.scene-menu > div button {
+  border-radius: 3px;
+  border: 1px solid var(--scroll-line);
+  color: var(--scroll-ink);
+  background: var(--scroll-card);
+  font-weight: 600;
+}
+.scene-menu small { color: var(--scroll-muted); }
+:root .game-shell .scene-menu button[aria-pressed=true],
+.scene-menu button[aria-pressed=true] {
+  background: var(--pine-lacquer);
+  color: var(--xuan-paper);
+  border-color: var(--bronze-ochre);
+}
+:root[data-paper=scene][data-theme=night] .game-shell .scene-menu button[aria-pressed=true],
+:root[data-paper=scene][data-theme=night] .scene-menu button[aria-pressed=true] {
+  background: var(--bronze-ochre);
+  color: var(--bronze-ink);
+  border-color: var(--bronze-bright);
+}
+
+/* Sound Settings Popover */
+#audio-settings,
+[data-theme=day] #audio-settings {
+  background: var(--scroll-bg);
+  color: var(--scroll-ink);
+  border-color: var(--scroll-border);
+  border-radius: 4px;
+}
+#audio-settings button { border-radius: 3px; }
+#audio-settings > div { border-top-color: var(--scroll-line); }
+#audio-settings [aria-checked=true] i,
+#audio-settings [aria-pressed=true] {
+  background: var(--pine-lacquer);
+  color: var(--xuan-paper);
+}
+:root[data-paper=scene][data-theme=night] #audio-settings [aria-checked=true] i,
+:root[data-paper=scene][data-theme=night] #audio-settings [aria-pressed=true] {
+  background: var(--bronze-ochre);
+  color: var(--bronze-ink);
+}
+
+/* Entry / Edit Profile Invitation Scroll */
+.invitation::before { border-radius: 2px; border-color: var(--scroll-line); }
+:root .invitation h1,
+:root[data-theme=day] .invitation h1,
+:root .invitation h2.brush,
+:root .rule-book .book-cover h1.brush,
+:root .save-book header h2.brush {
+  background: none;
+  color: var(--scroll-ink);
+  text-shadow: none;
+  filter: none;
+}
+:root .invitation button[aria-label="取消"],
+:root .save-book header button,
+:root .join-panel header button {
+  color: var(--scroll-muted);
+}
+:root .invitation button[aria-label="取消"]:hover,
+:root .save-book header button:hover,
+:root .join-panel header button:hover {
+  color: var(--scroll-ink);
+}
+:root .saved-table {
+  --accent: var(--scroll-ink);
+  --detail: var(--scroll-muted);
+  --stroke: var(--scroll-line);
+  color: var(--scroll-ink);
+}
+.invitation label,
+.avatar-picker legend,
+.profile-identity { color: var(--scroll-ink); }
+.avatar-picker legend span { color: var(--scroll-accent); }
+.name-field {
+  border-radius: 3px;
+  background: var(--scroll-input);
+  border: 1px solid var(--scroll-border);
+  color: var(--scroll-muted);
+  box-shadow: none;
+}
+.name-field input { color: var(--scroll-ink); }
+.name-field button { color: var(--scroll-accent); }
+
+/* Settlement Scroll (战报横卷) */
+.overlay .round-report {
+  background: var(--scroll-bg);
+  color: var(--scroll-ink);
+  border-color: var(--scroll-border);
+}
+.round-report .report-title { border-bottom-color: var(--scroll-line); }
+.overlay .round-report .report-title h2 { color: var(--scroll-ink); }
+.round-report .report-title p { color: var(--scroll-accent); }
+.round-report .report-title [data-round-won="true"] {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: var(--cinnabar-seal);
+  color: var(--xuan-paper);
+  border: 1px solid var(--bronze-bright);
+  outline: 1px solid rgba(246, 239, 224, 0.65);
+  outline-offset: -3px;
+  border-radius: 2px;
+  transform: rotate(-3deg);
+}
+.round-report .report-title [data-round-won="false"] {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: #1f3938;
+  color: #e4ece8;
+  border: 1px solid rgba(213, 162, 83, 0.55);
+  outline: 1px solid rgba(246, 239, 224, 0.32);
+  outline-offset: -3px;
+  border-radius: 2px;
+  transform: none;
+}
+.round-report .seal-glyph {
+  font: 700 20px/1 var(--song);
+  letter-spacing: 0;
+}
+.overlay .round-report .scorecard {
+  --wash: var(--scroll-card);
+  --stroke: var(--scroll-line);
+  --detail: var(--scroll-muted);
+  color: var(--scroll-ink);
+  border-radius: 3px;
+}
+.round-report .score-teams > div { border-radius: 3px; }
+.round-report .score-teams > div[data-mine=true] {
+  background: var(--scroll-active);
+  border-color: var(--scroll-border);
+}
+.round-report .score-teams strong { color: var(--cinnabar-seal); }
+:root[data-paper=scene][data-theme=night] .round-report .score-teams strong { color: var(--bronze-bright); }
+.round-report .report-ranks h3 { color: var(--scroll-ink); }
+.round-report .report-ranks h3 small {
+  color: var(--cinnabar-seal);
+  border: 1px solid var(--cinnabar-seal);
+  border-radius: 2px;
+}
+:root[data-paper=scene][data-theme=night] .round-report .report-ranks h3 small {
+  color: var(--bronze-bright);
+  border-color: var(--bronze-ochre);
+}
+.round-report .result-seat { border-bottom-color: var(--scroll-line); }
+.round-report .result-seat small { color: var(--scroll-muted); }
+.round-report .result-seat strong[data-first=true] {
+  background: var(--cinnabar-seal);
+  color: var(--xuan-paper);
+  outline: 1px solid var(--xuan-paper);
+  outline-offset: -2px;
+  border-radius: 2px;
+  padding: 2px 7px;
+}
+.round-report .result-seat[data-me=true] b { color: var(--cinnabar-seal); }
+:root[data-paper=scene][data-theme=night] .round-report .result-seat[data-me=true] b { color: var(--bronze-bright); }
+.round-report .report-moment {
+  border-radius: 3px;
+  background: var(--pine-lacquer);
+  color: var(--xuan-paper);
+  border: 1px solid var(--bronze-ochre);
+}
+.round-report .report-moment:hover { background: #143f3f; }
+.round-report .report-decision {
+  border-radius: 3px;
+  background: var(--scroll-card);
+  border: 1px solid var(--scroll-line);
+  color: var(--scroll-ink);
+}
+.round-report .report-decision strong { color: var(--scroll-accent); }
+.round-report .report-decision button,
+.overlay .round-report .report-actions .secondary {
+  border-radius: 3px;
+  background: var(--scroll-bg);
+  border: 1px solid var(--scroll-border);
+  color: var(--scroll-ink);
+  box-shadow: none;
+}
+.round-report .report-decision button:hover,
+.overlay .round-report .report-actions .secondary:hover {
+  background: var(--scroll-active);
+}
+.round-report .report-dues {
+  border-radius: 3px;
+  background: var(--scroll-card);
+  border: 1px solid var(--scroll-line);
+  color: var(--scroll-ink);
+}
+.round-report .report-dues > div:first-child { color: var(--scroll-accent); }
+.round-report .report-dues span {
+  border-radius: 2px;
+  background: var(--scroll-bg);
+  border: 1px solid var(--scroll-line);
+  color: var(--scroll-ink);
+}
+
+/* Replay, Practice & Career Book (牌谱册页) */
+:root .review-shell,
+:root[data-theme=day] .review-shell {
+  --panel: var(--scroll-bg);
+  --card: var(--scroll-card);
+  --muted: var(--scroll-muted);
+  --edge-line: var(--scroll-line);
+  --focus: var(--scroll-accent);
+  --active: var(--scroll-active);
+  --ink-color: var(--scroll-ink);
+  border-radius: 4px;
+}
+:root .review-shell button:not(.rank-cards button),
+:root .review-shell select,
+:root .practice-table > div,
+:root .comparison > div,
+:root .record-badges button,
+:root .practice-target,
+:root .record-row,
+:root .review-deck,
+:root .review-player {
+  border-radius: 3px;
+}
+.practice-table > div,
+.practice-target,
+.review-deck,
+.review-games button {
+  border: 1px solid var(--scroll-line);
+}
+:root .review-shell [aria-pressed=true]:not(.rank-cards button):not(.equip-btn),
+:root .review-shell .review-buttons .review-start,
+:root .review-shell .primary {
+  background: var(--pine-lacquer);
+  color: var(--xuan-paper);
+  border: 1px solid var(--bronze-ochre);
+}
+:root .review-shell .primary:enabled:hover { background: #143f3f; }
+:root[data-paper=scene][data-theme=night] .review-shell [aria-pressed=true]:not(.rank-cards button):not(.equip-btn),
+:root[data-paper=scene][data-theme=night] .review-shell .review-buttons .review-start,
+:root[data-paper=scene][data-theme=night] .review-shell .primary {
+  background: var(--bronze-ochre);
+  color: var(--bronze-ink);
+  border-color: var(--bronze-bright);
+}
+.career-banner {
+  border-radius: 4px;
+  border-color: var(--bronze-ochre);
+  background: linear-gradient(120deg, #071e1f 14%, #0b2a2b 72%, #133c3b),
+    url('./assets/qilu-tide.svg') right bottom / 165px auto repeat;
+}
+
+/* Room Setup, Save Book, Join Panel */
+.room-form h2, .join-panel h2, .save-book header h2 {
+  color: var(--scroll-ink);
+  font-family: var(--song);
+}
+.room-form label,
+.room-form [role=group] > span,
+.room-form .room-summary,
+.join-panel small {
+  color: var(--scroll-muted);
+}
+.room-form .room-summary strong,
+.room-form .room-link-btn,
+.room-form .room-advanced > button,
+.room-form fieldset legend {
+  color: var(--scroll-accent);
+}
+.room-form input[type=text],
+.room-form select,
+.join-panel input {
+  border-radius: 3px;
+  background: var(--scroll-input);
+  border: 1px solid var(--scroll-border);
+  color: var(--scroll-ink);
+}
+.room-form .choice-group {
+  border-radius: 3px;
+  background: var(--scroll-card);
+  border: 1px solid var(--scroll-line);
+}
+.room-form .choice-btn {
+  border-radius: 2px;
+  color: var(--scroll-ink);
+}
+.room-form .choice-btn:hover { background: var(--scroll-active); }
+.room-form .choice-btn[aria-pressed=true] {
+  background: var(--pine-lacquer);
+  color: var(--xuan-paper);
+}
+:root[data-paper=scene][data-theme=night] .room-form .choice-btn[aria-pressed=true] {
+  background: var(--bronze-ochre);
+  color: var(--bronze-ink);
+}
+.room-form .room-advanced-panel {
+  border-radius: 3px;
+  background: var(--scroll-card);
+  border: 1px solid var(--scroll-line);
+  color: var(--scroll-ink);
+}
+.room-form .room-submit { border-top: 1px solid var(--scroll-line); }
+.room-form .room-submit .secondary,
+.join-panel .secondary,
+.save-book .secondary,
+.rule-drawer .secondary {
+  background: var(--scroll-card);
+  color: var(--scroll-ink);
+  border: 1px solid var(--scroll-border);
+  box-shadow: none;
+}
+.room-form .room-submit .secondary:hover,
+.join-panel .secondary:hover,
+.save-book .secondary:hover,
+.rule-drawer .secondary:hover {
+  background: var(--scroll-active);
+}
+.join-seats strong { color: var(--scroll-accent); }
+.join-seats > div:last-child strong { color: var(--cinnabar-seal); }
+:root[data-paper=scene][data-theme=night] .join-seats > div:last-child strong { color: #ef8370; }
+
+/* Rules Book */
+.rules-page { --fine-line: 1px solid var(--scroll-line); }
+.book-top, [data-theme=day] .book-top {
+  background: var(--scroll-bg);
+  border-bottom: 1px solid var(--scroll-line);
+  backdrop-filter: none;
+}
+.book-top :is(a, button), .book-top .brush { color: var(--scroll-ink); }
+.book-active { color: var(--scroll-accent); }
+.rule-book { color: var(--scroll-ink); }
+.rule-book h2, .book-chapter b, .book-options dt { color: var(--scroll-ink); }
+.book-chapter h2::before {
+  color: var(--cinnabar-seal);
+  background: transparent;
+  width: auto;
+  height: auto;
+  transform: none;
+  border-right: 1px solid var(--scroll-border);
+}
+.book-cover p, .book-clock, .rule-book nav button { color: var(--scroll-muted); }
+:root .rule-book .book-cover strong { color: var(--scroll-accent); }
+:root .rule-book nav button:hover { color: var(--scroll-ink); }
+.book-cover select {
+  border-radius: 3px;
+  background: var(--scroll-input);
+  border-color: var(--scroll-border);
+  color: var(--scroll-ink);
+}
+.rule-book nav button[aria-pressed=true] { color: var(--scroll-accent); border-color: var(--scroll-accent); }
+.rule-book .gouji-guide {
+  background: var(--scroll-card);
+  border: 1px solid var(--scroll-line);
+  color: var(--scroll-ink);
+  border-radius: 3px;
+}
+.rule-book .gouji-guide h4 { color: var(--scroll-accent); }
+.rule-book .thresholds div {
+  background: var(--scroll-bg);
+  border: 1px solid var(--scroll-line);
+  color: var(--scroll-ink);
+  border-radius: 2px;
+}
+.rule-book .book-example { color: var(--scroll-accent); }
+.book-options dt span {
+  border-radius: 2px;
+  background: var(--scroll-card);
+  color: var(--scroll-muted);
+  border: 1px solid var(--scroll-line);
+}
+.book-options dt span[data-enabled=true] {
+  background: var(--pine-lacquer);
+  color: var(--xuan-paper);
+  border-color: var(--bronze-ochre);
+}
+:root[data-paper=scene][data-theme=night] .book-options dt span[data-enabled=true] {
+  background: var(--bronze-ochre);
+  color: var(--bronze-ink);
+}
+
+/* Court Book */
+.court-book header { border-bottom-color: var(--scroll-line); }
+.court-book button { border-radius: 3px; }
+.court-book footer div button { border-color: var(--scroll-line); }
+.court-book button[aria-pressed=true] {
+  background: var(--pine-lacquer);
+  color: var(--xuan-paper);
+}
+:root[data-paper=scene][data-theme=night] .court-book button[aria-pressed=true] {
+  background: var(--bronze-ochre);
+  color: var(--bronze-ink);
+}
+.court-picture {
+  border-radius: 3px;
+  border: 1px solid var(--scroll-border);
+  box-shadow: inset 0 0 0 4px var(--scroll-bg), inset 0 0 0 5px var(--scroll-line);
+}
+
+/* ============================================================================
+   5. Macro Polish: Warm-Gilt Selection, Square Marks, Seals & Auxiliary Chrome
+   ============================================================================ */
+
+/* Selected hand cards: warm gold-dusted Xuan paper (preserves gongbi portrait) */
+.qilu-card[aria-pressed=true],
+.practice-rack button[aria-pressed=true] {
+  --paper: #fbf0d1;
+  background: var(--paper);
+  border-color: #c89238;
+  outline: 2px solid var(--bronze-ochre);
+  outline-offset: -2px;
+}
+.hand-row .rank-cards button[aria-pressed=true] {
+  box-shadow: 0 0 0 1px var(--bronze-bright), 0 5px 12px rgba(4, 18, 19, 0.48);
+}
+
+/* History play sequence marks & pass/yield plaques (Day 素宣金石 / Night 乌漆描金) */
+.felt-table .play-order {
+  border-radius: 2px;
+  background: var(--hud-bg-strong);
+  color: var(--hud-accent);
+  border: 1px solid var(--hud-border);
+}
+.history-play[data-gouji=true] .previous-card {
+  background: #f5e3b8;
+  border: 1px solid #c89238;
+}
+.pass-mark,
+.seat-response {
+  border-radius: 2px;
+  background: var(--hud-bg-strong);
+  color: var(--hud-ink);
+  border: 1px solid var(--hud-border);
+  box-shadow: var(--hud-shadow);
+  font-family: var(--song);
+}
+
+/* Upright cinnabar bar on replay/career headers & bronze primary practice button */
+.review-shell h2::before {
+  width: 3px;
+  height: .9em;
+  border-radius: 1px;
+  background: var(--cinnabar-seal);
+  transform: none;
+}
+.practice-actions .primary {
+  background: var(--bronze-ochre);
+  color: var(--bronze-ink);
+  border: 1px solid var(--bronze-bright);
+  box-shadow: inset 0 0 0 1px rgba(36, 21, 4, 0.18);
+}
+.practice-actions .primary:enabled:hover {
+  background: #e1b164;
+}
+.practice-actions .primary:disabled {
+  background: var(--scroll-card);
+  color: var(--scroll-muted);
+  border: 1px solid var(--scroll-line);
+  box-shadow: none;
+  opacity: .75;
+}
+
+/* Entry/profile avatar tiles & story playback strip */
+.avatar-picker button,
+.avatar-picker button .avatar {
+  border-radius: 3px;
+}
+.avatar-picker button[aria-pressed=true] {
+  box-shadow: 0 0 0 2px var(--bronze-ochre), 0 3px 8px rgba(11, 42, 43, 0.32);
+}
+.avatar-picker svg {
+  border-radius: 2px;
+  background: var(--cinnabar-seal);
+  color: var(--xuan-paper);
+}
+.story-controls {
+  border-radius: 3px;
+  background: var(--hud-bg);
+  border-color: var(--hud-border);
+  color: var(--hud-ink);
+}
+:root .table-tools .story-controls button {
+  border-radius: 2px;
+  color: var(--hud-ink);
+}
+:root .table-tools .story-controls button:nth-child(2) {
+  background: var(--bronze-ochre);
+  color: var(--bronze-ink);
+}
+@media(hover:hover) {
+  :root .game-shell .table-tools .story-controls button:enabled:hover {
+    background: var(--hud-bg-hover);
+    color: var(--hud-ink);
+  }
+}
+
+/* ============================================================================
+   6. Unified Qilu Silk Motion (Tactile Presses, Guide Breath, Modals & Popovers)
+   ============================================================================ */
+.gold:enabled:active,
+.game-shell.playing .play-actions .burn-command:enabled:active {
+  transform: none;
+  translate: 0 1px;
+  scale: 0.99;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-simple=true]) .turn-guide .turn-line,
+  :root:not([data-simple=true]) .turn-guide .event-line:not(:empty) {
+    animation: guide-breathe 180ms var(--ease-silk) both;
+  }
+  :root:not([data-simple=true]) .overlay[open]:not(.drawer) > * {
+    animation: scroll-unfurl 200ms var(--ease-poise) both;
+  }
+  :root:not([data-simple=true]) .overlay[open]::backdrop {
+    animation: backdrop-fade 180ms ease-out both;
+  }
+  :root:not([data-simple=true]) .overlay.drawer[open] > .rule-drawer {
+    animation: drawer-glide 180ms var(--ease-poise) both;
+  }
+  :root:not([data-simple=true]) :is(.scene-menu, #audio-settings):popover-open {
+    animation: popover-float 155ms var(--ease-poise) both;
+  }
+  :root:not([data-simple=true]) .invitation {
+    animation: panel-settle 210ms var(--ease-poise) both;
+  }
+  /* Never apply transform/translate to .club-panel: it contains position:fixed children
+     (.scene-inscription & dialogs) that must stay anchored to the viewport. */
+  :root:not([data-simple=true]) .club-panel {
+    animation: backdrop-fade 200ms ease-out both;
+  }
+}
+
+@keyframes guide-breathe {
+  from { opacity: .38; translate: 0 2.5px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes scroll-unfurl {
+  from { opacity: 0; translate: 0 8px; scale: .985; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+@keyframes backdrop-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes drawer-glide {
+  from { opacity: .92; translate: 20px 0; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes popover-float {
+  from { opacity: 0; translate: 0 -4px; scale: .985; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+@keyframes panel-settle {
+  from { opacity: .88; translate: 0 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+
+/* Always-loaded Carved Jinshi Seal, Honor Seal, Settlement Strip & CourtBook Bond */
+.jinshi-seal {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 2px;
+  font: 700 14px/1 var(--song);
+  user-select: none;
+}
+.jinshi-seal[data-unlocked='true'] {
+  background: var(--cinnabar-seal);
+  color: var(--xuan-paper);
+  border: 1px solid var(--bronze-bright);
+  outline: 1px solid rgba(246, 239, 224, 0.56);
+  outline-offset: -3px;
+  box-shadow: 0 2px 5px rgba(20, 8, 4, 0.22);
+}
+.jinshi-seal[data-unlocked='false'] {
+  background: var(--scroll-bg);
+  color: var(--scroll-muted);
+  border: 1px solid var(--scroll-line);
+  outline: 1px dashed var(--scroll-line);
+  outline-offset: -3px;
+  opacity: 0.72;
+}
+.jinshi-seal.tier-seal {
+  width: 42px;
+  height: 42px;
+  font-size: 20px;
+  outline-offset: -4px;
+}
+.jinshi-seal.advisor-seal {
+  width: 28px;
+  height: 28px;
+  font-size: 13.5px;
+}
+.jinshi-seal.jinshi-seal-sm {
+  width: 22px;
+  height: 22px;
+  font-size: 11.5px;
+  outline-offset: -2px;
+}
+.honor-seal {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 7px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: var(--song);
+  letter-spacing: 0.05em;
+  color: var(--xuan-paper);
+  background: var(--cinnabar-seal);
+  border: 1px solid var(--bronze-bright);
+  outline: 1px solid rgba(246, 239, 224, 0.52);
+  outline-offset: -2px;
+  border-radius: 2px;
+}
+.report-achievements {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(184, 51, 36, 0.08), transparent 55%), var(--scroll-card);
+  border: 1px solid var(--scroll-border);
+  border-left: 3px solid var(--cinnabar-seal);
+}
+.report-ach-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+.report-ach-head strong {
+  font-size: 13px;
+  font-family: var(--song);
+  color: var(--cinnabar-seal);
+}
+:root[data-paper='scene'][data-theme='night'] .report-ach-head strong { color: #f2ca7e; }
+.report-badge-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.report-badge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  font-size: 12px;
+  border-radius: 2px;
+  border: 1px solid var(--scroll-border);
+  background: var(--scroll-bg);
+  color: var(--scroll-ink);
+  cursor: pointer;
+}
+.report-badge-chip b { color: var(--cinnabar-seal); font-family: var(--song); }
+:root[data-paper='scene'][data-theme='night'] .report-badge-chip b { color: #f2ca7e; }
+.report-badge-chip span:not(.jinshi-seal) { font-size: 11px; color: var(--scroll-muted); }
+.court-progress {
+  margin-left: 10px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: var(--song);
+  border-radius: 2px;
+  background: var(--scroll-card);
+  border: 1px solid var(--scroll-border);
+  color: var(--scroll-accent);
+}
+.court-bond {
+  display: inline-block;
+  margin: 6px 0;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: var(--song);
+  border-radius: 2px;
+  background: var(--scroll-card);
+  border: 1px dashed var(--scroll-border);
+  color: var(--scroll-muted);
+}
+.court-bond[data-bonded='true'] {
+  background: var(--cinnabar-seal);
+  color: var(--xuan-paper);
+  border: 1px solid var(--bronze-bright);
+  outline: 1px solid rgba(246, 239, 224, 0.52);
+  outline-offset: -2px;
+}
+.court-book footer div button[data-bonded='true'] {
+  border-color: var(--bronze-ochre);
+  box-shadow: inset 0 -2px 0 var(--cinnabar-seal);
+}

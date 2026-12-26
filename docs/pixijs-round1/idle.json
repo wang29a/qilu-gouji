@@ -1,0 +1,35 @@
+[
+  {
+    "mode": "normal",
+    "motion": true,
+    "ready": true,
+    "rendered": 127,
+    "raf": 127,
+    "ms": 2104,
+    "calls": 3937,
+    "text": "你\n领牌\n退出\n出牌\n提示\n托管\n手牌 48 张\n选够级牌",
+    "errors": []
+  },
+  {
+    "mode": "reduced",
+    "motion": false,
+    "ready": true,
+    "rendered": 127,
+    "raf": 127,
+    "ms": 2106,
+    "calls": 3937,
+    "text": "你\n领牌\n退出\n出牌\n提示\n托管\n手牌 48 张\n选够级牌",
+    "errors": []
+  },
+  {
+    "mode": "unavailable",
+    "motion": true,
+    "ready": true,
+    "rendered": 0,
+    "raf": 127,
+    "ms": 2115,
+    "calls": 0,
+    "text": "你\n领牌\n退出\n出牌\n提示\n托管\n手牌 48 张\n选够级牌",
+    "errors": []
+  }
+]

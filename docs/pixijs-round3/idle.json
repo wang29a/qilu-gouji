@@ -1,0 +1,24 @@
+[
+  {
+    "mode": "normal",
+    "motion": true,
+    "ready": true,
+    "rendered": 32,
+    "raf": 127,
+    "ms": 2104,
+    "calls": 192,
+    "text": "四副\n正式桌\n你\n领牌\n出牌\n提示\n托管\n手牌 48 张\n选够级牌",
+    "errors": []
+  },
+  {
+    "mode": "reduced",
+    "motion": false,
+    "ready": true,
+    "rendered": 0,
+    "raf": 127,
+    "ms": 2112,
+    "calls": 0,
+    "text": "四副\n正式桌\n你\n领牌\n出牌\n提示\n托管\n手牌 48 张\n选够级牌",
+    "errors": []
+  }
+]

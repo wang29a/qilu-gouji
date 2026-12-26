@@ -69,6 +69,8 @@ export interface TributeExchangeRecord {
   reason: 'LUO' | 'DIAN' | 'SHAO' | 'MEN';
   tributeCards: Card[];
   returnCards: Card[];
+  /** Present when face-down return cards are masked for third-party viewers. */
+  returnCount?: number;
 }
 
 export interface PublicSeatState {
@@ -142,6 +144,8 @@ export interface PlayerTableView {
   }>;
   buyThreeRecords: BuyThreeRecord[];
   tributeRecords: TributeExchangeRecord[];
+  /** Counts only face-up plays already shown to the table. */
+  playedRanks?: Partial<Record<Rank, number>>;
   allowedActions: AllowedActionType[];
   /** Only present for the sole human at the deal, until settlement. */
   series?: import('./series.js').SeriesScore;

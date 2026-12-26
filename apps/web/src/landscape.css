@@ -94,18 +94,34 @@
   position:absolute; top:37%; left:50%; z-index:-1; pointer-events:none;
   width:min(95cqi,54vw,520px); height:110%; overflow:visible;
   transform:translate(-50%,-50%) rotate(-8deg); color:#b22619;
-  animation:draw-burn .64s .15s cubic-bezier(.16,.72,.22,1) both;
+  animation:draw-burn .72s .10s cubic-bezier(.16,.86,.24,1) both;
 }
 .burn-stroke[data-counter=true] { transform:translate(-50%,-50%) rotate(9deg) scaleX(-1); }
 @keyframes draw-burn {
-  0% { clip-path:inset(-10% 100% -10% 0); opacity:.5; }
-  36% { clip-path:inset(-10% 0 -10% 0); opacity:1; }
-  68% { opacity:.95; }
-  100% { clip-path:inset(-10% 0 -10% 40%); opacity:0; }
+  0% { clip-path:inset(-10% 100% -10% 0); opacity:.45; }
+  38% { clip-path:inset(-10% 0 -10% 0); opacity:1; }
+  70% { clip-path:inset(-10% 0 -10% 0); opacity:.96; }
+  100% { clip-path:inset(-10% 0 -10% 14%); opacity:0; }
 }
-:root[data-simple=true] .game-shell.playing * { animation:none!important; transition:none!important; }
+:root[data-simple=true] .game-shell.playing,
+:root[data-simple=true] .game-shell.playing::before,
+:root[data-simple=true] .game-shell.playing::after,
+:root[data-simple=true] .game-shell.playing *,
+:root[data-simple=true] .game-shell.playing *::before,
+:root[data-simple=true] .game-shell.playing *::after,
+:root[data-simple=true] .overlay *,
+:root[data-simple=true] .overlay::backdrop,
+:root[data-simple=true] [popover] { animation:none!important; transition:none!important; }
 @media(prefers-reduced-motion:reduce) {
-  .game-shell.playing * { animation:none!important; transition:none!important; }
+  .game-shell.playing,
+  .game-shell.playing::before,
+  .game-shell.playing::after,
+  .game-shell.playing *,
+  .game-shell.playing *::before,
+  .game-shell.playing *::after,
+  .overlay *,
+  .overlay::backdrop,
+  [popover] { animation:none!important; transition:none!important; }
 }
 .overlay .round-report { width:min(800px,96vw); max-width:none; padding:clamp(14px,2.4vw,26px); }
 .round-report .report-body { display:block; padding-right:2px; }

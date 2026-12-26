@@ -5,7 +5,7 @@ import { inkWords, seatInk } from './ink.js';
 import { BotMark } from '../BotMark.js';
 import { RANK_LABELS, type PlayerTableView, type PublicSeatState } from '@gouji/shared';
 import { ArrowUp, Crosshair, Shield, Swords, UserRound } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 import { TrickHistory } from './TrickHistory.js';
 import { turnCue, goujiLabel, showPointLabels, tableName } from './tableLabels.js';
@@ -23,18 +23,26 @@ const positions = [
   { label: '对头', icon: Crosshair, color: 'text-rose-300' },
 ];
 
+export function computeFreshBannerId(
+  id: number | undefined,
+  motion: boolean,
+  mutedRef: { current: number | undefined }
+): number | undefined {
+  if (!motion) {
+    mutedRef.current = id;
+    return undefined;
+  }
+  if (!id || id === mutedRef.current) return undefined;
+  return id;
+}
+
 function useFreshMarks(motion: boolean) {
   const banners = useGameStore(s => s.banners);
   const id = banners[0]?.id;
-  const seen = useRef(id);
-  const [playing, setPlaying] = useState<number>();
-  useEffect(() => {
-    const fresh = id !== seen.current;
-    seen.current = id;
-    setPlaying(fresh && motion ? id : undefined);
-  }, [id, motion]);
-  if (!motion || !id || id !== playing) return null;
-  return { id, marks: banners.flatMap(b => b.marks) };
+  const mutedId = useRef<number | undefined>(id);
+  const freshId = computeFreshBannerId(id, motion, mutedId);
+  if (!freshId) return null;
+  return { id: freshId, marks: banners.flatMap(b => b.marks) };
 }
 
 type FreshMarks = ReturnType<typeof useFreshMarks>;
@@ -74,9 +82,10 @@ function SeatClock({ deadline }: { deadline: number }) {
   return <span className="seat-clock" data-urgent={seconds <= 10}>{seconds}s</span>;
 }
 
-function SeatCard({ cue, fresh, seat, offset, active, deadline, side, showRemaining, showPoint, solo, played }: {
+function SeatCard({ cue, fresh, signalText, seat, offset, active, deadline, side, showRemaining, showPoint, solo, played }: {
   cue?: string;
   fresh: FreshMarks;
+  signalText?: string;
   played: boolean;
   solo: boolean;
   showPoint: boolean;
@@ -108,6 +117,7 @@ function SeatCard({ cue, fresh, seat, offset, active, deadline, side, showRemain
         </span>
       )}
       <span className="pass-mark" aria-hidden="true">{seat.lastActionLabel === '让牌' ? '让牌' : '过'}</span>
+      {signalText && <span className="seat-signal" role="status">{signalText}</span>}
       {cue && <span className="duel-flag">{cue}</span>}
       <div className="seat-role flex w-full items-center justify-between gap-1 text-xs">
         <span className={`flex items-center gap-1 font-bold ${color}`}>
@@ -133,19 +143,39 @@ function SeatCard({ cue, fresh, seat, offset, active, deadline, side, showRemain
   );
 }
 
-export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableView; showRemaining?: boolean }) {
+// Only the spotlight changes when a flight starts or lands. Keep the same
+// children so the two animation updates don't render all six seats again.
+function TableFrame({ view, motion, asking, duel, owner, actor, children }: {
+  view: PlayerTableView;
+  motion: boolean;
+  asking: boolean;
+  duel: boolean;
+  owner?: number;
+  actor?: number;
+  children: ReactNode;
+}) {
   const seq = useGameStore(state => state.seq);
+  const { table, releasing } = useTableMotion(view, seq, motion);
+  return (
+    <section ref={table} className="felt-table" data-motion={motion && view.phase === 'PLAYING'}
+      data-asking={asking} data-dueling={duel} data-focus={releasing ? owner : actor}
+      data-releasing={releasing} aria-label="六人牌桌">
+      {children}
+    </section>
+  );
+}
+
+export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableView; showRemaining?: boolean }) {
   const dealMatchId = useGameStore(state => state.dealMatchId);
+  const seatSignal = useGameStore(state => state.seatSignal);
   const motion = useMotion() && !view.soloPause?.paused && (view.watchSpeed ?? 1) === 1;
   const fresh = useFreshMarks(motion);
   const brush = fresh?.marks.find(m => m.kind === 'counter' || m.kind === 'start');
-  const { table, releasing } = useTableMotion(view, seq, motion);
   const { actor, kind } = view.turnSubState;
   const last = view.currentTrick.lastPlay ?? view.currentTrick.uncontestedBurn;
   // Passing, yielding and pausing can change the actor without changing the cards.
   const owner = view.phase === 'PLAYING' && last ? view.seats[last.seat] : undefined;
   const active = view.phase === 'PLAYING' && !view.soloPause?.paused && actor !== null ? view.seats[actor] : undefined;
-  const focus = releasing ? owner : active;
   const place = (seat: number) => (seat - view.viewerSeat + 6) % 6;
   const turn = turnCue(view);
   const duel = !!active && kind === 'GOUJI_OPPONENT';
@@ -167,7 +197,9 @@ export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableV
     return (
       <div className="seat-place" data-place={offset}>
         <SeatCard seat={seat} offset={offset} played={seat.seat === owner?.seat}
-          active={active?.seat === seat.seat} fresh={fresh} cue={cue} deadline={view.deadlineMs} side={side}
+          active={active?.seat === seat.seat} fresh={fresh}
+          signalText={seatSignal?.seat === seat.seat ? seatSignal.text : undefined}
+          cue={cue} deadline={view.deadlineMs} side={side}
           showPoint={showPoint} showRemaining={showRemaining} solo={solo} />
         <div className="played-zone" aria-label={`${seat.nickname}本轮出牌`}>
           <TrickHistory history={previousPlays} seat={seat.seat} />
@@ -181,7 +213,8 @@ export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableV
 
   // Clockwise from the viewer. Left and right allies flank the opponent.
   return (
-    <section ref={table} className="felt-table" data-motion={motion && view.phase === 'PLAYING'} data-asking={asking} data-dueling={duel} data-focus={focus && place(focus.seat)} data-releasing={releasing} aria-label="六人牌桌">
+    <TableFrame view={view} motion={motion} asking={asking} duel={duel}
+      owner={owner && place(owner.seat)} actor={active && place(active.seat)}>
       <TableScenery />
       <TableSurface />
       <div className="table-side" data-side="left">{seatAt(2)}{seatAt(1)}</div>
@@ -216,6 +249,6 @@ export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableV
       </div>
       <div className="table-side" data-side="right">{seatAt(4)}{seatAt(5)}</div>
       {motion && dealMatchId === view.matchId && <OpeningDeal key={dealMatchId} />}
-    </section>
+    </TableFrame>
   );
 }

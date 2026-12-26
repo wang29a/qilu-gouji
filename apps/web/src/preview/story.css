@@ -27,7 +27,7 @@
   :root .game-shell .table-tools .story-controls button:enabled:hover { background:#297368; color:white; }
 }
 @media (max-width:850px) {
-  .story-controls ~ button { display:none; }
+  .story-controls ~ button:not(.exp-return-renew) { display:none; }
 }
 @media (max-width:460px) {
   .table-tools:has(.story-controls) .table-identity .brush { font-size:14px; }

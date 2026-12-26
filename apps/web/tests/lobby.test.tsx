@@ -1,8 +1,10 @@
 import { DEFAULT_BOT_LEVEL, RULE_PRESETS, type RoomSnapshot, type SeatIndex } from '@gouji/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ClubHeader } from '../src/components/Lobby/ClubHeader.js';
 import { LobbyPage } from '../src/components/Lobby/LobbyPage.js';
 import { WaitingRoom } from '../src/components/Lobby/WaitingRoom.js';
+import { ThemeProvider } from '../src/components/ThemeSwitch.js';
 
 const store = {
   playerId: 'me', nickname: '春晓', avatar: 1, connected: true, rooms: [],
@@ -28,11 +30,13 @@ function makeRoom(): RoomSnapshot {
   };
 }
 
-it('大厅只展示最近一局，保留全部存档和多人入口', () => {
+it('大厅只展示最近一局，有存档时突出继续比赛并保留空桌引导', () => {
   const html = renderToStaticMarkup(<LobbyPage reading={false} onOptions={vi.fn()} />);
   expect(html).toContain('第 3 局');
   expect(html).not.toContain('第 2 局');
   expect(html.match(/继续比赛/g)).toHaveLength(1);
+  expect(html).toMatch(/class="ink-start brush"[^>]*>继续比赛/);
+  expect(html).toContain('创建一桌等牌友');
   for (const entry of ['存档 (2)', '单人设置', '快速开局', '房号加入', '创建房间']) {
     expect(html).toContain(entry);
   }
@@ -52,6 +56,9 @@ it('从第五座看相对座次，区分直接换座、真人申请和掉线留�
   expect(at(5)).toContain('disabled');
   expect(html.match(/data-lit="true"/g)).toHaveLength(1);
   expect(html).toContain('还差 2 人');
+  expect(html).toContain('空位 2');
+  expect(html).toContain('掉线留座 1');
+  expect(html).toContain('还差 2 人准备');
   expect(html).toContain('AI 补位 (2)');
 });
 
@@ -80,4 +87,24 @@ it('桌心亮标随相对座次旋转，只点亮真实已准备的位置', () =
   expect(lit()).toEqual([120]);
   room.seats[0]!.ready = true;
   expect(lit()).toEqual([0, 120]);
+});
+
+it('顶栏提供经典与焕新双版切换，默认经典并支持本地记忆焕新', () => {
+  const classicHtml = renderToStaticMarkup(
+    <ThemeProvider>
+      <ClubHeader onRead={vi.fn()} />
+    </ThemeProvider>
+  );
+  expect(classicHtml).toContain('aria-label="界面版本"');
+  expect(classicHtml).toMatch(/aria-pressed="true"[^>]*>经典/);
+  expect(classicHtml).toMatch(/aria-pressed="false"[^>]*>焕新/);
+
+  vi.stubGlobal('localStorage', { getItem: (k: string) => (k === 'gouji_edition' ? 'renew' : null) });
+  const renewHtml = renderToStaticMarkup(
+    <ThemeProvider>
+      <ClubHeader onRead={vi.fn()} />
+    </ThemeProvider>
+  );
+  expect(renewHtml).toMatch(/aria-pressed="false"[^>]*>经典/);
+  expect(renewHtml).toMatch(/aria-pressed="true"[^>]*>焕新/);
 });

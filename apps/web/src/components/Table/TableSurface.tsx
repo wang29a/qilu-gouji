@@ -1,25 +1,24 @@
 // All inlay sits below the play layer. No measurements or positions used by the
 // game, including flight destinations, depend on the decorative surface.
-function WaterLines() {
-  return <svg className="water-lines" viewBox="0 0 270 128" fill="none" stroke="currentColor" strokeWidth=".88">
-    {Array.from({ length: 10 }, (_, i) =>
-      <path key={i} d={`M-10 ${14+i*6} Q48 ${-4+i*7} 123 ${54+i*4} T289 ${68+i*3}`}/>)}
-    {Array.from({ length: 6 }, (_, i) =>
-      <path key={i} d={`M-10 ${116+i*6} C66 ${86+i*3} 91 ${-8+i*7} 178 ${28+i*4} S233 ${67+i*4} 286 ${55+i*2}`}/>)}
-  </svg>;
+const corners = ['tl', 'tr', 'bl', 'br'] as const;
+
+function CornerFret({ corner }: { corner: typeof corners[number] }) {
+  return (
+    <svg className="corner-fret" data-corner={corner} viewBox="0 0 44 44" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="square" strokeLinejoin="miter">
+      <path d="M2 42V10H10V2H42" />
+      <path d="M7 34V15H15V7H34" opacity=".62" />
+      <path d="M10 10H18V18H10Z" opacity=".48" />
+    </svg>
+  );
 }
 
 export function TableSurface() {
-  return <div className="table-surface" aria-hidden="true">
-    <div className="jade-felt">
-      <WaterLines />
-      <WaterLines />
+  return (
+    <div className="table-surface" aria-hidden="true">
+      <div className="lacquer-mat" />
+      {corners.map(corner => <CornerFret key={corner} corner={corner} />)}
     </div>
-    <svg className="rim-knot" viewBox="0 0 148 16" fill="none" stroke="currentColor">
-      <path d="M0 8h45l6-5h11l6 5-6 5h-8l-5-5 5-5m94 5h-45l-6-5H86l-6 5 6 5h8l5-5-5-5"/>
-      <path d="m65 8 9-7 9 7-9 7z"/><path fill="currentColor" d="m71 8 3-2.5L77 8l-3 2.5z"/>
-    </svg>
-  </div>;
+  );
 }
 
 // A quiet landscape in the space reserved for the next hand. The moment a

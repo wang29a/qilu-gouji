@@ -22,6 +22,14 @@
   --color-amber-500: #eeb55e;
 }
 
+:root {
+  --surface-paper: #092d2c;
+  --ink-main: #f6eed9;
+  --focus-turn: #ffd477;
+  --focus-owner: #88e9cf;
+  --cost-cinnabar: #ffae98;
+}
+
 @layer base {
   body {
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -30,7 +38,9 @@
   button:enabled, select { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
   :focus-visible { outline: 2px solid #ffe6a9; outline-offset: 3px; }
-  button { transition: filter .16s, background-color .16s, transform .16s; }
+  button {
+    transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease, filter .16s ease, transform .16s cubic-bezier(0.22, 1, 0.36, 1), translate .16s cubic-bezier(0.22, 1, 0.36, 1), scale .16s cubic-bezier(0.22, 1, 0.36, 1);
+  }
   button:enabled:active { transform: scale(.98); }
 }
 
@@ -461,45 +471,45 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 .player-seat[data-seat="3"] .pass-mark { top: auto; bottom: -23px; }
 .trick-cards { position: relative; z-index: 1; pointer-events: none; }
-.trick-cards[data-play="gouji"] { --play-glow: #ffce61; }
-.trick-cards[data-play="burn"] { --play-glow: #ff6d37; }
+.trick-cards[data-play="gouji"] { --play-glow: #ffce61; --land-delay: .27s; }
+.trick-cards[data-play="burn"] { --play-glow: #ff6d37; --land-delay: .35s; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .player-seat { transition: border-color .24s, box-shadow .24s; }
+  .player-seat { transition: border-color .24s ease, box-shadow .24s ease; }
   .player-seat[data-active=true]::after {
     content: "";
     position: absolute;
     inset: 0;
     border-radius: inherit;
     border: 2px solid #ffda84;
-    animation: turn-ring .6s ease-out both;
+    animation: turn-ring .72s cubic-bezier(0.16, 1, 0.3, 1) both;
     pointer-events: none;
   }
-  .thinking i { animation: thinking-dot .84s ease-in-out infinite; }
-  .thinking i:nth-child(2) { animation-delay: .12s; }
-  .thinking i:nth-child(3) { animation-delay: .24s; }
+  .thinking i { animation: thinking-dot 1.05s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+  .thinking i:nth-child(2) { animation-delay: .14s; }
+  .thinking i:nth-child(3) { animation-delay: .28s; }
   .trick-cards:not([data-play="normal"])::before {
     content: "";
     position: absolute;
     inset: -4px;
     border-radius: 9px;
     box-shadow: 0 0 14px var(--play-glow), inset 0 0 6px var(--play-glow);
-    animation: landing .68s .38s ease-out both;
+    animation: landing .72s var(--land-delay, .27s) cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 }
 
 @keyframes thinking-dot {
-  0%, 70%, 100% { opacity: .4; transform: none; }
-  35% { opacity: 1; transform: translateY(-3px); }
+  0%, 68%, 100% { opacity: .4; transform: none; }
+  34% { opacity: 1; transform: translateY(-3.5px); }
 }
 @keyframes turn-ring {
-  from { transform: scale(.98); opacity: .9; }
-  to { transform: scale(1.08,1.15); opacity: 0; }
+  from { transform: scale(.985); opacity: .9; }
+  to { transform: scale(1.085); opacity: 0; }
 }
 @keyframes landing {
-  0% { transform: scale(.9); opacity: 0; }
-  22% { opacity: 1; }
-  100% { transform: scale(1.14); opacity: 0; }
+  0% { transform: scale(.92); opacity: 0; }
+  24% { opacity: 1; }
+  100% { transform: scale(1.13); opacity: 0; }
 }
 
 /* Played cards are grouped by seat. The small numbers give the order across the table. */
@@ -613,11 +623,12 @@ body:has(dialog[open]) { overflow: hidden; }
 .player-seat[data-duel=attack] .duel-flag { background: #ff9d77; color: #47130b; }
 .player-seat[data-duel] { padding-top: 12px; }
 @media (prefers-reduced-motion: no-preference) {
-  .history-play { animation: hand-reveal .23s ease-out; }
+  .history-play { animation: hand-reveal .28s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .seat-response { animation: hand-reveal .20s cubic-bezier(0.22, 1, 0.36, 1) both; }
 }
 @keyframes hand-reveal {
-  from { opacity: .2; transform: translateY(3px); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; translate: 0 5px; scale: .96; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
 }
 @media (max-width: 760px) {
   .history-play { gap: 2px; }

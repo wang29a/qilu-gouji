@@ -1,165 +1,247 @@
-/* One playing field for every scene. The landscape remains visible beyond
-   the rail, and only the play layer sits above this surface. */
+/* Qilu Gongbi & Lacquer Stage: switchable between Open Water (临水)
+   and Chamfered Lacquer Mat (漆案), with a grounded pine-lacquer hand desk. */
 .table-layout, .seating-plan {
-  --brass:#d8b777;
-  --engraving:#ffdd98;
-  --water:#94d6bd;
-  --wood:#093935;
-  --joint:#001f20;
-  --tool:#114744;
-  --desk:#032529;
-  --legend:#f6eacc;
-  --field-side:8.6%;
-  --field-top:14%;
+  --brass: #d5a253;
+  --engraving: #f2ca7e;
+  --wood: #0b2a2b;
+  --joint: #06191a;
+  --tool: #103637;
+  --desk: #082021;
+  --legend: #f6efe0;
+  --field-side: 8.6%;
+  --field-top: 14%;
 }
-[data-theme=day] :is(.table-layout,.seating-plan) {
-  --brass:#977039;
-  --engraving:#87622a;
-  --water:#288678;
-  --wood:#327460;
-  --joint:#20564e;
-  --tool:#faffed;
-  --desk:#e8f7e8;
-  --legend:#103d35;
+[data-theme=day] :is(.table-layout, .seating-plan) {
+  --brass: #b88b44;
+  --engraving: #8c5c1d;
+  --wood: #0b2a2b;
+  --joint: #06191a;
+  --tool: #103637;
+  --desk: #082021;
+  --legend: #f6efe0;
 }
-[data-theme] .table-layout .felt-table { background:radial-gradient(ellipse,#0036321a,transparent 85%); }
-.table-layout .felt-table::before { content:none; }
-.table-layout .felt-table:not([data-releasing=true]) { --edge-glow:#ffbd5555; }
-.table-layout .felt-table[data-focus="0"]::after { bottom:-2%; }
+[data-theme] .table-layout .felt-table { background: none; }
+.table-layout .felt-table::before { content: none; }
+.table-layout .felt-table:not([data-releasing=true])::after { --edge-glow: #d5a25344; }
+.table-layout .felt-table[data-focus="0"]::after { bottom: -2%; }
+
 .table-surface {
-  --lip:clamp(4px,.8dvh,10px);
-  position:absolute;
-  inset:var(--field-top) var(--field-side) 4%;
-  border-radius:46% / 50%;
-  z-index:-1;
-  opacity:.85;
-  pointer-events:none;
-  background:linear-gradient(160deg,#d5b778,#675537 34%,#c8a86f 45%,#745b31 68%,#e0c38b);
-  box-shadow:0 1px 0 var(--joint),0 4px 0 var(--wood),0 5px 0 #8d764b,
-    0 7px 0 var(--joint),0 14px 22px #00191865,0 18px 44px #03272136;
+  position: absolute;
+  inset: var(--field-top) var(--field-side) 4%;
+  z-index: -1;
+  pointer-events: none;
 }
-.table-surface::before,.jade-felt,.jade-felt::before,.jade-felt::after {
-  position:absolute; border-radius:inherit; content:""; pointer-events:none;
+
+/* Plan A (临水): open lake/mountain center with a soft low-frequency mist wash. */
+.lacquer-mat {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 58% 52% at 50% 48%, rgba(7, 26, 27, 0.36), transparent 82%);
 }
-.table-surface::before {
-  inset:1.5px;
-  background:linear-gradient(172deg,#ffffff21,transparent 36% 75%,#03251f55),var(--wood);
-  box-shadow:inset 0 2px 2px #ffffff2e,inset 0 -2px 2px #00161677;
+[data-theme=day] .lacquer-mat {
+  background: radial-gradient(ellipse 56% 50% at 50% 48%, rgba(248, 242, 228, 0.24), transparent 80%);
 }
-.jade-felt {
-  inset:var(--lip); overflow:hidden; border:1px solid var(--brass);
-  background:radial-gradient(ellipse at 48% 44%,#18765e 0%,#105748 47%,#062d2c 85%);
-  box-shadow:inset 0 0 0 2px var(--joint),inset 0 5px 18px #001c1c7a,inset 0 0 5vw #062a28a3;
+
+/* Plan B (漆案): flat Song-style chamfered-octagon translucent pine-lacquer mat
+   with a hollow 1.5px bronze-ochre perimeter hairline (zero opaque yellow underlay). */
+:root[data-surface=lacquer] .lacquer-mat {
+  --cut: clamp(14px, 2.4vmin, 26px);
+  --mat-border: rgba(213, 162, 83, 0.72);
+  --mat-fill: linear-gradient(180deg, rgba(7, 34, 36, 0.68), rgba(5, 24, 26, 0.76));
+  clip-path: polygon(
+    var(--cut) 0, calc(100% - var(--cut)) 0,
+    100% var(--cut), 100% calc(100% - var(--cut)),
+    calc(100% - var(--cut)) 100%, var(--cut) 100%,
+    0 calc(100% - var(--cut)), 0 var(--cut)
+  );
+  background: var(--mat-fill);
 }
-[data-theme=day] .jade-felt {
-  background:radial-gradient(ellipse at 48% 43%,#92cdb2,#54ac8d 57%,#217b6d 85%);
-  box-shadow:inset 0 0 0 2px var(--joint),inset 0 6px 16px #0027215c,inset 0 0 4vw #14625694;
+:root[data-surface=lacquer][data-theme=day] .lacquer-mat {
+  --mat-border: rgba(213, 162, 83, 0.78);
+  --mat-fill: linear-gradient(180deg, rgba(9, 44, 43, 0.50), rgba(7, 35, 35, 0.58));
 }
-.jade-felt::before {
-  inset:0; opacity:.45;
-  background:repeating-linear-gradient(38deg,transparent 0 2px,#f8ffe610 2px 3px),
-             repeating-linear-gradient(-38deg,transparent 0 2px,#00271818 2px 3px);
+:root[data-surface=lacquer] .lacquer-mat::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--mat-border);
+  clip-path: polygon(
+    var(--cut) 0, calc(100% - var(--cut)) 0,
+    100% var(--cut), 100% calc(100% - var(--cut)),
+    calc(100% - var(--cut)) 100%, var(--cut) 100%,
+    0 calc(100% - var(--cut)), 0 var(--cut),
+    var(--cut) 0,
+    calc(var(--cut) + 1px) 1.5px,
+    1.5px calc(var(--cut) + 1px),
+    1.5px calc(100% - var(--cut) - 1px),
+    calc(var(--cut) + 1px) calc(100% - 1.5px),
+    calc(100% - var(--cut) - 1px) calc(100% - 1.5px),
+    calc(100% - 1.5px) calc(100% - var(--cut) - 1px),
+    calc(100% - 1.5px) calc(var(--cut) + 1px),
+    calc(100% - var(--cut) - 1px) 1.5px,
+    calc(var(--cut) + 1px) 1.5px
+  );
 }
-.jade-felt::after {
-  inset:3.8% 2.25%;
-  border:1px solid #ffe3a865; outline:1px solid #ffd98f30; outline-offset:3px;
+
+/* Four Song-style Luban joinery corner fret brackets framing the inner clash arena. */
+.corner-fret {
+  position: absolute;
+  width: clamp(22px, 3.2vmin, 36px);
+  height: clamp(22px, 3.2vmin, 36px);
+  color: #d5a253;
+  opacity: .76;
+  pointer-events: none;
 }
-.water-lines {
-  position:absolute; top:33%; left:0; width:31%; height:39%;
-  color:var(--water); opacity:.24;
-  mask-image:linear-gradient(90deg,#000 20%,transparent);
-}
-.water-lines + .water-lines { left:auto; right:0; transform:scale(-1); }
-.rim-knot {
-  position:absolute; width:min(18%,164px); left:50%; bottom:6%;
-  transform:translate(-50%,50%); color:#ffde9c; opacity:.72;
-}
-.trick:has(.trick-landscape) { position:relative; }
+[data-theme=day] .corner-fret { color: #a97629; opacity: .82; }
+:root[data-surface=lacquer][data-theme=day] .corner-fret { color: #e2b568; opacity: .68; }
+:root[data-surface=lacquer] .corner-fret { opacity: .62; }
+.table-layout .corner-fret[data-corner=tl] { top: 19%; left: 23%; }
+.table-layout .corner-fret[data-corner=tr] { top: 19%; right: 23%; transform: scaleX(-1); }
+.table-layout .corner-fret[data-corner=bl] { bottom: 9%; left: 23%; transform: scaleY(-1); }
+.table-layout .corner-fret[data-corner=br] { bottom: 9%; right: 23%; transform: scale(-1); }
+.seating-plan .corner-fret[data-corner=tl] { top: 24%; left: 33%; }
+.seating-plan .corner-fret[data-corner=tr] { top: 24%; right: 33%; transform: scaleX(-1); }
+.seating-plan .corner-fret[data-corner=bl] { bottom: 24%; left: 33%; transform: scaleY(-1); }
+.seating-plan .corner-fret[data-corner=br] { bottom: 24%; right: 33%; transform: scale(-1); }
+
+.trick:has(.trick-landscape) { position: relative; }
 .trick-landscape {
-  position:absolute; width:min(65%,30dvh); height:45%; top:22%;
-  color:var(--engraving); opacity:.52; pointer-events:none;
+  position: absolute;
+  width: min(65%, 30dvh);
+  height: 45%;
+  top: 22%;
+  color: var(--engraving);
+  opacity: .48;
+  pointer-events: none;
 }
-[data-theme=day] .trick-landscape { color:#135647; opacity:.62; }
+[data-theme=day] .trick-landscape { color: #0b2a2b; opacity: .45; }
+:root[data-surface=lacquer][data-theme=day] .trick-landscape { color: #f2ca7e; opacity: .45; }
 
 /* Keep the six sight lines on the rail, with the local seat beside its hand. */
 @media(min-width:761px) and (min-height:596px) {
-  .table-layout .felt-table { padding-inline:5.8%; }
+  .table-layout .felt-table { padding-inline: 5.8%; }
 }
 @media(orientation:landscape) and (max-height:595px) {
-  .table-layout { --field-side:6%; --field-top:12%; }
-  .table-layout .felt-table { padding-inline:3.6%; }
-  .table-surface { bottom:6%; }
-  .rim-knot { display:none; }
+  .table-layout { --field-side: 6%; --field-top: 12%; }
+  .table-layout .felt-table { padding-inline: 3.6%; }
+  .table-surface { bottom: 6%; }
+  .corner-fret { width: 18px; height: 18px; }
 }
 @media(orientation:portrait) and (max-width:760px) {
-  .table-layout { --field-side:2.5%; --field-top:11%; }
-  .table-surface { border-radius:48% / 42%; bottom:5%; }
-  .jade-felt::after { inset:3.5%; }
-  .water-lines { width:32%; opacity:.18; }
-  .rim-knot { width:22%; bottom:7%; }
-  .trick-landscape { width:90%; }
+  .table-layout { --field-side: 2.5%; --field-top: 11%; }
+  .table-surface { bottom: 5%; }
+  .corner-fret { width: 18px; height: 18px; }
+  .table-layout .corner-fret[data-corner=tl] { top: 23%; left: 25%; }
+  .table-layout .corner-fret[data-corner=tr] { top: 23%; right: 25%; }
+  .table-layout .corner-fret[data-corner=bl] { bottom: 8%; left: 25%; }
+  .table-layout .corner-fret[data-corner=br] { bottom: 8%; right: 25%; }
+  .trick-landscape { width: 90%; }
 }
 
 /* Give the top line and the controls the same axis as the current hand. */
 @media(min-width:1100px) {
   .table-layout > .table-tools:not(:has(.story-controls)) {
-    grid-template-columns:minmax(0,1fr) auto 30% calc(35% - var(--head-gap));
-    --head-gap:clamp(6px,1vw,18px);
-    gap:var(--head-gap);
+    grid-template-columns: minmax(0, 1fr) auto 30% calc(35% - var(--head-gap));
+    --head-gap: clamp(6px, 1vw, 18px);
+    gap: var(--head-gap);
   }
-  .table-tools .table-preferences { justify-self:end; }
-  .table-tools .turn-guide .turn-line { font-size:clamp(15px,1.15vw,19px); padding-inline:28px; }
-  .table-tools .table-identity .brush { font-size:clamp(23px,2vw,32px); }
-  .table-tools .table-identity .brush + span { border-left:1px solid var(--brass); padding-inline-start:10px; margin-left:4px; }
+  .table-tools .table-preferences { justify-self: end; }
+  .table-tools .turn-guide .turn-line { font-size: clamp(15px, 1.15vw, 19px); padding-inline: 28px; }
+  .table-tools .table-identity .brush { font-size: clamp(23px, 2vw, 32px); }
+  .table-tools .table-identity .brush + span { border-left: 1px solid var(--brass); padding-inline-start: 10px; margin-left: 4px; }
 }
-.game-shell.playing .table-layout > .table-tools {
-  background:linear-gradient(color-mix(in srgb,var(--desk) 94%, transparent),color-mix(in srgb,var(--desk) 56%,transparent) 72%, transparent);
+.game-shell.playing .table-layout > .table-tools,
+[data-theme=day] .game-shell.playing .table-layout > .table-tools {
+  background: var(--hud-top-wash);
+  text-shadow: none;
 }
-.table-tools .table-identity .truncate { color:var(--legend); opacity:.85; }
-.table-layout .table-tools :is(.table-preferences,.table-session) > button:not(.solo-pause) {
-  border:1px solid color-mix(in srgb,var(--brass) 42%,transparent);
-  background:color-mix(in srgb,var(--desk) 76%,transparent); color:var(--legend);
-  box-shadow:inset 0 1px 0 #fff1;
+.table-tools .table-identity .truncate,
+[data-theme=day] .table-tools .table-identity .truncate { color: var(--hud-ink); opacity: .88; }
+.table-layout .table-tools :is(.table-preferences, .table-session) > button:not(.solo-pause) {
+  border-radius: 3px;
+  border: 1px solid var(--hud-border);
+  background: var(--hud-bg);
+  color: var(--hud-ink);
+  box-shadow: inset 0 0 0 1px var(--hud-inner), var(--hud-shadow);
 }
-.table-layout .table-tools :is(.table-preferences,.table-session) > button:enabled:hover {
-  border-color:var(--brass); background:var(--tool);
+.table-layout .table-tools :is(.table-preferences, .table-session) > button:enabled:hover {
+  border-color: var(--bronze-ochre);
+  background: var(--hud-bg-hover);
 }
 
-/* A fixed strip for the local hand. Even when no cards are selected,
-   the player can check how much of the hand is still in play. */
+/* Translucent, scene-adaptive glaze for the local hand area (reveals lower scenery). */
 .game-shell.playing .table-layout .table-controls {
-  background:linear-gradient(color-mix(in srgb,var(--desk) 36%,transparent),color-mix(in srgb,var(--desk) 86%,transparent));
-  box-shadow:0 -6px 18px #00222326;
+  background: var(--hand-glaze);
+  border-top: 0;
+  box-shadow: none;
 }
-.table-layout .hand-toolbar .rack-count { color:var(--legend); white-space:nowrap; font-weight:500; }
-.rack-count b { font-size:1.15em; font-variant-numeric:tabular-nums; }
-.rack-count:not(:last-child) { padding-right:.75em; border-right:1px solid var(--brass); }
-.game-shell.playing .table-layout .hand-toolbar > div:first-child {
-  box-shadow:none; background:transparent; padding-inline-start:0; text-shadow:none;
+.table-layout .hand-toolbar .rack-count { color: inherit; white-space: nowrap; font-weight: 600; }
+.rack-count b { font-size: 1.15em; font-variant-numeric: tabular-nums; color: var(--hud-accent); }
+.rack-count:not(:last-child) { padding-right: .65em; border-right: 1px solid var(--hud-border); }
+.game-shell.playing .table-layout .hand-toolbar > div:first-child,
+[data-theme=day] .game-shell.playing .table-layout .hand-toolbar > div:first-child {
+  box-shadow: var(--hud-shadow);
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  border-radius: 3px;
+  color: var(--hud-ink);
+  padding: 2px 8px;
+  text-shadow: none;
 }
-.game-shell.playing .table-layout .hand-toolbar > div:last-child { background:none; box-shadow:none; }
+.game-shell.playing .table-layout .hand-toolbar > div:last-child { background: none; box-shadow: none; }
 .table-layout .table-controls .play-actions button.table-secondary,
-.table-controls .hand-toolbar button {
-  color:var(--legend);
-  background:var(--tool);
-  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brass) 48%,transparent),inset 0 2px 2px #fff1,0 2px 4px #061c1c26;
+.table-controls .hand-toolbar button,
+[data-theme=day] .table-layout .table-controls .play-actions button.table-secondary,
+[data-theme=day] .table-controls .hand-toolbar button {
+  color: var(--hud-ink);
+  background: var(--hud-bg-chip);
+  border: 1px solid var(--hud-border);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--hud-inner), 0 2px 0 var(--hud-ledge);
 }
-.table-layout .table-controls .play-actions .trustee-control[aria-pressed=false] {
-  color:var(--legend); background:transparent; box-shadow:inset 0 0 0 1px #7dad9c82;
+.table-layout .table-controls .play-actions button.yield-command,
+[data-theme=day] .table-layout .table-controls .play-actions button.yield-command {
+  color: var(--hud-accent);
+  border-color: var(--bronze-ochre);
 }
-.table-controls .play-actions button:not(.gold,.burn-command):enabled:hover,
-.table-controls .hand-toolbar button:hover { filter:brightness(1.12); outline:1px solid var(--brass); }
+.table-layout .table-controls .play-actions .trustee-control[aria-pressed=false],
+[data-theme=day] .table-layout .table-controls .play-actions .trustee-control[aria-pressed=false] {
+  color: var(--hud-ink);
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--hud-inner);
+}
+.table-layout .table-controls .play-actions .trustee-control[aria-pressed=true] {
+  color: #ffd7ce;
+  background: rgba(184, 51, 36, 0.88);
+  border: 1px solid #f2ca7e;
+  border-radius: 3px;
+  box-shadow: none;
+}
+.table-controls .play-actions button:not(.gold, .burn-command):enabled:hover,
+.table-controls .hand-toolbar button:hover,
+[data-theme=day] .table-controls .play-actions button:not(.gold, .burn-command):enabled:hover,
+[data-theme=day] .table-controls .hand-toolbar button:hover {
+  background: var(--hud-bg-hover);
+  border-color: var(--bronze-ochre);
+}
 @media (min-width:920px) and (min-height:596px) {
-  .table-layout .table-controls .play-actions { gap:clamp(10px,1vw,18px); }
-  .table-layout .table-controls .play-actions button { min-width:clamp(82px,7vw,116px); }
-  .table-layout .table-controls .play-actions button:is(.gold,.burn-command) { min-width:clamp(106px,9.25vw,158px); }
-  .table-layout .hand-toolbar button { min-height:clamp(30px,4dvh,38px); padding-inline:1em; border-radius:7px; }
+  .table-layout .table-controls .play-actions { gap: clamp(10px, 1vw, 18px); }
+  .table-layout .table-controls .play-actions button { min-width: clamp(82px, 7vw, 116px); }
+  .table-layout .table-controls .play-actions button:is(.gold, .burn-command) { min-width: clamp(106px, 9.25vw, 158px); }
+  .table-layout .hand-toolbar button { min-height: clamp(30px, 4dvh, 38px); padding-inline: 1em; border-radius: 3px; }
 }
 @media (max-width:1099px) {
-  .rack-count:not(:last-child) { display:none; }
+  .rack-count:not(:last-child) { display: none; }
 }
 @media (orientation:portrait) and (max-width:760px) {
+  .game-shell.playing .table-layout .hand-toolbar > div:first-child { padding: 1px 6px; }
   .game-shell.playing .table-layout .table-controls::before {
-    background:linear-gradient(var(--desk),var(--rail-wash) 76%,transparent);
+    background: linear-gradient(var(--hand-ribbon), transparent);
   }
+}
+@media (orientation:landscape) and (max-height:595px) {
+  .game-shell.playing .table-layout .hand-toolbar > div:first-child { padding: 1px 5px; }
 }

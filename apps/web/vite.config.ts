@@ -5,7 +5,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
-    rollupOptions: { input: ['index.html', 'rules.html'] },
+    rollupOptions: { input: ['index.html', 'rules.html', 'experimental.html'] },
   },
   server: {
     port: 5173,

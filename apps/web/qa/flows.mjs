@@ -1,0 +1,371 @@
+import assert from 'node:assert/strict';
+
+const button = (p, name) => p.getByRole('button', { name, exact: true }).last();
+const click = (p, name) => button(p, name).click();
+
+async function enter(page, url, nickname) {
+  await page.goto(url);
+  await page.fill('#nickname', nickname);
+  await click(page, '进入大厅');
+  await page.waitForSelector('.club-panel');
+}
+
+export async function multiplayer({ context, url, screenshot, save }) {
+  const host = await (await context(1366, 768)).newPage();
+  const guest = await context(390, 844);
+  let p = await guest.newPage();
+  const seat = (page, n) => page.locator('[data-pos="0"][aria-label*="' + n + ' 号座"]').waitFor();
+  const footer = (text, timeout = 9000) => host.locator('.wait-footer p').filter({ hasText: text }).waitFor({ timeout });
+  await enter(host, url, '验收甲');
+  await enter(p, url, '验收乙');
+  const inscriptionOverlap = await host.evaluate(() => {
+    const ins = document.querySelector('.scene-inscription');
+    if (!ins) return 0;
+    const r = ins.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return 0;
+    const targets = [...document.querySelectorAll('.hall-title, .ink-start, .room-tools')];
+    let maxOv = 0;
+    for (const el of targets) {
+      const b = el.getBoundingClientRect();
+      const ox = Math.min(r.right, b.right) - Math.max(r.left, b.left);
+      const oy = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top);
+      if (ox > 0 && oy > 0) maxOv = Math.max(maxOv, Math.min(ox, oy));
+    }
+    return Math.round(maxOv);
+  });
+  assert.equal(inscriptionOverlap, 0, `大厅右侧风景铭文与左侧主标题/按钮重叠 ${inscriptionOverlap}px`);
+  await screenshot(host, 'lobby');
+  await click(host, '创建房间');
+  await click(host, '私人邀请');
+  await click(host, '创建房间');
+  const invite = url + '#room=p_' + await host.locator('.wait-invite b').innerText();
+  await p.goto(invite);
+  await click(p, '坐 2 号位');
+  await seat(p, 2);
+  await screenshot(p, 'waiting');
+  for (const [from, to] of [[host, p], [p, host]]) {
+    await from.locator('.waiting-seat[data-pos="1"]').click();
+    await click(to, '同意换座');
+    await seat(from, 2);
+    await seat(to, 1);
+  }
+  await p.close();
+  await footer('掉线留座');
+  await host.waitForTimeout(3000);
+  p = await guest.newPage();
+  await p.goto(url);
+  await seat(p, 2);
+  await host.locator('.wait-footer p').filter({ hasText: '掉线留座' }).waitFor({ state: 'hidden' });
+  await p.close();
+  await footer('掉线留座');
+  const start = Date.now();
+  await footer('空位 5', 68000);
+  const releasedMs = Date.now() - start;
+  save('multiplayer', { releasedMs });
+  assert.ok(releasedMs >= 58000, '座位过早释放 ' + releasedMs + 'ms');
+  p = await guest.newPage();
+  await p.goto(invite);
+  await click(p, '坐 2 号位');
+  await click(host, 'AI 补位 (4)');
+  await click(host, '准备开局');
+  await click(p, '准备开局');
+  for (const page of [host, p]) await page.waitForSelector('.hand-rack [data-card]');
+  await p.waitForTimeout(1800);
+  await screenshot(p, 'online-table');
+  return '两端均收到手牌，第二次断线后 ' + releasedMs + ' ms 释放座位';
+}
+
+export async function layouts({ context, url, screenshot, save }) {
+  const sizes = [[1366,768], [390,844], [320,568], [844,390], [1024,768]];
+  const cases = [
+    ['table', 32], ['table&decks=6', 48], ['story=success#3', 6, '抢烧'],
+    ['story=broken#4', 3, '解烧'], ['story=failed#4', 3, '烧漏'], ['story=counter', 6, '应战'],
+  ];
+  const rows = [];
+  for (const theme of ['minghu', 'taishan']) {
+    const p = await (await context(1366, 768)).newPage();
+    await p.addInitScript(t => localStorage.setItem('gouji_scene', t), theme);
+    for (const [mode, expected, next] of cases) {
+      await p.goto(url + 'large.html?' + mode);
+      await p.waitForSelector('.hand-rack');
+      await p.evaluate(() => document.fonts.ready);
+      for (const [width, height] of sizes) {
+        await p.setViewportSize({ width, height });
+        await p.waitForTimeout(180);
+        const info = await p.evaluate(() => {
+          const cards = document.querySelectorAll('.hand-rack [data-card] button');
+          const controls = document.querySelectorAll('.play-actions button,.hand-toolbar button,.trick-cards .qilu-card');
+          const outside = [...cards, ...controls].filter(el => {
+            const r = el.getBoundingClientRect();
+            return r.left < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || r.top < -1;
+          }).length;
+          const clipped = [...document.querySelectorAll('.hand-toolbar .truncate,.play-actions button,.hand-toolbar button')]
+            .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.innerText);
+          return { scene: document.documentElement.dataset.scene, cards: cards.length, outside, clipped,
+            dx: document.body.scrollWidth - innerWidth, dy: document.body.scrollHeight - innerHeight };
+        });
+        const ok = info.scene === theme && info.cards === expected && !info.outside && !info.clipped.length && info.dx <= 1 && info.dy <= 1;
+        const name = theme + '-' + mode.replace(/[^a-z0-9]+/g, '-') + '-' + width;
+        rows.push({ name, ok, ...info });
+        save('layouts', rows);
+        if (!ok || (!next && [1366,320,844].includes(width))) await screenshot(p, name);
+      }
+      if (mode === 'table') {
+        await p.getByText('跟 3 张，或过', { exact: true }).first().waitFor();
+        const queens = p.locator('.hand-rack button[data-rank="Q"]');
+        const pick = i => queens.nth(i).evaluate(el => el.click());
+        await pick(0);
+        await button(p, '出牌').waitFor();
+        assert.ok(await button(p, '出牌').isEnabled());
+        await pick(0);
+        await button(p, '还差 1 张').waitFor();
+        assert.ok(await button(p, '还差 1 张').isDisabled());
+        await pick(0);
+        await pick(3);
+        await button(p, '多选 1 张').waitFor();
+        assert.ok(await button(p, '多选 1 张').isDisabled());
+        await screenshot(p, theme + '-follow');
+        await click(p, '过');
+        await p.waitForFunction(() => window.qaStore.getState().seq === 5);
+        assert.equal(await p.locator('.trick-cards [data-rank="J"]').count(), 3);
+      }
+      if (next) {
+        await p.keyboard.press('ArrowRight');
+        await p.locator('.turn-guide').filter({ hasText: next }).waitFor();
+      }
+    }
+    // Verify switchable table surface (临水 / 漆案) & scroll paper (素笺 / 随景)
+    const switchSize = theme === 'taishan' ? [1366, 768] : [390, 844];
+    await p.goto(url + 'large.html?table');
+    await p.waitForSelector('.hand-rack');
+    await p.setViewportSize({ width: switchSize[0], height: switchSize[1] });
+    await p.waitForTimeout(180);
+    await p.getByRole('button', { name: '场景与动效' }).click();
+    await click(p, '漆案');
+    await click(p, '随景');
+    const switched = await p.evaluate(() => ({
+      surface: document.documentElement.dataset.surface,
+      paper: document.documentElement.dataset.paper,
+      savedSurface: localStorage.getItem('gouji_surface'),
+      savedPaper: localStorage.getItem('gouji_paper'),
+      dx: document.body.scrollWidth - innerWidth,
+      dy: document.body.scrollHeight - innerHeight,
+    }));
+    assert.equal(switched.surface, 'lacquer');
+    assert.equal(switched.paper, 'scene');
+    assert.equal(switched.savedSurface, 'lacquer');
+    assert.equal(switched.savedPaper, 'scene');
+    assert.ok(switched.dx <= 1 && switched.dy <= 1, '切换漆案后出现溢出');
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(120);
+    await screenshot(p, theme + '-lacquer-' + switchSize[0]);
+    if (theme === 'taishan') {
+      await p.getByRole('button', { name: '够级标准' }).click();
+      await p.locator('.rule-drawer').waitFor();
+      await screenshot(p, 'taishan-drawer-scene');
+      await p.getByRole('button', { name: '关闭规则' }).click();
+      await p.getByRole('button', { name: '场景与动效' }).click();
+      await click(p, '素笺');
+      await p.keyboard.press('Escape');
+      await p.getByRole('button', { name: '够级标准' }).click();
+      await p.locator('.rule-drawer').waitFor();
+      await screenshot(p, 'taishan-drawer-xuan');
+      await p.getByRole('button', { name: '关闭规则' }).click();
+      // Verify dark-scene + Xuan paper contrast on full rules page
+      await p.locator('button[data-full-rules]').click();
+      await p.locator('.rule-book .book-cover h1').waitFor();
+      const ruleHeadingColor = await p.evaluate(() => getComputedStyle(document.querySelector('.rule-book .book-cover h1')).color);
+      assert.equal(ruleHeadingColor, 'rgb(11, 42, 43)', '夜间泰山+素笺下规则页标题字色未保持深墨高对比: ' + ruleHeadingColor);
+      await click(p, '返回牌桌');
+      await p.waitForSelector('.hand-rack');
+      // Verify five scenes each apply a distinct translucent multi-tone hand glaze,
+      // share identical Song-woodblock radii across all 5 scenes, and keep Day (素宣金石)
+      // vs Night (乌漆描金) internally 100% unified with distinct light/dark palettes.
+      const glazes = new Set();
+      const radiiSignatures = new Set();
+      const dayHudSignatures = new Set();
+      const nightHudSignatures = new Set();
+      const shots = { 崂山听涛: 'laoshan-table-1366', 泰山秋色: 'autumn-table-1366', 泉城初雪: 'snow-table-1366' };
+      await p.getByRole('button', { name: '场景与动效' }).click();
+      await click(p, '临水');
+      for (const label of ['明湖春晓', '崂山听涛', '泰山秋色', '泉城初雪', '泰山月夜']) {
+        await click(p, label);
+        await p.waitForTimeout(220);
+        const info = await p.evaluate(() => {
+          const ctrl = getComputedStyle(document.querySelector('.table-controls'));
+          const hdr = getComputedStyle(document.querySelector('.table-tools .rules-link'));
+          const seat = getComputedStyle(document.querySelector('.player-seat'));
+          const passBtn = [...document.querySelectorAll('.play-actions button')].find(b => b.textContent?.trim() === '过');
+          const act = getComputedStyle(passBtn);
+          return {
+            theme: document.documentElement.dataset.theme,
+            bg: ctrl.backgroundImage,
+            radii: [hdr.borderTopLeftRadius, seat.borderTopLeftRadius, act.borderTopLeftRadius].join('|'),
+            hud: [hdr.backgroundColor, hdr.color, seat.backgroundColor, seat.color, act.backgroundColor, act.color].join('|'),
+            inks: [hdr.color, seat.color, act.color],
+          };
+        });
+        assert.ok(info.bg.includes('rgba(') && info.bg.includes('radial-gradient'), label + ' 手牌背景非半透多层水晕');
+        glazes.add(info.bg);
+        radiiSignatures.add(info.radii);
+        if (info.theme === 'day') {
+          dayHudSignatures.add(info.hud);
+          assert.deepEqual(info.inks, ['rgb(11, 42, 43)', 'rgb(11, 42, 43)', 'rgb(11, 42, 43)'], label + ' 日间素宣控件字色未内部统一');
+        } else {
+          nightHudSignatures.add(info.hud);
+          assert.deepEqual(info.inks, ['rgb(246, 239, 224)', 'rgb(246, 239, 224)', 'rgb(246, 239, 224)'], label + ' 夜间乌漆控件字色未内部统一');
+        }
+        if (shots[label]) {
+          await p.keyboard.press('Escape');
+          await p.waitForTimeout(120);
+          await screenshot(p, shots[label]);
+          await p.getByRole('button', { name: '场景与动效' }).click();
+        }
+      }
+      assert.equal(glazes.size, 5, '五种场景的手牌区水晕颜色未区分');
+      assert.equal(radiiSignatures.size, 1, '五种场景的木牌形制圆角未统一: ' + [...radiiSignatures].join(' vs '));
+      assert.equal(dayHudSignatures.size, 1, '日间四景素宣金石 HUD 未统一: ' + [...dayHudSignatures].join(' vs '));
+      assert.equal(nightHudSignatures.size, 1, '夜间乌漆描金 HUD 异常');
+      assert.notEqual([...dayHudSignatures][0], [...nightHudSignatures][0], '昼夜两套 UI 色调未区分');
+      await p.keyboard.press('Escape');
+
+      // Verify smooth seat transitions, card-flight + hand-reflow FLIP animations,
+      // audio toggle translate glide, and simple-mode animation suppression.
+      const seatTransition = await p.evaluate(() => getComputedStyle(document.querySelector('.felt-table .player-seat')).transitionProperty);
+      for (const prop of ['translate', 'scale', 'border-color', 'box-shadow']) {
+        assert.ok(seatTransition.includes(prop), '座位过渡缺少 ' + prop + ': ' + seatTransition);
+      }
+      assert.ok(!seatTransition.includes('background-color') && !seatTransition.includes(', color'),
+        '座位过渡不应包含背景或字色: ' + seatTransition);
+
+      await p.goto(url + 'large.html?table');
+      await p.waitForSelector('.hand-rack');
+      await p.setViewportSize({ width: 1366, height: 768 });
+      await p.waitForTimeout(120);
+      await p.locator('.hand-rack button[data-rank="Q"]').first().evaluate(el => el.click());
+      await click(p, '出牌');
+      const playAnims = await p.evaluate(() => {
+        const ids = document.getAnimations().map(a => a.id).filter(Boolean);
+        return {
+          flight: ids.includes('card-flight'),
+          fan: ids.includes('card-fan'),
+          reflow: ids.includes('hand-reflow'),
+        };
+      });
+      assert.ok(playAnims.flight, '出牌未触发 card-flight 飞牌动画');
+      assert.ok(playAnims.fan, '多张出牌未触发 card-fan 扇形落案动画');
+      assert.ok(playAnims.reflow, '出牌后手牌未触发 hand-reflow 顺滑收拢动画');
+
+      await p.getByRole('button', { name: '声音设置' }).click();
+      await p.locator('#audio-settings:popover-open').waitFor();
+      const knobTransition = await p.evaluate(() => getComputedStyle(document.querySelector('#audio-settings i'), '::after').transitionProperty);
+      assert.ok(knobTransition.includes('translate'), '声音拨杆未使用 translate 顺滑过渡: ' + knobTransition);
+      await p.keyboard.press('Escape');
+
+      await p.getByRole('button', { name: '场景与动效' }).click();
+      await click(p, '简洁');
+      await p.keyboard.press('Escape');
+      const simpleRunning = await p.evaluate(() =>
+        document.getAnimations()
+          .filter(a => a.playState === 'running' && a.effect?.target instanceof Element &&
+            a.effect.target.closest('.game-shell.playing'))
+          .map(a => `${a.id || a.animationName || a.transitionProperty || 'anim'}@${a.effect.target.className}`)
+      );
+      assert.deepEqual(simpleRunning, [], '简洁模式下牌桌仍有运行中的动画: ' + simpleRunning.join(', '));
+      await p.getByRole('button', { name: '场景与动效' }).click();
+      await click(p, '完整');
+      await p.keyboard.press('Escape');
+    } else {
+      await p.getByRole('button', { name: '场景与动效' }).click();
+      await click(p, '临水');
+      await click(p, '素笺');
+      await p.keyboard.press('Escape');
+    }
+  }
+  assert.deepEqual(rows.filter(row => !row.ok).map(r => r.name), [], '布局异常，见 layouts.json');
+  return rows.length + ' 组窗口检查，普通跟牌、少选、多选、过牌，四条特殊牌例及临水/漆案、素笺/随景切换均已核对';
+}
+
+// Exercise the UI against an isolated server. No state is injected into a live match.
+async function playRound(p) {
+  await p.waitForSelector('.hand-rack [data-card]');
+  await p.evaluate(async () => {
+    const wait = ms => new Promise(ok => setTimeout(ok, ms));
+    const deadline = Date.now() + 45000;
+    while (Date.now() < deadline) {
+      if (document.querySelector('.round-report')) return;
+      const options = [...document.querySelectorAll('.play-actions button:enabled,.watch-speed button:enabled,.watch-bar button:enabled')]
+        .filter(el => el.getBoundingClientRect().width);
+      const find = pattern => options.find(el => pattern.test(el.innerText.trim()));
+      const action = find(/^(出牌|发 4 开点|直接结算|联邦烧牌|烧牌|解烧|反烧|发 4 弃点|挂王出牌)$/)
+        ?? find(/^提示$/) ?? find(/^过$/);
+      action?.click();
+      await wait(action ? 68 : 28);
+    }
+    throw Error('单人局超时，最后可见内容 ' + document.body.innerText.slice(-200));
+  });
+}
+
+export async function review({ context, url, screenshot, save }) {
+  const p = await (await context(320, 568)).newPage();
+  await enter(p, url, '战报验收');
+  await p.evaluate(() => window.__goujiAssetsReady);
+  const lateAssets = [];
+  p.on('request', req => {
+    const reqUrl = req.url();
+    if (/\.(webp|png|svg|otf|woff2|mp3|wav)(\?|$)/i.test(reqUrl) && !/\/favicon\.png(\?|$)/i.test(reqUrl)) {
+      lateAssets.push(reqUrl);
+    }
+  });
+  await click(p, '快速开局');
+  const decision = p.locator('.report-decision button');
+  const body = p.locator('.report-body');
+  async function again() {
+    await p.locator('.report-actions .gold').click();
+    await p.waitForSelector('.round-report', { state: 'detached' });
+    await p.waitForSelector('.hand-rack [data-card]');
+  }
+  await playRound(p);
+  await body.waitFor();
+  await decision.waitFor();
+  const step = Number((await p.locator('.report-decision').innerText()).match(/第\s*(\d+)\s*步/)?.[1]);
+  assert.ok(step > 0, '战报没有可核对的步数');
+  const rows = [];
+  for (const exit of ['back', 'close', 'escape', 'replay']) {
+    const direct = exit !== 'replay';
+    const trigger = direct ? decision : button(p, '本局复盘');
+    await body.evaluate(el => { el.scrollTop = 120; });
+    await trigger.scrollIntoViewIfNeeded();
+    const before = await body.evaluate(el => el.scrollTop);
+    if (exit === 'back') await screenshot(p, 'report-before');
+    await trigger.click();
+    if (!direct) await click(p, '换一手');
+    const selected = 1 + Number(await p.locator('.practice-nav select').inputValue());
+    const back = p.locator('.practice-nav button').first();
+    const label = await back.innerText();
+    assert.equal(await p.getByText('无法还原此步', { exact: false }).count(), 0);
+    if (exit === 'back' || !direct) await screenshot(p, 'practice-' + exit);
+    if (exit === 'escape') await p.keyboard.press('Escape');
+    else if (exit === 'close') await click(p, '关闭复盘');
+    else {
+      await back.click();
+      if (!direct) {
+        await p.locator('.replay-board').waitFor();
+        await click(p, '关闭复盘');
+      }
+    }
+    await body.waitFor();
+    await p.waitForTimeout(220);
+    const after = await body.evaluate(el => el.scrollTop);
+    const focused = await trigger.evaluate(el => el === document.activeElement);
+    if (exit === 'back') await screenshot(p, 'report-return');
+    const ok = before > 0 && Math.abs(before - after) <= 1 && focused &&
+      (direct ? label === '返回战报' && selected === step : label === '返回复盘');
+    rows.push({ exit, step, selected, before, after, focused, label, ok });
+    save('review', rows);
+  }
+  await again();
+  assert.deepEqual(lateAssets, [], '进入对局后仍有延迟加载的静态资源: ' + lateAssets.join(', '));
+  assert.deepEqual(rows.filter(r => !r.ok), []);
+  return '战报第 ' + step + ' 步重打，返回、关闭、Esc 和普通复盘的滚动位置及焦点均正确，下一局收到手牌，进局后零延迟加载静态资源';
+}

@@ -27,7 +27,11 @@ export function selectionIssue(view: PlayerTableView, cards: Card[]) {
       return '出齐 4';
   } else if (four && opts.fourLocked) return '4 已锁';
   const last = turn.kind === 'LEAD' ? null : view.currentTrick.lastPlay;
-  if (last && cards.length !== last.totalCount) return '需 ' + last.totalCount + ' 张';
+  if (last && cards.length !== last.totalCount) {
+    return cards.length < last.totalCount
+      ? `还差 ${last.totalCount - cards.length} 张`
+      : `多选 ${cards.length - last.totalCount} 张`;
+  }
   const play = parsePlay(cards,rules);
   if (!play) return '牌型不符';
   if (!validateBieSanPlay(myHand,cards,rules,opts.exemptBieSan)) return '须憋三';

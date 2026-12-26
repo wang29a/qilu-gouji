@@ -14,8 +14,22 @@ export function WaitingRoom({ room }: { room: RoomSnapshot }) {
   const swap = room.swap;
   const involved = swap && me && (swap.from === me.seat || swap.to === me.seat);
   const empty = room.seats.filter(s => !s.playerId).length;
+  const offline = room.seats.filter(s => s.playerId && !s.connected).length;
+  const unready = room.seats.filter(s => s.playerId && s.connected && !s.ready).length;
   const ready = room.seats.filter(s => s.ready && s.playerId).length;
   const host = room.hostId === playerId;
+  const dialNote = empty > 0
+    ? `还差 ${empty} 人`
+    : offline > 0
+      ? `掉线留座 ${offline}`
+      : unready > 0
+        ? `还差 ${unready} 人准备`
+        : '全员已准备';
+  const waitParts = [
+    empty > 0 && `空位 ${empty}`,
+    offline > 0 && `掉线留座 ${offline}`,
+    unready > 0 && `还差 ${unready} 人准备`,
+  ].filter(Boolean);
 
   return (
     <main className="waiting-room">
@@ -36,7 +50,7 @@ export function WaitingRoom({ room }: { room: RoomSnapshot }) {
           <ReadyDial seats={room.seats} viewer={me.seat} />
           <strong>{ready} <small>/ 6</small></strong>
           <span>已准备</span>
-          <span>{empty ? '还差 ' + empty + ' 人' : '已坐满'}</span>
+          <span>{dialNote}</span>
         </div>
         {room.seats.map(s => {
           const mine = s.seat === me.seat;
@@ -100,7 +114,10 @@ export function WaitingRoom({ room }: { room: RoomSnapshot }) {
             </button>
           )}
         </div>
-        <p>{me && <>我在{me.team === 0 ? '甲' : '乙'}联邦 · </>}全员准备后自动开局</p>
+        <p>
+          {me && <>我在{me.team === 0 ? '甲' : '乙'}联邦 · </>}
+          {waitParts.length ? waitParts.join(' · ') : '全员已准备'} · 全员准备后自动开局
+        </p>
       </div>
     </main>
   );

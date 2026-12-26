@@ -35,6 +35,17 @@
   .watch-bar:has(.watch-speed) .secondary { padding:4px 7px; min-height:32px; }
 }
 .report-body { min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+.report-moments { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
+.report-moments .report-moment { margin:0; }
+.report-decision {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:9px 12px; border-radius:12px; font-size:12px;
+  background:var(--surface-paper); border:1px solid #d4af695e; color:var(--ink-main);
+}
+.report-decision > div { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.report-decision strong { color:var(--focus-turn); font-size:12px; }
+.report-decision span { font-size:12px; line-height:1.4; }
+.report-decision button { flex:none; min-height:34px; padding:0 12px; font-size:12px; white-space:nowrap; }
 .report-actions { flex:none; display:flex; justify-content:flex-end; gap:8px; padding-top:14px; }
 @media (max-width:520px) {
   .round-report .report-actions button { min-width:0; flex:1; padding:0 3px; font-size:13px; }
@@ -48,7 +59,7 @@
 }
 @media (orientation:landscape) and (max-height:595px) {
   .table-layout > header .table-score + span { display:none; }
-  .table-layout:has(.watch-speed) .seat-place[data-place="0"] .played-zone {
+  .table-layout[data-finished=true]:has(> .watch-bar > .watch-speed) .seat-place[data-place="0"] .played-zone {
     position:static;
     width:auto;
     max-width:55%;

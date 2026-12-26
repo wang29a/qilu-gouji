@@ -1,0 +1,235 @@
+{
+  "formal": {
+    "variant": "formal",
+    "loadMs": 53,
+    "deal": {
+      "p95": 16.8,
+      "max": 50,
+      "slow": 1,
+      "layouts": 9,
+      "jsHeapMB": 6.35
+    },
+    "pick": {
+      "p95": 16.7,
+      "max": 16.8,
+      "slow": 0,
+      "layouts": 26,
+      "jsHeapMB": 7.92
+    },
+    "counter": {
+      "p95": 16.8,
+      "max": 33.4,
+      "slow": 1,
+      "layouts": 27,
+      "jsHeapMB": 7.81
+    },
+    "runs": [
+      {
+        "loadMs": 86,
+        "deal": {
+          "p95": 16.7,
+          "max": 50,
+          "slow": 1,
+          "layouts": 9,
+          "jsHeapMB": 5.28
+        },
+        "pick": {
+          "p95": 16.7,
+          "max": 16.8,
+          "slow": 0,
+          "layouts": 26,
+          "jsHeapMB": 6.01
+        },
+        "slide": null,
+        "counter": {
+          "p95": 16.8,
+          "max": 50,
+          "slow": 2,
+          "layouts": 27,
+          "jsHeapMB": 5.86
+        }
+      },
+      {
+        "loadMs": 44,
+        "deal": {
+          "p95": 16.8,
+          "max": 50,
+          "slow": 1,
+          "layouts": 9,
+          "jsHeapMB": 6.35
+        },
+        "pick": {
+          "p95": 16.7,
+          "max": 16.8,
+          "slow": 0,
+          "layouts": 26,
+          "jsHeapMB": 7.92
+        },
+        "slide": null,
+        "counter": {
+          "p95": 16.8,
+          "max": 33.4,
+          "slow": 1,
+          "layouts": 28,
+          "jsHeapMB": 7.81
+        }
+      },
+      {
+        "loadMs": 53,
+        "deal": {
+          "p95": 16.8,
+          "max": 49.9,
+          "slow": 1,
+          "layouts": 9,
+          "jsHeapMB": 7.97
+        },
+        "pick": {
+          "p95": 16.8,
+          "max": 16.8,
+          "slow": 0,
+          "layouts": 26,
+          "jsHeapMB": 9.53
+        },
+        "slide": null,
+        "counter": {
+          "p95": 16.8,
+          "max": 33.3,
+          "slow": 1,
+          "layouts": 27,
+          "jsHeapMB": 9.56
+        }
+      }
+    ]
+  },
+  "experimental": {
+    "variant": "experimental",
+    "loadMs": 185,
+    "deal": {
+      "p95": 16.7,
+      "max": 16.8,
+      "slow": 0,
+      "layouts": 0,
+      "jsHeapMB": 16.57
+    },
+    "pick": {
+      "p95": 16.8,
+      "max": 16.8,
+      "slow": 0,
+      "layouts": 20,
+      "jsHeapMB": 18.26
+    },
+    "counter": {
+      "p95": 16.7,
+      "max": 33.3,
+      "slow": 1,
+      "layouts": 5,
+      "jsHeapMB": 21.37
+    },
+    "slide": {
+      "p95": 16.8,
+      "max": 16.8,
+      "slow": 0,
+      "layouts": 11,
+      "selectedCount": 12
+    },
+    "runs": [
+      {
+        "loadMs": 305,
+        "deal": {
+          "p95": 16.7,
+          "max": 16.8,
+          "slow": 0,
+          "layouts": 0,
+          "jsHeapMB": 8.48
+        },
+        "pick": {
+          "p95": 16.7,
+          "max": 16.8,
+          "slow": 0,
+          "layouts": 20,
+          "jsHeapMB": 10.69
+        },
+        "slide": {
+          "p95": 16.8,
+          "max": 16.8,
+          "slow": 0,
+          "layouts": 11,
+          "selectedCount": 12
+        },
+        "counter": {
+          "p95": 16.8,
+          "max": 33.3,
+          "slow": 1,
+          "layouts": 5,
+          "jsHeapMB": 21.37
+        }
+      },
+      {
+        "loadMs": 184,
+        "deal": {
+          "p95": 16.7,
+          "max": 16.8,
+          "slow": 0,
+          "layouts": 0,
+          "jsHeapMB": 23.05
+        },
+        "pick": {
+          "p95": 16.8,
+          "max": 16.8,
+          "slow": 0,
+          "layouts": 20,
+          "jsHeapMB": 18.26
+        },
+        "slide": {
+          "p95": 16.8,
+          "max": 16.8,
+          "slow": 0,
+          "layouts": 11,
+          "selectedCount": 12
+        },
+        "counter": {
+          "p95": 16.7,
+          "max": 16.8,
+          "slow": 0,
+          "layouts": 5,
+          "jsHeapMB": 13.48
+        }
+      },
+      {
+        "loadMs": 185,
+        "deal": {
+          "p95": 16.7,
+          "max": 16.8,
+          "slow": 0,
+          "layouts": 0,
+          "jsHeapMB": 16.57
+        },
+        "pick": {
+          "p95": 16.8,
+          "max": 16.8,
+          "slow": 0,
+          "layouts": 20,
+          "jsHeapMB": 24.87
+        },
+        "slide": {
+          "p95": 16.7,
+          "max": 16.8,
+          "slow": 0,
+          "layouts": 11,
+          "selectedCount": 12
+        },
+        "counter": {
+          "p95": 16.7,
+          "max": 33.3,
+          "slow": 1,
+          "layouts": 5,
+          "jsHeapMB": 34.45
+        }
+      }
+    ]
+  },
+  "video": {
+    "frames": 58,
+    "bytes": 713116
+  }
+}

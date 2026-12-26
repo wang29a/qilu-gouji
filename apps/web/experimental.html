@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <link rel="preload" href="/ma-shan-zheng.woff2" as="font" type="font/woff2" crossorigin />
+    <meta name="theme-color" content="#062628" />
+    <script>
+      (function () {
+        try {
+          var scenes = { minghu: 1, taishan: 1, laoshan: 1, autumn: 1, snow: 1 };
+          var s = localStorage.getItem('gouji_scene');
+          var scene = s && scenes[s] ? s : (localStorage.getItem('gouji_theme') === 'night' ? 'taishan' : 'minghu');
+          var day = scene !== 'taishan';
+          var d = document.documentElement.dataset;
+          d.scene = scene;
+          d.theme = day ? 'day' : 'night';
+          d.surface = localStorage.getItem('gouji_surface') === 'lacquer' ? 'lacquer' : 'water';
+          d.paper = localStorage.getItem('gouji_paper') === 'scene' ? 'scene' : 'xuan';
+          d.simple = String(localStorage.getItem('gouji_simple') === '1');
+          d.edition = 'renew';
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', day ? '#EFE7D4' : '#0B2A2B');
+        } catch (e) {}
+      })();
+    </script>
+    <title>齐鲁够级 · PixiJS 实验牌桌</title>
+  </head>
+  <body class="bg-slate-950 text-slate-100 antialiased selection:bg-amber-500/30">
+    <div id="root"></div>
+    <script type="module" src="/src/experimental/main.tsx"></script>
+  </body>
+</html>

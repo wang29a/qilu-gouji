@@ -1,6 +1,5 @@
 import { canForfeitPoint, returnableCards, suggestedTribute } from '@gouji/engine';
 import type { PlayerTableView } from '@gouji/shared';
-import { Flame, HelpCircle, Play, ShieldAlert, SkipForward } from 'lucide-react';
 import { burnActionLabel } from '../Table/tableLabels.js';
 import { nextSuggestion, selectionIssue, suggestedPlays } from './decision.js';
 import { useMemo } from 'react';
@@ -49,7 +48,7 @@ export function ActionBar({ view }: ActionBarProps) {
   if (view.soloPause?.paused) {
     return (
       <div className="play-actions flex items-center justify-center" role="status">
-        <span className="text-center text-sm font-semibold text-amber-200">已暂停</span>
+        <span className="text-center text-sm font-semibold">已暂停</span>
       </div>
     );
   }
@@ -61,8 +60,8 @@ export function ActionBar({ view }: ActionBarProps) {
         <button
           type="button"
           onClick={() => sendGameAction({ type: 'SUBMIT_TRIBUTE', cardIds: selectedCardIds })}
-          disabled={selectedCards.length !== payment.length || payment.some((c,i) => c.rank !== selectedCards[i]?.rank)}
-          className="rounded-xl bg-amber-500 px-5 py-2 text-sm font-bold text-slate-950 shadow-lg hover:bg-amber-400 disabled:opacity-40"
+          disabled={selectedCards.length !== payment.length || payment.some((c, i) => c.rank !== selectedCards[i]?.rank)}
+          className="gold"
         >
           确认进贡 {payment.length} 张
         </button>
@@ -73,7 +72,7 @@ export function ActionBar({ view }: ActionBarProps) {
           type="button"
           onClick={() => sendGameAction({ type: 'RETURN_TRIBUTE', cardIds: selectedCardIds })}
           disabled={selectedCards.length !== returnCount}
-          className="rounded-xl bg-emerald-500 px-5 py-2 text-sm font-bold text-slate-950 shadow-lg hover:bg-emerald-400 disabled:opacity-40"
+          className="gold"
         >
           确认还贡 {returnCount} 张
         </button>
@@ -89,7 +88,6 @@ export function ActionBar({ view }: ActionBarProps) {
           title={issue}
           className="gold"
         >
-          {!issue && <Play className="h-4 w-4" />}
           {issue ?? (opening ? '发 4 开点' : forfeiting ? '发 4 弃点' : view.turnSubState.mustHangJoker ? '挂王出牌' : burnActionLabel(view) ?? '出牌')}
         </button>
       )}
@@ -104,9 +102,8 @@ export function ActionBar({ view }: ActionBarProps) {
           aria-live="polite"
           data-issue={issue}
           title={issue}
-          className="burn-command inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-rose-600 px-5 py-2 text-sm font-bold text-white shadow-lg hover:brightness-110 disabled:opacity-40"
+          className="burn-command"
         >
-          {!issue && <Flame className="h-4 w-4" />}
           {issue ?? burnActionLabel(view) ?? '烧牌'}
         </button>
       )}
@@ -115,9 +112,8 @@ export function ActionBar({ view }: ActionBarProps) {
         <button
           type="button"
           onClick={() => sendGameAction({ type: 'YIELD_TO_TEAM' })}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-lg hover:bg-sky-400"
+          className="table-secondary yield-command"
         >
-          <ShieldAlert className="h-4 w-4" />
           让牌
         </button>
       )}
@@ -126,9 +122,8 @@ export function ActionBar({ view }: ActionBarProps) {
         <button
           type="button"
           onClick={() => sendGameAction({ type: 'PASS' })}
-          className="table-secondary inline-flex items-center gap-1.5 rounded-xl bg-slate-700 px-4 py-2 text-sm font-semibold text-slate-100 hover:bg-slate-600"
+          className="table-secondary"
         >
-          <SkipForward className="h-4 w-4" />
           过
         </button>
       )}
@@ -139,9 +134,8 @@ export function ActionBar({ view }: ActionBarProps) {
           onClick={handleHint}
           disabled={noHint}
           title={noHint ? '暂无建议，可自行选牌' : suggestions.length > 1 ? '再次点击可换一组牌' : '提示'}
-          className="table-secondary inline-flex items-center gap-1 rounded-xl bg-amber-500/20 px-3.5 py-2 text-sm font-semibold text-amber-300 ring-1 ring-amber-400/50 hover:bg-amber-500/30"
+          className="table-secondary"
         >
-          {!noHint && <HelpCircle className="h-4 w-4" />}
           {noHint ? '无提示' : '提示'}
         </button>
       )}
@@ -150,11 +144,7 @@ export function ActionBar({ view }: ActionBarProps) {
         type="button"
         onClick={() => toggleTrustee(!me.trustee)}
         aria-pressed={me.trustee}
-        className={`trustee-control rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-          me.trustee
-            ? 'bg-rose-500/25 text-rose-300 ring-1 ring-rose-400'
-            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-        }`}
+        className="trustee-control"
       >
         {me.trustee ? '取消托管' : '托管'}
       </button>

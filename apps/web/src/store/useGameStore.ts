@@ -2,9 +2,11 @@ import { marksFor, type InkMark } from '../components/Table/ink.js';
 import type {
   BotLevel,
   BotTurnSeconds,
+  C2SMessage,
   GameAction,
   PlayerTableView,
   PublicGameEvent,
+  QuickSignalId,
   RoomSnapshot, RoomPreview,
   RoomSummary,
   RuleConfigOverrides,
@@ -16,7 +18,7 @@ import type {
 } from '@gouji/shared';
 import { create } from 'zustand';
 import { suggestedTribute } from '@gouji/engine';
-import { RANK_LABELS } from '@gouji/shared';
+import { AVATAR_COUNT, QUICK_SIGNALS, RANK_LABELS } from '@gouji/shared';
 import { tableName } from '../components/Table/tableLabels.js';
 import { soundEngine } from '../audio/soundEngine.js';
 import { WsClient } from '../network/wsClient.js';
@@ -30,6 +32,7 @@ interface BannerItem {
 
 interface GameStoreState {
   connected: boolean;
+  latencyMs: number | null;
   playerId: string | null;
   nickname: string;
   avatar: number;
@@ -46,6 +49,7 @@ interface GameStoreState {
   selectedCardIds: number[];
   errorMsg: string | null;
   banners: BannerItem[];
+  seatSignal: { id: number; seat: SeatIndex; text: string } | null;
   muted: boolean;
 
   initConnection: () => void;
@@ -65,6 +69,7 @@ interface GameStoreState {
   sendGameAction: (action: GameAction) => void;
   toggleTrustee: (enabled: boolean) => void;
   setPaused: (paused: boolean) => void;
+  sendSignal: (signalId: QuickSignalId) => void;
 
   toggleCardSelection: (cardId: number) => void;
   setSelectedCardIds: (ids: number[]) => void;
@@ -75,13 +80,21 @@ interface GameStoreState {
 
 let wsClient: WsClient | null = null;
 let bannerSeq = 1;
+let pendingActionKey: string | null = null;
 
 function clearedRoom() {
-  return { preview: undefined, roomSnapshot: null, tableView: null, dealMatchId: null, selectedCardIds: [], banners: [], seq: 0 };
+  pendingActionKey = null;
+  return { preview: undefined, roomSnapshot: null, tableView: null, dealMatchId: null, selectedCardIds: [], banners: [], seatSignal: null, seq: 0 };
 }
 
 const STORAGE_TOKEN_KEY = 'gouji_guest_token';
 const STORAGE_NICK_KEY = 'gouji_guest_nickname';
+const STORAGE_AVATAR_KEY = 'gouji_guest_avatar';
+
+function savedAvatar(): number {
+  const raw = Number.parseInt(localStorage.getItem(STORAGE_AVATAR_KEY) ?? '', 10);
+  return Number.isInteger(raw) && raw >= 0 && raw < AVATAR_COUNT ? raw : 0;
+}
 
 function eventToBanner(ev: PublicGameEvent, view: PlayerTableView | null): Omit<BannerItem, 'id' | 'marks'> | null {
   const nameOf = (s: SeatIndex) => view ? tableName(view.seats[s]) : `${s + 1}号位`;
@@ -122,9 +135,10 @@ export function turnBanners(events: PublicGameEvent[], view: PlayerTableView): B
 
 export const useGameStore = create<GameStoreState>((set, get) => ({
   connected: false,
+  latencyMs: null,
   playerId: null,
   nickname: localStorage.getItem(STORAGE_NICK_KEY) ?? '',
-  avatar: 0,
+  avatar: savedAvatar(),
   token: localStorage.getItem(STORAGE_TOKEN_KEY),
   rooms: [],
   saves: [],
@@ -135,6 +149,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   selectedCardIds: [],
   errorMsg: null,
   banners: [],
+  seatSignal: null,
   muted: localStorage.getItem('gouji_muted') === '1',
 
   initConnection: () => {
@@ -145,8 +160,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       (msg: S2CMessage) => {
         switch (msg.type) {
           case 'auth:ok':
+            pendingActionKey = null;
             localStorage.setItem(STORAGE_TOKEN_KEY, msg.token);
             localStorage.setItem(STORAGE_NICK_KEY, msg.nickname);
+            localStorage.setItem(STORAGE_AVATAR_KEY, String(msg.avatar ?? 0));
             set({
               ...(msg.activeRoomId === get().roomSnapshot?.roomId ? {} : clearedRoom()),
               playerId: msg.playerId,
@@ -176,6 +193,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             break;
 
           case 'game:view_sync': {
+            pendingActionKey = null;
             const validIds = new Set(msg.view.myHand.map((c) => c.id));
             const before = get();
             // A reconnect can also have seq 0, but only a fresh deal carries ROUND_STARTED.
@@ -223,7 +241,32 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             break;
           }
 
+          case 'room:signal': {
+            const id = bannerSeq++;
+            const text = QUICK_SIGNALS[msg.signalId];
+            set({ seatSignal: { id, seat: msg.seat, text } });
+            setTimeout(() => {
+              if (get().seatSignal?.id === id) set({ seatSignal: null });
+            }, 2200);
+            break;
+          }
+
+          case 'pong': {
+            const sample = Math.max(1, Math.round(Date.now() - msg.ts));
+            if (Number.isFinite(sample) && sample < 60_000) {
+              const prev = get().latencyMs;
+              set({ latencyMs: prev === null ? sample : Math.round(prev * 0.3 + sample * 0.7) });
+            }
+            break;
+          }
+
           case 'error':
+            pendingActionKey = null;
+            if (msg.code === 'SESSION_REPLACED') {
+              wsClient?.disconnect();
+              set({ connected: false, latencyMs: null, errorMsg: msg.message });
+              break;
+            }
             set({ errorMsg: msg.message });
             setTimeout(() => {
               if (get().errorMsg === msg.message) set({ errorMsg: null });
@@ -233,15 +276,24 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       },
       (connected) => {
         pending = undefined;
-        set({ connected, ...(!connected && { banners: [] }) });
+        if (!connected) pendingActionKey = null;
+        set({ connected, ...(!connected && { banners: [], latencyMs: null }) });
         if (connected) {
-          const { nickname, token } = get();
+          wsClient?.pingNow();
+          const { nickname, token, avatar } = get();
           if (nickname && token) {
-            wsClient?.send({ type: 'auth:guest', nickname, token });
+            wsClient?.send({ type: 'auth:guest', nickname, avatar, token });
           }
         }
       }
     );
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && get().connected) {
+          wsClient?.pingNow();
+        }
+      });
+    }
     wsClient.connect();
   },
 
@@ -261,7 +313,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       presetId,
       botLevel,
       botTurnSeconds, seriesMode, solo, privateRoom,
-      customOverrides: customOverrides as Record<string, unknown> | undefined,
+      customOverrides: customOverrides as Extract<C2SMessage, { type: 'lobby:create_room' }>['customOverrides'],
     });
   },
 
@@ -298,6 +350,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   sendGameAction: (action) => {
     const { tableView, seq } = get();
     if (!tableView || tableView.soloPause?.paused) return;
+    const key = `${tableView.matchId}:${seq}`;
+    if (pendingActionKey === key) return;
+    pendingActionKey = key;
     wsClient?.send({
       type: 'game:action',
       matchId: tableView.matchId,
@@ -310,6 +365,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setPaused: (paused) => {
     const { tableView } = get();
     if (tableView?.soloPause) wsClient?.send({ type: 'game:set_paused', matchId: tableView.matchId, paused });
+  },
+  sendSignal: (signalId) => {
+    if (wsClient) {
+      wsClient.send({ type: 'room:signal', signalId });
+      return;
+    }
+    const view = get().tableView;
+    if (!view) return;
+    const id = bannerSeq++;
+    const text = QUICK_SIGNALS[signalId];
+    set({ seatSignal: { id, seat: view.viewerSeat, text } });
+    setTimeout(() => {
+      if (get().seatSignal?.id === id) set({ seatSignal: null });
+    }, 2200);
   },
 
   toggleCardSelection: (cardId) =>

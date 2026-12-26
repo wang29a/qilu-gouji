@@ -18,6 +18,7 @@ import '../components/Lobby/layout.css';
 import '../landscape.css';
 import '../components/Table/tableFocus.css';
 import '../components/Table/surface.css';
+import '../qilu-style.css';
 
 // Local playable layout preview. Keep the network client disconnected and start
 // on the same decision each time for side-by-side comparisons across devices.

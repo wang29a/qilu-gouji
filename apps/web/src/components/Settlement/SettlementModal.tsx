@@ -1,48 +1,113 @@
 import { Avatar } from '../Avatar.js';
 import { useRoundReview } from './RoundReview.js';
+import { ACHIEVEMENT_SEAL_GLYPHS } from '../Replay/career.js';
+import { settlementHeadline } from '../Replay/review.js';
 import { tableName } from '../Table/tableLabels.js';
 import { Dialog } from '../Dialog.js';
-import { SERIES_NAMES, RANK_LABELS, type PlayerTableView } from '@gouji/shared';
-import { Trophy } from 'lucide-react';
+import { ACHIEVEMENTS, SERIES_NAMES, RANK_LABELS, type PlayerTableView } from '@gouji/shared';
+import { useEffect, useRef } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 
 interface SettlementModalProps {
   view: PlayerTableView;
 }
 
+type ReviewTrigger = 'moment' | 'decision' | 'replay';
+
 export function SettlementModal({ view }: SettlementModalProps) {
   const { startNextRound, leaveRoom, saveExit, connected } = useGameStore();
   const review = useRoundReview(view.matchId, !!view.settlement);
   const room = useGameStore(s => s.roomSnapshot);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const momentRef = useRef<HTMLButtonElement>(null);
+  const decisionRef = useRef<HTMLButtonElement>(null);
+  const replayRef = useRef<HTMLButtonElement>(null);
+  const savedReturn = useRef<{ matchId: string; scrollTop: number; trigger: ReviewTrigger } | null>(null);
+  const wasDialogOpen = useRef(false);
+
   const s = view.settlement;
+  const dialogOpen = !!review.dialog;
+
+  useEffect(() => {
+    if (savedReturn.current && savedReturn.current.matchId !== view.matchId) {
+      savedReturn.current = null;
+    }
+  }, [view.matchId]);
+
+  useEffect(() => {
+    if (dialogOpen) {
+      wasDialogOpen.current = true;
+      return;
+    }
+    if (!wasDialogOpen.current) return;
+    wasDialogOpen.current = false;
+    const saved = savedReturn.current;
+    if (!saved || saved.matchId !== view.matchId) return;
+    const restore = () => {
+      if (bodyRef.current) bodyRef.current.scrollTop = saved.scrollTop;
+      const target = saved.trigger === 'decision'
+        ? decisionRef.current
+        : saved.trigger === 'moment'
+          ? momentRef.current
+          : replayRef.current;
+      target?.focus({ preventScroll: true });
+      if (bodyRef.current) bodyRef.current.scrollTop = saved.scrollTop;
+    };
+    restore();
+    const raf = window.requestAnimationFrame(restore);
+    return () => window.cancelAnimationFrame(raf);
+  }, [dialogOpen, view.matchId]);
+
   if (!s || view.phase !== 'ROUND_END') return null;
 
   if (review.dialog) return review.dialog;
   const moment = review.moment;
+  const decision = review.decision;
   const myTeam = view.seats[view.viewerSeat].team;
   const series = view.series;
   const complete = series?.result != null;
-  const didWin = (series?.result ?? s.winningTeam) === myTeam;
+  const roundWon = s.winningTeam === myTeam;
   const net = series ? series.netA * (myTeam === 0 ? 1 : -1) : 0;
-  const title = series?.result === 'draw' ? '全场平局' : series?.result === 0 ? '甲联邦夺冠' : '乙联邦夺冠';
+  const headline = settlementHeadline(view);
+  const connectedHumans = room?.seats.filter(p => p.playerId !== null && !p.isBot && p.connected) ?? [];
+  const multiHuman = connectedHumans.length >= 2;
+  const myReady = multiHuman && !!room?.seats[view.viewerSeat]?.ready;
+  const readyCount = multiHuman ? connectedHumans.filter(p => p.ready).length : 0;
+  const nextLabel = complete ? '再赛一场' : series?.mode === 'free' ? '再来一局' : '下一局';
+  const nextButtonText = myReady
+    ? `已准备 (${readyCount}/${connectedHumans.length})`
+    : multiHuman && readyCount > 0
+      ? `${nextLabel} (${readyCount}/${connectedHumans.length})`
+      : nextLabel;
+
+  const openFrom = (trigger: ReviewTrigger, open: () => void) => {
+    savedReturn.current = {
+      matchId: view.matchId,
+      scrollTop: bodyRef.current?.scrollTop ?? 0,
+      trigger,
+    };
+    open();
+  };
 
   return (
     <Dialog label="本局战报">
-      <div className="round-report max-h-[92dvh] w-full max-w-2xl flex flex-col rounded-2xl border border-slate-700 bg-slate-900 p-4 sm:p-6 shadow-2xl">
-        <div className="report-body">
-          <div className="report-title flex items-center justify-between border-b border-slate-800 pb-4">
+      <div className="round-report max-h-[92dvh] w-full max-w-2xl flex flex-col p-4 sm:p-6">
+        <div ref={bodyRef} className="report-body">
+          <div className="report-title flex items-center justify-between border-b pb-4">
             <div className="flex items-center gap-3">
               <div
-                className={`rounded-xl p-2.5 ${
-                  didWin ? 'bg-amber-500/20 text-amber-400' : 'bg-slate-800 text-slate-400'
-                }`}
+                data-round-won={roundWon}
+                className={roundWon ? 'text-amber-400' : 'text-slate-400'}
               >
-                <Trophy className="h-6 w-6" />
+                <span className="seal-glyph" aria-hidden="true">{roundWon ? '胜' : '局'}</span>
               </div>
               <div>
-                <h2 className="text-base sm:text-xl font-black text-white">
-                  {complete ? <>{title}<br/><small>第 {s.roundNumber} 局 · </small></> : '第 ' + s.roundNumber + ' 局 · '}{s.winningTeam === 0 ? '甲联邦' : '乙联邦'}胜
+                <h2 className="text-base sm:text-xl font-black">
+                  {headline.main}
                 </h2>
+                {headline.seriesLine && (
+                  <p className="mt-0.5 text-xs font-semibold">{headline.seriesLine}</p>
+                )}
               </div>
             </div>
           </div>
@@ -63,9 +128,41 @@ export function SettlementModal({ view }: SettlementModalProps) {
             </div>}
           </section>}
 
-          {moment && <button className="report-moment" onClick={() => review.show(moment.index)}>
-            <strong>关键一手</strong><span>{moment.text}</span><b>第 {moment.index} 步 ›</b>
-          </button>}
+          {review.badges.length > 0 && (
+            <div className="report-achievements" aria-label="本局达成成就">
+              <div className="report-ach-head">
+                <span className="jinshi-seal jinshi-seal-sm" data-unlocked="true" aria-hidden="true">印</span>
+                <strong>本局达成金石印</strong>
+              </div>
+              <div className="report-badge-list">
+                {review.badges.map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className="report-badge-chip"
+                    title={ACHIEVEMENTS[key][1]}
+                    onClick={() => openFrom('replay', () => review.show())}
+                  >
+                    <span className="jinshi-seal jinshi-seal-sm" data-unlocked="true" aria-hidden="true">
+                      {ACHIEVEMENT_SEAL_GLYPHS[key]}
+                    </span>
+                    <b>{ACHIEVEMENTS[key][0]}</b>
+                    <span>{ACHIEVEMENTS[key][1]}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(moment || decision) && <div className="report-moments">
+            {moment && <button ref={momentRef} type="button" className="report-moment" onClick={() => openFrom('moment', () => review.show(moment.index))}>
+              <strong>本局关键一手</strong><span>{moment.text}</span><b>第 {moment.index} 步 ›</b>
+            </button>}
+            {decision && <div className="report-decision">
+              <div><strong>我的一次决定</strong><span>{decision.text}</span></div>
+              <button ref={decisionRef} type="button" className="secondary" onClick={() => openFrom('decision', () => review.tryDecision(decision.stepIndex))}>换一手试试</button>
+            </div>}
+          </div>}
           <div className="report-ranks mt-3">
             {[myTeam, 1 - myTeam].map(team => <section key={team}>
               <h3>{team === myTeam ? '我方联邦' : '对方联邦'}<small>{team === 0 ? '甲' : '乙'}</small></h3>
@@ -86,11 +183,11 @@ export function SettlementModal({ view }: SettlementModalProps) {
 
 
           {!complete && s.nextTributes.length > 0 && (
-            <div className="report-dues mt-4 rounded-xl bg-slate-800/70 p-3 text-xs text-slate-300">
-              <div className="mb-1 font-bold text-amber-300">下局应贡 · 王和 2 交完即止</div>
+            <div className="report-dues mt-4 p-3 text-xs">
+              <div className="mb-1 font-bold">下局应贡 · 实交以开局手牌为准，王和 2 交完即止</div>
               <div className="flex flex-wrap gap-2">
                 {s.nextTributes.map((t, idx) => (
-                  <span key={idx} className="break-all rounded bg-slate-900 px-2 py-1">
+                  <span key={idx} className="break-all px-2 py-1">
                     {tableName(view.seats[t.fromSeat])} → {tableName(view.seats[t.toSeat])} · {({ LUO: '落', DIAN: '点', SHAO: '烧', MEN: '闷' })[t.reason]}贡×{t.count}
                   </span>
                 ))}
@@ -100,7 +197,7 @@ export function SettlementModal({ view }: SettlementModalProps) {
 
         </div>
         <div className="report-actions">
-          <button type="button" onClick={() => review.show()} className="secondary">本局复盘</button>
+          <button ref={replayRef} type="button" onClick={() => openFrom('replay', () => review.show())} className="secondary">本局复盘</button>
           <button
             type="button"
             disabled={!connected}
@@ -111,11 +208,11 @@ export function SettlementModal({ view }: SettlementModalProps) {
           </button>
           <button
             type="button"
-            disabled={!connected}
+            disabled={!connected || myReady}
             onClick={startNextRound}
             className="gold"
           >
-            {complete ? '再赛一场' : series?.mode === 'free' ? '再来一局' : '下一局'}
+            {nextButtonText}
           </button>
         </div>
       </div>

@@ -110,7 +110,17 @@ export function projectStateForSeat(
       returnedCount: t.returnedCards.length,
     })),
     buyThreeRecords: state.buyThreeRecords,
-    tributeRecords: state.tributeRecords,
+    tributeRecords: state.tributeRecords.map((t) => {
+      const revealReturn =
+        state.phase === 'ROUND_END' || viewerSeat === t.fromSeat || viewerSeat === t.toSeat;
+      if (revealReturn) return t;
+      return {
+        ...t,
+        returnCards: [],
+        returnCount: t.returnCards.length,
+      };
+    }),
+    playedRanks: { ...state.playedRanks },
     allowedActions: getAllowedActionsForSeat(state, viewerSeat),
     deadlineMs,
     settlement: state.settlement,

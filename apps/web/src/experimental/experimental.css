@@ -1,0 +1,1161 @@
+/* ============================================================================
+   PixiJS Experimental Table · 「齐鲁三品木筹与铜格联签」 Unified Button & HUD System
+   - Unbroken 8-sided 45° chamfered border ring (::before / ::after dual polygon)
+     matching PixiJS canvas plaques pixel-for-pixel with zero corner gaps.
+   - 3-Tier Artifact Hierarchy across ALL of .exp-shell (Table, Popovers, Lobby,
+     Waiting Room, Settlement, Replay & Rule Drawer):
+       Tier 1 · 主令印筹 (.gold / .burn-command / primary actions)
+       Tier 2 · 副令木筹 (.table-secondary / .secondary / .trustee-control / hand tools)
+       Tier 3 · 联排铜格镶签 (joined top strips / segmented switches / speed bars)
+   - Strict Geometry Lock: preserves exact actionH / topH / zero-overlap invariants.
+   ============================================================================ */
+
+.exp-shell {
+  --exp-serif: "Songti SC", "STSong", "Kaiti SC", "STKaiti", Georgia, serif;
+  --exp-cut: 5px;
+  --exp-b: 1.2px;
+  --exp-oct: polygon(
+    var(--exp-cut) 0, calc(100% - var(--exp-cut)) 0,
+    100% var(--exp-cut), 100% calc(100% - var(--exp-cut)),
+    calc(100% - var(--exp-cut)) 100%, var(--exp-cut) 100%,
+    0 calc(100% - var(--exp-cut)), 0 var(--exp-cut)
+  );
+  --exp-ring: polygon(
+    var(--exp-cut) 0, calc(100% - var(--exp-cut)) 0,
+    100% var(--exp-cut), 100% calc(100% - var(--exp-cut)),
+    calc(100% - var(--exp-cut)) 100%, var(--exp-cut) 100%,
+    0 calc(100% - var(--exp-cut)), 0 var(--exp-cut),
+    var(--exp-cut) 0,
+    calc(var(--exp-cut) + 0.5px) var(--exp-b),
+    var(--exp-b) calc(var(--exp-cut) + 0.5px),
+    var(--exp-b) calc(100% - var(--exp-cut) - 0.5px),
+    calc(var(--exp-cut) + 0.5px) calc(100% - var(--exp-b)),
+    calc(100% - var(--exp-cut) - 0.5px) calc(100% - var(--exp-b)),
+    calc(100% - var(--exp-b)) calc(100% - var(--exp-cut) - 0.5px),
+    calc(100% - var(--exp-b)) calc(var(--exp-cut) + 0.5px),
+    calc(100% - var(--exp-cut) - 0.5px) var(--exp-b),
+    calc(var(--exp-cut) + 0.5px) var(--exp-b)
+  );
+}
+
+.exp-shell.playing::before,
+.exp-shell.playing::after {
+  display: none;
+}
+
+.exp-table-layout {
+  position: relative;
+  width: 100vw;
+  height: 100dvh;
+  overflow: clip;
+  display: block;
+}
+
+.exp-canvas-host {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.exp-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* ----------------------------------------------------------------------------
+   1. Scroll Header Colophon & Joined Bronze-Inlaid Lacquer Strips (Tier 3)
+   ---------------------------------------------------------------------------- */
+.exp-shell.playing .exp-table-layout .exp-tools {
+  position: relative;
+  z-index: 12;
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  background: var(--hud-top-wash) !important;
+  border-bottom: none !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+.exp-tools .table-preferences {
+  margin-left: auto;
+}
+
+.exp-title-colophon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.exp-title-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  font-style: normal;
+  font-family: "STKaiti", "Kaiti SC", "Songti SC", serif;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff6e3;
+  background: #b83324;
+  border: 1px solid #f2ca7e;
+  box-shadow: inset 0 0 0 1px rgba(255, 240, 204, 0.45), 0 1px 4px rgba(20, 8, 6, 0.35);
+}
+
+/* Joined bronze-inlaid lacquer strips with unbroken 8-sided outer rim */
+.exp-tools .table-session,
+.exp-tools .table-preferences {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  --exp-cut: 4px;
+  background: var(--hud-bg-strong);
+  border: none !important;
+  box-shadow: none !important;
+  clip-path: var(--exp-oct);
+}
+
+.exp-tools .table-session::after,
+.exp-tools .table-preferences::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: var(--hud-border);
+  clip-path: var(--exp-ring);
+}
+
+.exp-shell.playing .exp-tools :is(.table-session, .table-preferences) > :is(button, a, .exp-latency) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: none !important;
+  border-right: 1px solid rgba(213, 162, 83, 0.34) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--hud-ink) !important;
+  box-shadow: none !important;
+  font-family: var(--exp-serif);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.exp-tools .table-preferences > .exp-latency {
+  cursor: default;
+  gap: 5px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  color: var(--hud-muted);
+}
+
+.exp-tools .table-preferences > .exp-latency b {
+  font-weight: 700;
+  color: var(--hud-ink);
+}
+
+.exp-tools .table-preferences > .exp-latency i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #2e9e73;
+  box-shadow: 0 0 5px rgba(46, 158, 115, 0.65);
+}
+
+.exp-tools .table-preferences > .exp-latency[data-tier="fair"] i {
+  background: #d99b38;
+  box-shadow: 0 0 5px rgba(217, 155, 56, 0.65);
+}
+
+.exp-tools .table-preferences > .exp-latency[data-tier="slow"] i {
+  background: #cf4532;
+  box-shadow: 0 0 5px rgba(207, 69, 50, 0.7);
+}
+
+.exp-tools .table-preferences > .exp-latency[data-tier="slow"] b {
+  color: var(--hud-rival);
+}
+
+.exp-tools .table-session > :is(button, a):last-child,
+.exp-tools .table-preferences > :is(button, a):last-child {
+  border-right: none !important;
+}
+
+.exp-shell.playing .exp-tools :is(.table-session, .table-preferences) > :is(button, a):hover {
+  background: var(--hud-bg-hover) !important;
+  color: var(--hud-accent) !important;
+}
+
+/* Unify shared ThemeSwitch & SoundSettings icons inside .exp-shell to square bronze-fret strokes */
+.exp-tools .table-preferences > button[aria-label="场景与动效"] svg,
+.exp-tools .table-preferences > button[aria-label="声音设置"] svg {
+  display: none !important;
+}
+
+.exp-tools .table-preferences > button[aria-label="场景与动效"]::after,
+.exp-tools .table-preferences > button[aria-label="声音设置"]::after {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  background-color: currentColor;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 14px 14px;
+  mask-size: 14px 14px;
+}
+
+.exp-tools .table-preferences > button[aria-label="场景与动效"]::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='square' stroke-linejoin='miter'%3E%3Cpath d='M2.5 2.5h11v11h-11z'/%3E%3Cpath d='M3 11.8L6.6 7.2l2.6 3.1 1.6-2 2.2 3.5'/%3E%3Cpath d='M10.5 5h1.2v1.2h-1.2z' fill='%23000' stroke='none'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='square' stroke-linejoin='miter'%3E%3Cpath d='M2.5 2.5h11v11h-11z'/%3E%3Cpath d='M3 11.8L6.6 7.2l2.6 3.1 1.6-2 2.2 3.5'/%3E%3Cpath d='M10.5 5h1.2v1.2h-1.2z' fill='%23000' stroke='none'/%3E%3C/svg%3E");
+}
+
+.exp-tools .table-preferences > button[aria-label="声音设置"]::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='square' stroke-linejoin='miter'%3E%3Cpath d='M3.8 6v4.5M8 3.2v9.6M12.2 6v4.5M2.5 13h11'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='square' stroke-linejoin='miter'%3E%3Cpath d='M3.8 6v4.5M8 3.2v9.6M12.2 6v4.5M2.5 13h11'/%3E%3C/svg%3E");
+}
+
+.exp-tools .exp-formal-link {
+  color: var(--hud-accent) !important;
+}
+
+.exp-tools .table-session .story-controls {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 0;
+  border: none;
+  border-right: 1px solid rgba(213, 162, 83, 0.34);
+  background: transparent;
+  padding: 0 2px;
+  gap: 2px;
+}
+
+.exp-tools .table-session .story-controls button {
+  min-height: 24px;
+  border-radius: 0 !important;
+  font-family: var(--exp-serif);
+}
+
+.exp-tools .exp-exit-btn {
+  padding-inline: 8px;
+}
+
+.exp-tools .turn-guide {
+  font-family: var(--exp-serif);
+}
+
+.exp-tools .turn-guide .turn-line {
+  position: relative;
+  --exp-cut: 4px;
+  padding: 3px 12px;
+  background: var(--hud-bg-strong);
+  border: none !important;
+  box-shadow: none !important;
+  clip-path: var(--exp-oct);
+  font-family: var(--exp-serif);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.exp-tools .turn-guide .turn-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--hud-border);
+  clip-path: var(--exp-ring);
+}
+
+.exp-tools .turn-guide[data-mine="true"] .turn-line::after {
+  background: var(--bronze-ochre);
+}
+
+.exp-tools .turn-guide .event-line:not(:empty) {
+  position: relative;
+  --exp-cut: 4px;
+  border-radius: 0;
+  border: none;
+  clip-path: var(--exp-oct);
+  font-family: var(--exp-serif);
+}
+
+.exp-tools .turn-guide .event-line:not(:empty)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: rgba(213, 162, 83, 0.55);
+  clip-path: var(--exp-ring);
+}
+
+/* ----------------------------------------------------------------------------
+   2. Action Bar · Unified Levelled Woodblock Tallies (Tier 1 & Tier 2)
+   Single fixed-height strip locked strictly between arenaBottom and handArea.y.
+   ---------------------------------------------------------------------------- */
+.exp-shell.playing .exp-table-layout .exp-controls {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--exp-controls-bottom, 210px);
+  height: var(--exp-controls-h, 40px);
+  z-index: 10;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 0 clamp(8px, 1.5vw, 18px) 0 var(--exp-self-right, 96px);
+  background: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  pointer-events: none;
+}
+
+.exp-shell.playing .exp-table-layout .exp-controls::before,
+.exp-shell.playing .exp-table-layout .exp-controls::after {
+  display: none;
+}
+
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions,
+.exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar {
+  pointer-events: auto;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  height: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 7px;
+  padding: 0;
+  min-height: 0;
+}
+
+/* Shared unbroken 8-sided woodblock tally grammar across play-actions & hand-toolbar.
+   High-specificity prefix cleanly isolates from legacy large.css / tableFocus.css / surface.css rules. */
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions button,
+.exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar button {
+  position: relative;
+  isolation: isolate;
+  --exp-cut: 5px;
+  --exp-b: 1.2px;
+  --btn-stroke: var(--hud-border);
+  flex: 0 0 auto;
+  flex-grow: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  min-height: 30px;
+  min-width: 58px;
+  padding: 0 13px;
+  font-family: var(--exp-serif);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1;
+  white-space: nowrap;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  clip-path: var(--exp-oct);
+  background: var(--hud-bg-strong) !important;
+  color: var(--hud-ink) !important;
+  transition: transform 110ms var(--ease-silk), background-color 130ms ease, color 130ms ease, filter 130ms ease;
+}
+
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions button::before,
+.exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: var(--btn-stroke);
+  clip-path: var(--exp-ring);
+}
+
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions button:enabled:active,
+.exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar button:enabled:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+/* Tier 1 · Primary Gilded Command Tally (matte Qilu gold leaf, unbroken bright-gold rim) */
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions :is(.gold, .burn-command) {
+  min-width: 72px;
+  padding-inline: 16px;
+}
+
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions .gold:enabled {
+  --exp-b: 1.35px;
+  --btn-stroke: #fbe3ab;
+  background: linear-gradient(180deg, #e8c074 0%, #cf9d48 100%) !important;
+  color: #1e1204 !important;
+  font-weight: 800;
+}
+
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions .gold:enabled:hover {
+  filter: brightness(1.06);
+}
+
+/* Tier 1 · Fire / Burn Command Tally (matte carved cinnabar seal) */
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions .burn-command:enabled {
+  --exp-b: 1.35px;
+  --btn-stroke: #f2ca7e;
+  background: linear-gradient(180deg, #c23928 0%, #9f2619 100%) !important;
+  color: #fff6e3 !important;
+  font-weight: 800;
+}
+
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions .burn-command:enabled:hover {
+  filter: brightness(1.07);
+}
+
+/* Disabled Resting Tally: crisp matte plaque matching family, never a blurry ghost */
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions button:disabled:not([data-issue]) {
+  --exp-b: 1.1px;
+  --btn-stroke: var(--hud-disabled-border);
+  background: var(--hud-disabled-bg) !important;
+  color: var(--hud-disabled-ink) !important;
+  opacity: 1;
+}
+
+/* Selection Issue Tally (还差 1 张 / 多选 1 张) */
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions button[data-issue] {
+  --btn-stroke: #d95845;
+  background: #3e1b17 !important;
+  color: #f8ece4 !important;
+  opacity: 1;
+}
+
+/* Tier 2 · Secondary & Trustee Tallies */
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions .table-secondary:enabled:hover,
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions .trustee-control:enabled:hover,
+.exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar button:enabled:hover {
+  --btn-stroke: var(--bronze-ochre);
+  background: var(--hud-bg-hover) !important;
+  color: var(--hud-accent) !important;
+}
+
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions .trustee-control[aria-pressed="true"] {
+  --btn-stroke: #f2ca7e;
+  background: #8a261b !important;
+  color: #fff6e3 !important;
+}
+
+/* Hand Margin Annotation Slip (same height & closed 8-sided bronze rim on desktop) */
+.exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 7px;
+  padding: 0;
+  white-space: nowrap;
+  font-family: var(--exp-serif);
+}
+
+.exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar > div {
+  margin: 0;
+  gap: 7px;
+  flex-wrap: nowrap;
+  background: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0;
+}
+
+.exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar .exp-gouji-btn {
+  --btn-stroke: var(--bronze-ochre);
+  color: var(--hud-accent) !important;
+}
+
+.exp-spectator-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 12;
+}
+
+/* ----------------------------------------------------------------------------
+   3. Global .exp-shell Button Unification (Lobby, Waiting Room, Popovers & Modals)
+   Scoping to .exp-shell leaves formal `/` completely untouched.
+   ---------------------------------------------------------------------------- */
+.exp-shell :is(
+  .club-header .utility,
+  .club-header .theme-icon,
+  .club-header .connection:not(:has(.sr-only:only-child)),
+  .lobby-home .room-tools > :is(.room-create, .secondary),
+  .lobby-home .resume-game,
+  .public-room .room-create,
+  .waiting-room :is(.gold, .secondary),
+  .round-report .report-actions :is(.gold, .secondary),
+  .round-report .report-decision button,
+  .round-report .report-moment,
+  .round-report .report-badge-chip,
+  .room-form .room-submit :is(.gold, .secondary),
+  .join-panel :is(.gold, .secondary),
+  .save-book .secondary,
+  .rule-drawer .secondary,
+  .rule-drawer .drawer-tabs button,
+  .rule-drawer .signal-btn,
+  .invitation .gold,
+  .review-shell :is(.primary, .secondary, .review-start),
+  .review-shell .practice-actions button,
+  .review-shell .practice-nav button,
+  .review-shell .daily-history,
+  .review-shell .puzzle-filters button,
+  .review-shell .career-tabs button,
+  .review-shell .career-range button,
+  .review-shell .equip-btn,
+  .review-shell .record-badges > button,
+  .court-book footer div button,
+  .watch-bar .watch-toggle,
+  .watch-bar .secondary,
+  .watch-speed button
+) {
+  position: relative;
+  isolation: isolate;
+  --exp-cut: 5px;
+  --exp-b: 1.2px;
+  --btn-stroke: var(--hud-border);
+  font-family: var(--exp-serif);
+  letter-spacing: 0.04em;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  clip-path: var(--exp-oct);
+}
+
+.exp-shell :is(
+  .club-header .utility,
+  .club-header .theme-icon,
+  .lobby-home .room-tools > :is(.room-create, .secondary),
+  .lobby-home .resume-game,
+  .public-room .room-create,
+  .waiting-room :is(.gold, .secondary),
+  .round-report .report-actions :is(.gold, .secondary),
+  .round-report .report-decision button,
+  .round-report .report-moment,
+  .round-report .report-badge-chip,
+  .room-form .room-submit :is(.gold, .secondary),
+  .join-panel :is(.gold, .secondary),
+  .save-book .secondary,
+  .rule-drawer .secondary,
+  .rule-drawer .drawer-tabs button,
+  .rule-drawer .signal-btn,
+  .invitation .gold,
+  .review-shell :is(.primary, .secondary, .review-start),
+  .review-shell .practice-actions button,
+  .review-shell .practice-nav button,
+  .review-shell .daily-history,
+  .review-shell .puzzle-filters button,
+  .review-shell .career-tabs button,
+  .review-shell .career-range button,
+  .review-shell .equip-btn,
+  .review-shell .record-badges > button,
+  .court-book footer div button,
+  .watch-bar .watch-toggle,
+  .watch-bar .secondary,
+  .watch-speed button
+)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: var(--btn-stroke);
+  clip-path: var(--exp-ring);
+}
+
+.exp-shell .club-header .connection:not(:has(.sr-only:only-child)) {
+  --exp-cut: 4px;
+}
+
+.exp-shell .club-header .connection:not(:has(.sr-only:only-child))::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: var(--btn-stroke);
+  clip-path: var(--exp-ring);
+}
+
+.exp-shell :is(.gold, .public-room .room-create):enabled {
+  --btn-stroke: #fbe3ab;
+  background: linear-gradient(180deg, #e8c074 0%, #cf9d48 100%) !important;
+  color: #1e1204 !important;
+  font-weight: 800;
+}
+
+.exp-shell :is(.round-report, .room-form, .join-panel, .save-book, .rule-drawer, .review-shell) .secondary,
+.exp-shell :is(.review-shell .career-tabs button, .review-shell .career-range button, .review-shell .practice-nav button, .review-shell .daily-history, .review-shell .puzzle-filters button, .review-shell .equip-btn, .rule-drawer .drawer-tabs button, .rule-drawer .signal-btn, .round-report .report-badge-chip, .court-book footer div button) {
+  --exp-cut: 4px;
+  --btn-stroke: var(--scroll-border);
+}
+
+.exp-shell .review-shell :is(.primary, .review-start):enabled {
+  --btn-stroke: #fbe3ab;
+  background: linear-gradient(180deg, #e8c074 0%, #cf9d48 100%) !important;
+  color: #1e1204 !important;
+  font-weight: 800;
+}
+
+.exp-shell :is(.review-shell .career-tabs, .review-shell .career-range, .review-shell .puzzle-filters, .review-shell .practice-actions, .rule-drawer .drawer-tabs, .court-book footer div) button[aria-pressed="true"] {
+  --btn-stroke: var(--bronze-bright);
+  background: var(--pine-lacquer) !important;
+  color: var(--xuan-paper) !important;
+}
+
+:root[data-paper="scene"][data-theme="night"] .exp-shell :is(.review-shell .career-tabs, .review-shell .career-range, .review-shell .puzzle-filters, .review-shell .practice-actions, .rule-drawer .drawer-tabs, .court-book footer div) button[aria-pressed="true"] {
+  --btn-stroke: #fbe3ab;
+  background: linear-gradient(180deg, #e8c074 0%, #cf9d48 100%) !important;
+  color: #1e1204 !important;
+}
+
+.exp-shell .review-shell .equip-btn[aria-pressed="true"] {
+  --btn-stroke: #f2ca7e;
+  background: linear-gradient(180deg, #c23928 0%, #9f2619 100%) !important;
+  color: #fff6e3 !important;
+}
+
+.exp-shell :is(.scene-menu > div button, #audio-settings > div button, .room-form .choice-btn) {
+  border-radius: 0 !important;
+  font-family: var(--exp-serif);
+  --exp-cut: 3px;
+  clip-path: var(--exp-oct);
+}
+
+.exp-shell .watch-speed {
+  border-radius: 0;
+  gap: 3px;
+  border: none;
+}
+
+.exp-shell .watch-speed button {
+  --exp-cut: 4px;
+}
+
+.exp-shell .watch-speed button[aria-pressed="true"] {
+  --btn-stroke: #fbe3ab;
+  background: linear-gradient(180deg, #e8c074 0%, #cf9d48 100%) !important;
+  color: #1e1204 !important;
+}
+
+.exp-shell .watch-bar {
+  font-family: var(--exp-serif);
+  border-top: 1px solid var(--hud-border);
+}
+
+/* ----------------------------------------------------------------------------
+   3B. Renew Edition Out-of-Game & Scroll-Modal Craftsmanship Unification
+   Strictly scoped to .exp-shell so Classic mode stays 100% untouched.
+   ---------------------------------------------------------------------------- */
+
+/* Full-app 8-sided brocade-mounted avatars matching PixiJS table portraits */
+.exp-shell .avatar {
+  position: relative;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  --exp-cut: 4.5px;
+  --exp-b: 1.25px;
+  clip-path: var(--exp-oct);
+}
+
+.exp-shell .avatar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: var(--bronze-ochre);
+  clip-path: var(--exp-ring);
+}
+
+.exp-shell :is(.profile-link .avatar, .profile-identity > .avatar, .career-player .avatar) {
+  --exp-cut: 6px;
+  --exp-b: 1.4px;
+}
+
+/* ClubHeader Edition Toggle & Rectilinear Woodblock Icons */
+.exp-shell .edition-switch {
+  position: relative;
+  isolation: isolate;
+  --exp-cut: 4px;
+  --exp-b: 1.2px;
+  padding: 0;
+  gap: 0;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: var(--hud-bg-strong);
+  clip-path: var(--exp-oct);
+}
+
+.exp-shell .edition-switch::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: var(--hud-border);
+  clip-path: var(--exp-ring);
+}
+
+.exp-shell .edition-switch button {
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 0;
+  font-family: var(--exp-serif);
+  font-size: 13px;
+  color: var(--hud-ink);
+  border-right: 1px solid rgba(213, 162, 83, 0.32);
+}
+
+.exp-shell .edition-switch button:last-child {
+  border-right: none;
+}
+
+.exp-shell .edition-switch button[aria-pressed="true"] {
+  background: linear-gradient(180deg, #e8c074 0%, #cf9d48 100%);
+  color: #1e1204;
+  font-weight: 800;
+}
+
+.exp-shell .club-header :is(button[title="静音"], button[title="开启声音"], button.theme-switch, button:has(> svg.lucide-book-open)) svg {
+  display: none !important;
+}
+
+.exp-shell .club-header :is(button[title="静音"], button[title="开启声音"], button.theme-switch, button:has(> svg.lucide-book-open))::after {
+  content: "";
+  display: block;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  order: -1;
+  background-color: currentColor;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 15px 15px;
+  mask-size: 15px 15px;
+}
+
+.exp-shell .club-header button[title="静音"]::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='square' stroke-linejoin='miter'%3E%3Cpath d='M2.5 6h2.8L8.5 3.2v9.6L5.3 10H2.5z'/%3E%3Cpath d='M11 5.5l1.5 1.5v2L11 10.5M13 3.5l1.5 1.5v6L13 12.5'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='square' stroke-linejoin='miter'%3E%3Cpath d='M2.5 6h2.8L8.5 3.2v9.6L5.3 10H2.5z'/%3E%3Cpath d='M11 5.5l1.5 1.5v2L11 10.5M13 3.5l1.5 1.5v6L13 12.5'/%3E%3C/svg%3E");
+}
+
+.exp-shell .club-header button[title="开启声音"]::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='square' stroke-linejoin='miter'%3E%3Cpath d='M2.5 6h2.8L8.5 3.2v9.6L5.3 10H2.5z'/%3E%3Cpath d='M11 5.5l3 5M14 5.5l-3 5'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='square' stroke-linejoin='miter'%3E%3Cpath d='M2.5 6h2.8L8.5 3.2v9.6L5.3 10H2.5z'/%3E%3Cpath d='M11 5.5l3 5M14 5.5l-3 5'/%3E%3C/svg%3E");
+}
+
+.exp-shell .club-header button.theme-switch::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='square' stroke-linejoin='miter'%3E%3Cpath d='M2.5 2.5h11v11h-11z'/%3E%3Cpath d='M3 11.8L6.6 7.2l2.6 3.1 1.6-2 2.2 3.5'/%3E%3Cpath d='M10.5 5h1.2v1.2h-1.2z' fill='%23000' stroke='none'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='square' stroke-linejoin='miter'%3E%3Cpath d='M2.5 2.5h11v11h-11z'/%3E%3Cpath d='M3 11.8L6.6 7.2l2.6 3.1 1.6-2 2.2 3.5'/%3E%3Cpath d='M10.5 5h1.2v1.2h-1.2z' fill='%23000' stroke='none'/%3E%3C/svg%3E");
+}
+
+.exp-shell .club-header button:has(> svg.lucide-book-open)::after {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='square' stroke-linejoin='miter'%3E%3Cpath d='M2.5 2.5h11v11h-11z'/%3E%3Cpath d='M6 2.5v11M8.5 5.5h2.5M8.5 8.5h2.5'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='square' stroke-linejoin='miter'%3E%3Cpath d='M2.5 2.5h11v11h-11z'/%3E%3Cpath d='M6 2.5v11M8.5 5.5h2.5M8.5 8.5h2.5'/%3E%3C/svg%3E");
+}
+
+/* Lobby Hall: Carved Cinnabar Seals & Chamfered Index Bar */
+.exp-shell :is(.hall-title small, .scene-inscription small) {
+  border-radius: 1px !important;
+}
+
+.exp-shell .lobby-home .hall-links {
+  position: relative;
+  isolation: isolate;
+  --exp-cut: 6px;
+  --exp-b: 1.15px;
+  padding: 6px 10px;
+  background: var(--hud-bg);
+  clip-path: var(--exp-oct);
+  font-family: var(--exp-serif);
+}
+
+.exp-shell .lobby-home .hall-links::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: var(--hud-border);
+  clip-path: var(--exp-ring);
+}
+
+.exp-shell .lobby-home .public-room {
+  position: relative;
+  isolation: isolate;
+  --exp-cut: 5px;
+  --exp-b: 1.15px;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  clip-path: var(--exp-oct);
+  font-family: var(--exp-serif);
+}
+
+.exp-shell .lobby-home .public-room::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: var(--hud-border);
+  clip-path: var(--exp-ring);
+}
+
+/* Waiting Room: Borderless Landscape + Octagonal Six-Seat Woodblock Plaques */
+.exp-shell .seating-plan .corner-fret {
+  display: none !important;
+}
+
+.exp-shell .seating-plan button.waiting-seat {
+  position: relative;
+  isolation: isolate;
+  --exp-cut: 6px;
+  --exp-b: 1.25px;
+  --btn-stroke: var(--hud-border);
+  border: none !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  clip-path: var(--exp-oct);
+  font-family: var(--exp-serif);
+}
+
+.exp-shell .seating-plan button.waiting-seat::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: var(--btn-stroke);
+  clip-path: var(--exp-ring);
+}
+
+.exp-shell .seating-plan button.waiting-seat[data-ally="true"] {
+  --btn-stroke: var(--bronze-ochre);
+}
+
+.exp-shell .seating-plan button.waiting-seat[data-pos="3"] {
+  --btn-stroke: #cf5946;
+}
+
+[data-theme="day"] .exp-shell .seating-plan button.waiting-seat[data-pos="3"] {
+  --btn-stroke: #9c2b1e;
+}
+
+.exp-shell .seating-plan button.waiting-seat[data-pos="0"] {
+  --exp-b: 1.8px;
+  --btn-stroke: var(--bronze-bright);
+}
+
+[data-theme="day"] .exp-shell .seating-plan button.waiting-seat[data-pos="0"] {
+  --btn-stroke: #9e6b20;
+}
+
+.exp-shell .seating-plan button.waiting-seat[data-vacant="true"] {
+  --exp-b: 1.1px;
+  --btn-stroke: rgba(213, 162, 83, 0.44);
+  background: var(--hud-bg);
+}
+
+[data-theme="day"] .exp-shell .seating-plan button.waiting-seat[data-vacant="true"] {
+  --btn-stroke: rgba(168, 124, 54, 0.52);
+}
+
+.exp-shell .seating-plan .vacant-mark {
+  border-radius: 0 !important;
+  border-style: solid !important;
+}
+
+.exp-shell .seat-portrait .seat-number {
+  border-radius: 1px !important;
+  font-family: var(--exp-serif);
+}
+
+.exp-shell :is(.wait-heading, .wait-invite, .wait-footer) {
+  font-family: var(--exp-serif);
+}
+
+/* Scroll Modals, Settlement & Replay: Square Song Book-Leaf Borders & Serif Hierarchy */
+.exp-shell :is(.scene-menu, .court-book, .overlay .round-report, .review-shell, .room-form, .save-book, .join-panel, .rule-book, .rule-drawer, .invitation, #audio-settings) {
+  border-radius: 2px !important;
+  font-family: var(--exp-serif);
+}
+
+.exp-shell :is(.round-report .scorecard, .round-report .score-teams > div, .round-report .report-decision, .round-report .report-dues, .round-report .report-achievements, .puzzle-card, .milestone-card, .ach-card, .advisor-strip, .ledger-section, .ledger-cell, .ledger-iron) {
+  border-radius: 2px !important;
+}
+
+/* ----------------------------------------------------------------------------
+   4. Mobile Portrait: thumb-friendly fixed-height 2-row dock right of self seat
+   ---------------------------------------------------------------------------- */
+@media (max-width: 760px) and (orientation: portrait) {
+  .exp-shell.playing .exp-tools .table-identity {
+    display: none;
+  }
+  .exp-title-seal {
+    width: 15px;
+    height: 15px;
+    font-size: 9.5px;
+  }
+  .exp-shell.playing .exp-tools :is(.table-session, .table-preferences) > :is(button, a, .exp-latency) {
+    min-height: 27px;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls {
+    height: var(--exp-controls-h, 64px);
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-end;
+    gap: 4px;
+    padding: 0 8px 0 var(--exp-self-right, calc(clamp(58px, 17.5vw, 78px) + 12px));
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 5px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions button {
+    flex: 0 0 auto;
+    flex-grow: 0;
+    margin: 0;
+    height: 28px;
+    min-height: 28px;
+    min-width: 50px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions :is(.gold, .burn-command) {
+    min-width: 58px;
+    padding-inline: 13px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions .trustee-control:only-child {
+    min-width: 60px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar {
+    width: 100%;
+    height: 26px;
+    justify-content: flex-end;
+    padding-inline: 0;
+    gap: 5px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar > div {
+    gap: 5px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar button {
+    --exp-cut: 4.5px;
+    height: 26px;
+    min-height: 26px;
+    min-width: 50px;
+    padding: 0 10px;
+    font-size: 11.5px;
+  }
+}
+
+@media (max-width: 450px) and (orientation: portrait) {
+  .exp-shell.playing .exp-table-layout .exp-tools {
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .exp-tools .turn-guide {
+    display: none;
+  }
+  .exp-redeal-btn span,
+  .exp-exit-label {
+    display: none;
+  }
+  .exp-exit-btn svg,
+  .exp-redeal-btn svg {
+    display: block !important;
+  }
+  .exp-shell.playing .exp-tools :is(.table-session, .table-preferences) > :is(button, a, .exp-latency) {
+    min-width: 26px;
+    padding: 0 5px;
+    font-size: 10.5px;
+  }
+  .exp-shell.playing .exp-tools :is(.exp-redeal-btn, .exp-exit-btn) {
+    min-width: 26px;
+    padding: 0 5px !important;
+  }
+  .exp-shell.playing .exp-tools :is(.exp-formal-link, .exp-deck-link) {
+    min-width: 26px;
+    padding: 0 5px;
+    font-size: 10.5px;
+  }
+}
+
+@media (max-width: 390px) and (orientation: portrait) {
+  .exp-shell.playing .exp-tools .story-controls ~ [data-full-rules] {
+    display: none !important;
+  }
+}
+
+@media (max-width: 359px) and (orientation: portrait) {
+  .exp-shell.playing .exp-table-layout .exp-tools {
+    padding-inline: 4px !important;
+    gap: 3px;
+  }
+  .exp-mute-btn,
+  .exp-latency {
+    display: none !important;
+  }
+  .exp-shell.playing .exp-tools :is(.table-session, .table-preferences) > :is(button, a) {
+    min-height: 25px;
+    min-width: 24px;
+    padding: 0 4px !important;
+    font-size: 10px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls {
+    padding-right: 6px;
+    gap: 3px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions {
+    gap: 3.5px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions button {
+    height: 27px;
+    min-height: 27px;
+    min-width: 44px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions :is(.gold, .burn-command) {
+    min-width: 52px;
+    padding-inline: 10px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar {
+    gap: 3.5px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar > div {
+    gap: 3.5px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar button {
+    height: 25px;
+    min-height: 25px;
+    min-width: 44px;
+    padding: 0 8px;
+    font-size: 10.5px;
+  }
+}
+
+/* ----------------------------------------------------------------------------
+   5. Compact Mobile Landscape (568x320 .. 932x430): ultra-crisp 25px single row
+   ---------------------------------------------------------------------------- */
+@media (orientation: landscape) and (max-height: 460px) {
+  .exp-title-seal {
+    display: none;
+  }
+  .exp-shell.playing .exp-tools :is(.table-session, .table-preferences) > :is(button, a, .exp-latency) {
+    min-height: 24px;
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls {
+    gap: 4px;
+    padding: 0 var(--exp-self-right, 70px);
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions {
+    gap: 4px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions button {
+    --exp-cut: 4px;
+    height: 25px;
+    min-height: 25px;
+    min-width: 46px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions :is(.gold, .burn-command) {
+    min-width: 54px;
+    padding-inline: 10px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar,
+  .exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar > div {
+    gap: 4px;
+    font-size: 11px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar button {
+    --exp-cut: 4px;
+    height: 25px;
+    min-height: 25px;
+    min-width: 46px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+}
+
+@media (orientation: landscape) and (max-width: 640px) {
+  .exp-controls[data-has-sel="true"] .exp-gouji-btn {
+    display: none;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions button {
+    min-width: 40px;
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions :is(.gold, .burn-command) {
+    min-width: 48px;
+    padding-inline: 8px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar {
+    font-size: 10px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .exp-hand-toolbar button {
+    min-width: 40px;
+    padding: 0 5px;
+    font-size: 10px;
+  }
+}
+
+
+/* Keep desktop-only top-bar shortcuts hidden on narrow portrait & compact landscape */
+@media (max-width: 767px), (orientation: landscape) and (max-height: 460px) {
+  .exp-shell.playing .exp-tools :is(.ledger-link, .signal-trigger) {
+    display: none !important;
+  }
+}

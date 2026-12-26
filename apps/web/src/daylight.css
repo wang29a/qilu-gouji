@@ -21,12 +21,17 @@
 }
 
 :root[data-theme=day] {
-  --ink: #143f40;
-  --jade: #096d64;
-  --ochre: #884619;
+  --surface-paper: #f7f1df;
+  --ink-main: #123b34;
+  --focus-turn: #81500b;
+  --focus-owner: #086653;
+  --cost-cinnabar: #9b3528;
+  --ink: #123b34;
+  --jade: #086653;
+  --ochre: #81500b;
   --rim: #b38b4a9e;
   --shade: 0 10px 35px #16484338, inset 0 1px 0 #fff;
-  --chip: #fffdf3eb;
+  --chip: #f7f1dfeb;
   --color-slate-950: #eff8f2;
   --color-slate-900: #fffdf5;
   --color-slate-800: #e0eee8;
@@ -116,7 +121,7 @@
   box-shadow: 0 3px 10px #183f434a;
 }
 [data-theme=day] .felt-table .player-seat[data-active=true] { --light: #ffb322; }
-[data-theme=day] .felt-table .player-seat[data-played=true]:not([data-active=true]) { border-color: #00684e; }
+[data-theme=day] .felt-table .player-seat[data-played=true]:not([data-active=true]) { border-color: var(--focus-owner); }
 [data-theme=day] .player-seat .seat-status { color: #dcfff2; }
 [data-theme=day] .bot-label { color: #536c68; }
 [data-theme=day] :is(.trick-cards,.previous-card,.rank-cards,.watch-cards) {
@@ -147,6 +152,11 @@
   color: #723909;
   background: #fff0cb;
   border-color: #cb9549;
+}
+[data-theme=day] .selected-gouji[data-cost=true] {
+  color: var(--cost-cinnabar);
+  background: #fcece8;
+  border-color: #c97265;
 }
 [data-theme=day] .play-actions button:not(.gold) { box-shadow: 0 2px 5px #20433c26; }
 [data-theme=day] .play-actions button.bg-slate-700 { background: #f5fffa; }

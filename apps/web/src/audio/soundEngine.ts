@@ -39,16 +39,20 @@ export class SoundEngine {
   private musicTrack: MusicTrack;
   private muted = false;
   private speech: SpeechOptions = { calls: true, voices: true, ace: '尖' };
-  private speaking = new Map<AudioBufferSourceNode, keyof typeof cues>();
-  private speechEnd = 0;
+  private speaking = new Map<AudioBufferSourceNode, {
+    channel: keyof typeof cues; clip: Clip; gain: AudioParam; start: number; end: number;
+  }>();
   private lastLine = -Infinity;
   private lastReading = new Map<string, boolean>();
   private passTakes = new Map<string, number>();
   private spoken = new Set<string>();
   private matchId?: string;
   private buffers = new Map<Clip, AudioBuffer>();
+  private rawAudio = new Map<Clip, Promise<ArrayBuffer>>();
+  private loadPromises = new Map<Clip, Promise<void>>();
   private loading = new Set<Clip>();
   private failed = new Set<Clip>();
+  private warmed = false;
   private track?: { source: AudioBufferSourceNode; filter: BiquadFilterNode; level: GainNode; duck: GainNode };
 
   constructor(private readonly urls: Partial<Record<Clip, string>>) {
@@ -62,6 +66,7 @@ export class SoundEngine {
     this.failed.delete(track);
     this.musicTrack = track;
     this.prepare();
+    if (this.warmed && !this.ctx) void this.warmUp(this.musicOff);
     this.updateMusic();
   }
 
@@ -84,9 +89,13 @@ export class SoundEngine {
     if (document.hidden) {
       this.stopSpeech();
       if (this.ctx) void this.ctx.suspend().catch(() => {});
-    } else if (this.ctx) {
-      this.unlock();
-      this.prepare();
+    } else {
+      if (this.ctx) {
+        this.unlock();
+        this.prepare();
+      } else if (this.warmed) {
+        void this.warmUp(this.musicOff);
+      }
     }
   };
 
@@ -110,6 +119,7 @@ export class SoundEngine {
     if (!value) {
       this.unlock();
       this.prepare();
+      if (this.warmed && !this.ctx) void this.warmUp(this.musicOff);
     }
     this.updateMusic();
   }
@@ -125,17 +135,80 @@ export class SoundEngine {
     this.updateMusic();
   }
 
+  private shouldLoadClip(clip: Clip) {
+    if ((clip === 'calls' || clip === 'voices') && !this.speech[clip]) return false;
+    if (clip === 'pass' && !this.speech.calls && !this.speech.voices) return false;
+    if (clip === this.musicTrack && this.musicOff) return false;
+    return !!this.urls[clip];
+  }
+
+  private fetchRaw(clip: Clip, url: string): Promise<ArrayBuffer> {
+    const existing = this.rawAudio.get(clip);
+    if (existing) return existing;
+    const promise = fetch(url)
+      .then(response => {
+        if (!response.ok) throw new Error('音频加载失败');
+        return response.arrayBuffer();
+      })
+      .catch(err => {
+        this.rawAudio.delete(clip);
+        throw err;
+      });
+    this.rawAudio.set(clip, promise);
+    return promise;
+  }
+
+  async warmUp(musicOff = false): Promise<void> {
+    this.warmed = true;
+    if (this.scene === 'idle') this.musicOff = musicOff;
+    if (this.muted || document.hidden) return;
+    const order: readonly Clip[] = [
+      'deal', 'single', 'group', 'stack', 'pass', 'duel', 'burn', 'win',
+      'voices', 'calls', this.musicTrack,
+    ];
+    const queue = order.filter(clip =>
+      this.shouldLoadClip(clip) &&
+      !this.failed.has(clip) &&
+      !this.buffers.has(clip) &&
+      !this.loading.has(clip) &&
+      !this.rawAudio.has(clip)
+    );
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < queue.length) {
+        if (this.muted || document.hidden) return;
+        const clip = queue[cursor++];
+        const url = this.urls[clip];
+        if (!url || this.buffers.has(clip) || this.rawAudio.has(clip)) continue;
+        try {
+          await this.fetchRaw(clip, url);
+        } catch {
+          this.failed.add(clip);
+        }
+      }
+    };
+    const workers = Math.min(2, queue.length);
+    if (workers > 0) {
+      await Promise.all(Array.from({ length: workers }, worker));
+    }
+    if (this.ctx) {
+      this.prepare();
+      await Promise.allSettled([...this.loadPromises.values()]);
+    }
+  }
+
   private prepare() {
     if (!this.ctx || this.muted || document.hidden) return;
-    // The deal starts before the first table render. Warm up just this cue in the lobby.
+    // The deal starts before the first table render. Warm up just this cue in the lobby unless warmUp() was called.
     for (const clip of ['deal', 'pass', 'single', 'group', 'stack', 'duel', 'burn', 'win', 'calls', 'voices', this.musicTrack] as const) {
-      if (this.scene === 'idle' && clip !== 'deal') continue;
-      if ((clip === 'calls' || clip === 'voices') && !this.speech[clip]) continue;
-      if (clip === 'pass' && !this.speech.calls && !this.speech.voices) continue;
+      if (this.scene === 'idle' && !this.warmed && clip !== 'deal') continue;
+      if (!this.shouldLoadClip(clip)) continue;
       const url = this.urls[clip];
-      if (!url || this.failed.has(clip) || this.loading.has(clip) || this.buffers.has(clip) || (clip === this.musicTrack && this.musicOff)) continue;
+      if (!url || this.failed.has(clip) || this.loading.has(clip) || this.buffers.has(clip)) continue;
       this.loading.add(clip);
-      void this.load(clip, url, this.ctx);
+      const task = this.load(clip, url, this.ctx);
+      this.loadPromises.set(clip, task);
+      void task;
     }
   }
 
@@ -145,15 +218,44 @@ export class SoundEngine {
       if (!options[channel]) this.stopSpeech(channel);
     }
     this.prepare();
+    if (this.warmed && !this.ctx) void this.warmUp(this.musicOff);
   }
 
-  private stopSpeech(channel?: keyof typeof cues) {
-    for (const [source, kind] of this.speaking) {
-      if (channel && channel !== kind) continue;
-      source.stop();
+  private stopSpeech(channel?: keyof typeof cues, mode: 'immediate' | 'fade' | 'keepCall' = 'immediate') {
+    const now = this.ctx?.currentTime ?? 0;
+    for (const [source, line] of this.speaking) {
+      if (channel && channel !== line.channel) continue;
+      if (mode === 'keepCall' && line.clip === 'calls') continue;
+      if (mode !== 'immediate' && line.start <= now && line.end > now) {
+        line.gain.setTargetAtTime(0, now, 0.003);
+        source.stop(now + 0.015);
+      } else source.stop();
       this.speaking.delete(source);
     }
     if (!this.speaking.size) this.duckSpeech(false);
+  }
+
+  // Finish a rank already being spoken, but discard queued chatter or
+  // passes (including the narrator's pass on the calls channel).
+  private nextSpeechStart(now: number, next: 'play' | 'pass') {
+    const passing = next === 'pass';
+    // Leave the initial snap of the cards clear of the first syllable.
+    const at = now + (passing ? 0.04 : 0.28);
+    let end = 0, callEnd = 0, reading = false;
+    for (const line of this.speaking.values()) {
+      end = Math.max(end, line.end);
+      if (line.clip !== 'calls') continue;
+      callEnd = Math.max(callEnd, line.end);
+      if (line.start <= now && now < line.end) reading = true;
+    }
+    if (end <= at) return at;
+    if (reading && callEnd <= now + (passing ? 0.8 : 0.48)) {
+      this.stopSpeech(undefined, 'keepCall');
+      return Math.max(at, callEnd + 0.035);
+    }
+    if (passing && end <= now + 0.25) return end + 0.02;
+    this.stopSpeech(undefined, 'fade');
+    return at;
   }
 
   private duckSpeech(active: boolean) {
@@ -176,7 +278,6 @@ export class SoundEngine {
       this.lastLine = -Infinity;
     }
     const now = ctx.currentTime;
-    // Leave the initial snap of the cards clear of the first syllable.
     let at = now + 0.28;
     let queued = false;
     const queue = (kind: keyof typeof cues, cue: number[] | undefined, clip: Clip = kind) => {
@@ -187,14 +288,13 @@ export class SoundEngine {
       const gain = ctx.createGain();
       gain.gain.value = kind === 'calls' ? 0.76 : 0.68;
       source.connect(gain).connect(master);
-      this.speaking.set(source, kind);
+      this.speaking.set(source, { channel: kind, clip, gain: gain.gain, start: at, end: at + cue[1] });
       source.onended = () => {
         if (this.speaking.delete(source) && !this.speaking.size) this.duckSpeech(false);
       };
       source.start(at, cue[0], cue[1]);
       queued = true;
       at += cue[1];
-      this.speechEnd = at;
     };
 
     // Passes are moves, not one-off reactions. Use the actual passer even when
@@ -207,11 +307,7 @@ export class SoundEngine {
       if (takes?.length && (speaker !== undefined || this.speech.calls)) {
         const index = this.passTakes.get(key) ?? 0;
         this.passTakes.set(key, (index + 1) % takes.length);
-        at = now + 0.04;
-        if (this.speaking.size && this.speechEnd > at) {
-          if (this.speechEnd <= now + 0.25) at = this.speechEnd + 0.02;
-          else this.stopSpeech();
-        }
+        at = this.nextSpeechStart(now, 'pass');
         queue(speaker === undefined ? 'calls' : 'voices', takes[index], 'pass');
       }
     }
@@ -221,7 +317,7 @@ export class SoundEngine {
     if (play && this.speech.calls && play.seat !== view.viewerSeat && last?.seat === play.seat &&
         last.cards.length === play.count && this.buffers.has('calls')) {
       // Let the previous line finish if it fits before the next call.
-      if (this.speechEnd > at) this.stopSpeech();
+      at = this.nextSpeechStart(now, 'play');
       const words = cardCall(last.cards, this.speech.ace);
       const phrases = recordedCall(words, cues.calls);
       const first = phrases[0];
@@ -233,10 +329,9 @@ export class SoundEngine {
         this.lastReading.set(first, alternate);
         if (alternate) phrases[0] = 'alt ' + first;
       }
-      for (const phrase of phrases) {
-        if (phrase.startsWith('attach') || phrase.startsWith('hang') || /^(SJ|BJ)\d/.test(phrase)) at += 0.045;
-        queue('calls', cues.calls[phrase]);
-      }
+      // The cuts already include the breath between phrases. Schedule on
+      // the same audio clock without inserting a second gap for attachments.
+      for (const phrase of phrases) queue('calls', cues.calls[phrase]);
     } else if (this.speaking.size && !queued) return;
 
     const line = this.speech.voices && this.buffers.has('voices') && reaction(view, events, seq, counter);
@@ -251,16 +346,19 @@ export class SoundEngine {
 
   private async load(clip: Clip, url: string, ctx: AudioContext) {
     try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('音频加载失败');
-      this.buffers.set(clip, await ctx.decodeAudioData(await response.arrayBuffer()));
+      const raw = await this.fetchRaw(clip, url);
+      const input = raw instanceof ArrayBuffer ? raw.slice(0) : raw;
+      this.buffers.set(clip, await ctx.decodeAudioData(input));
+      this.rawAudio.delete(clip);
       // A late download must not start music after leaving the room or muting.
       if (clip === this.musicTrack) this.updateMusic();
     } catch {
       // Retry the missing asset on the next game.
+      this.rawAudio.delete(clip);
       this.failed.add(clip);
     } finally {
       this.loading.delete(clip);
+      this.loadPromises.delete(clip);
     }
   }
 

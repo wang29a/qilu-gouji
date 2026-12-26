@@ -225,3 +225,86 @@ it('preloads the deal and plays only the highest priority accent even with music
   engine.playEvents([duel], false);
   expect(sources.map(s => s.buffer)).toEqual(['deal', 'duel', 'burn', 'win']);
 });
+
+it('连报主牌、贴二和挂王时不另加空拍，随后过牌等最后一个词说完', async () => {
+  const { engine, start, sources, advance, stop } = setup(true);
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const cards = ['K', 'K', '2', 'BJ', 'BJ'].map(rank => ({ rank }));
+  const withJoker = { ...turn, currentTrick: { history: [], lastPlay: { seat: 1, cards } } } as typeof turn;
+  engine.speakTurn(withJoker, 4, [{ ...play, count: cards.length }], false);
+  expect(sources.map(s => s.buffer)).toEqual(['calls', 'calls', 'calls']);
+  const [base, two, joker] = start.mock.calls;
+  expect(two[0]).toBeCloseTo(base[0] + base[2], 5);
+  expect(joker[0]).toBeCloseTo(two[0] + two[2], 5);
+  const end = joker[0] + joker[2];
+  advance(end - 0.45);
+  engine.speakTurn(turn, 5, [{ type: 'PLAYER_PASSED', seat: 1 }], false);
+  expect(stop).not.toHaveBeenCalled();
+  expect(start.mock.calls[3][0]).toBeCloseTo(end + 0.035, 5);
+});
+
+it('过牌可撤掉排队的闲聊，保留还没说完的牌点', async () => {
+  const { engine, start, advance, stop } = setup(true);
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  engine.speakTurn(turn, 5, [play, duel], false);
+  const [base, remark] = start.mock.calls;
+  const end = base[0] + base[2];
+  advance(end - 0.3);
+  engine.speakTurn(turn, 6, [{ type:'PLAYER_PASSED', seat:1 }], false);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(start.mock.calls[2][0]).toBeGreaterThan(end);
+  expect(start.mock.calls[2][0]).toBeLessThan(remark[0]);
+});
+
+it('紧跟出牌时等上一手的牌点收尾，取消尚未开口的台词', async () => {
+  const { engine, start, advance, stop } = setup(true);
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  engine.speakTurn(turn, 5, [play, duel], false);
+  const [base] = start.mock.calls;
+  const end = base[0] + base[2];
+  advance(end - 0.38);
+  engine.speakTurn(turn, 6, [play], false);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(start.mock.calls[2][0]).toBeCloseTo(end + 0.035, 5);
+});
+
+it('warmUp 在大厅提前下载并解码对局音频，进牌桌后零额外网络请求', async () => {
+  const { engine, sources, fetchAudio } = setup(true, { deal: 'deal', duel: 'duel', burn: 'burn', win: 'win' });
+  await engine.warmUp(false);
+  const preloadedCount = fetchAudio.mock.calls.length;
+  expect(preloadedCount).toBe(11);
+  engine.setScene('play', false);
+  engine.playDeal();
+  engine.playEvents([play, duel], false);
+  engine.speakTurn(turn, 5, [play, duel], false);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(fetchAudio).toHaveBeenCalledTimes(preloadedCount);
+  expect(sources.map(s => s.buffer)).toEqual(['music', 'deal', 'group', 'duel', 'calls', 'voices']);
+});
+
+it('warmUp 在解锁 AudioContext 前先缓存原始字节，解锁后直接解码不重复请求', async () => {
+  const decode = vi.fn(async (buf: string) => buf);
+  class Context {
+    state = 'running';
+    currentTime = 0;
+    createGain() { return { connect: (o: unknown) => o, gain: { value: 1, setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() } }; }
+    createBiquadFilter() { return { connect: (o: unknown) => o, frequency: { setTargetAtTime: vi.fn() }, Q: {} }; }
+    createBufferSource() { return { connect: (o: unknown) => o, start: vi.fn(), stop: vi.fn(), loop: false }; }
+    decodeAudioData = decode;
+  }
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { AudioContext: Context, matchMedia: () => ({ matches: false }) }));
+  vi.stubGlobal('document', new EventTarget());
+  const fetchAudio = vi.fn(async (url: string) => ({ ok: true, arrayBuffer: async () => url }));
+  vi.stubGlobal('fetch', fetchAudio);
+  const engine = new SoundEngine({ table: 'music', single: 'single', group: 'group', stack: 'stack', deal: 'deal' });
+  engine.listen(false);
+  await engine.warmUp(false);
+  expect(fetchAudio).toHaveBeenCalledTimes(5);
+  expect(decode).not.toHaveBeenCalled();
+  window.dispatchEvent(new Event('pointerup'));
+  await vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(5));
+  expect(fetchAudio).toHaveBeenCalledTimes(5);
+});

@@ -5,6 +5,7 @@ import type { AppDb } from '../db/schema.js';
 export class ReplayRecorder {
   // A departing human may later be replaced. Access belongs to the original participants.
   private owners: { id: string; seat: SeatIndex }[];
+  private antiTribute?: SeatIndex[];
   get pending() { return this.game; }
 
   constructor(private db: AppDb, private room: string, private level: BotLevel, private seats: RoomSeatMember[], private mode: SeriesMode, private game?: ReplayGame) {
@@ -19,6 +20,7 @@ export class ReplayRecorder {
         mode: this.mode, humans: this.owners.length, level: this.level, createdAt: Date.now(), count: 0,
       },
       rules: before.rules,
+      ...(this.antiTribute ? { antiTribute: this.antiTribute } : {}),
       players: this.seats.map(s => ({
         nickname: s.isBot ? s.nickname!.replace(/\(AI\)$/, '') : s.nickname!,
         avatar: s.avatar, exemptBieSan: before.seats[s.seat].exemptBieSan, hand: before.seats[s.seat].hand.slice(),
@@ -28,7 +30,8 @@ export class ReplayRecorder {
   }
 
   recordAntiTribute(state: GameState, seats: SeatIndex[]) {
-    this.opening(state).antiTribute = seats;
+    this.antiTribute = seats;
+    if (state.phase === 'PLAYING') this.opening(state).antiTribute = seats;
   }
 
   record(before: GameState, seat: SeatIndex, action: GameAction, events: PublicGameEvent[]) {

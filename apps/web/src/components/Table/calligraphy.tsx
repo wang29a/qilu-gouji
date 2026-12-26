@@ -2,7 +2,7 @@ import { inkWords, type Ink } from './ink.js';
 
 // Original filled brush contours on 100-unit squares. Keep the counters open at
 // seat size. Reuse 烧 in five words without asking the OS for a particular font.
-const glyphs: Record<string,string> = {
+export const calligraphyGlyphs: Record<string, string> = {
   烧: `M16 10Q24 5 31 13L30 39Q33 33 36 25L43 33L29 47L27 55Q44 61 38 73L34 75L25 61Q19 84 2 93Q19 68 20 40Q22 16 16 10Z
      M8 32Q16 41 14 54Q4 62 5 51Z
      M37 24Q59 20 78 10L88 15Q79 21 42 31Z
@@ -40,10 +40,10 @@ const glyphs: Record<string,string> = {
 export function InkWord({ kind }: { kind: Ink }) {
   const word = inkWords[kind];
   const chars = Array.from(word);
-  if (!chars.every(char => glyphs[char])) return <>{word}</>;
+  if (!chars.every(char => calligraphyGlyphs[char])) return <>{word}</>;
   return <svg aria-hidden="true" viewBox={`0 0 ${100 * chars.length} 100`} className="ink-word"
       width={chars.length + 'em'} height="1em" fill="currentColor">
-    {chars.map((char,i) => <path key={i} d={glyphs[char]} transform={`translate(${100*i} 0)`}
+    {chars.map((char,i) => <path key={i} d={calligraphyGlyphs[char]} transform={`translate(${100*i} 0)`}
       fillRule={char === '解' || char === '漏' ? 'evenodd' : 'nonzero'}/>)}
   </svg>;
 }

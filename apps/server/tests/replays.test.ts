@@ -142,3 +142,55 @@ it('生涯按当前玩家结算并区分联邦与个人贡牌，记录托管和�
   });
   expect(personalRecord({...game,partial:true},0)).toBeNull();
 });
+
+it('新增 7 项单局实战成就、名士结缘位掩码及旧版缓存自动升版均正确工作', () => {
+  const { room, db, views } = setup();
+  room.toggleTrustee('h', true);
+  vi.runAllTimers();
+  const game = db.getReplay('h', views.at(-1)!.matchId)!;
+
+  // Configure a rich winning master match by viewer 0 (team 0: seats 0, 2, 4)
+  game.summary.level = 'master';
+  game.settlement!.winningTeam = 0;
+  for (const r of game.settlement!.rankings) {
+    if (r.seat === 0) { r.finishRank = 1; r.shaoCount = 1; r.openedPoint = true; }
+    if (r.seat === 2) { r.finishRank = 2; r.openedPoint = true; }
+    if (r.seat === 4) { r.finishRank = 3; r.openedPoint = true; }
+    if (r.seat === 1) { r.finishRank = 4; }
+    if (r.seat === 3) { r.finishRank = 5; }
+    if (r.seat === 5) { r.finishRank = 6; }
+  }
+  game.settlement!.nextTributes = [
+    { fromSeat: 1, toSeat: 0, count: 2, reason: 'LUO' },
+    { fromSeat: 3, toSeat: 0, count: 1, reason: 'SHAO' },
+  ];
+  game.players[0].exemptBieSan = false;
+  game.steps = [
+    {
+      seat: 0, kind: 'PLAY_CARDS', lead: true, auto: false,
+      cards: [{ id: 1, deck: 0, rank: 'K', suit: 'S', weight: 13 }], // 孔子 (bit 8)
+      events: [
+        { type: 'BURN_BROKEN', burner: 1, bySeat: 0 },
+        { type: 'JIE_FENG', seat: 0 },
+      ],
+    },
+    {
+      seat: 0, kind: 'PLAY_CARDS', lead: true, auto: false,
+      cards: [{ id: 2, deck: 0, rank: '3', suit: 'H', weight: 3 }],
+      events: [{ type: 'PLAYER_FINISHED_RANK', seat: 0, rank: 1 }],
+    },
+  ];
+
+  const rec = personalRecord(game, 0)!;
+  expect(rec.badges).toEqual(
+    expect.arrayContaining(['sweep', 'blaze', 'rescue', 'windwin', 'purethree', 'harvest', 'masterwin', 'opened'])
+  );
+  expect(rec.courtMask).toBe(1 << 8);
+
+  // Exempt seat must not receive purethree; losing match must not light courtMask
+  game.players[0].exemptBieSan = true;
+  expect(personalRecord(game, 0)!.badges).not.toContain('purethree');
+  game.settlement!.winningTeam = 1;
+  expect(personalRecord(game, 0)!.courtMask).toBe(0);
+  expect(personalRecord(game, 0)!.badges).not.toContain('masterwin');
+});

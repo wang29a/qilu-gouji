@@ -1,8 +1,10 @@
 import { canForfeitPoint, isTributeRank } from '@gouji/engine';
 import { RANK_DISPLAY, type Card, type PlayerTableView } from '@gouji/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
-import { goujiLabel, selectionLabel } from '../Table/tableLabels.js';
+import { useMotion } from '../ThemeSwitch.js';
+import { saveHandCardCenters, type CardPoint } from '../Table/handMotionOrigin.js';
+import { goujiLabel, idleSelectionPrompt, selectionLabel } from '../Table/tableLabels.js';
 import { quickFollows } from './quickFollow.js';
 import { arrangeHand, groupCards, RankCards } from './HandRows.js';
 
@@ -27,21 +29,104 @@ export function GroupedColumnHand({ view, large = false }: { view: PlayerTableVi
   }, [large]);
 
   const [scrollable, setScrollable] = useState(false);
+  const motion = useMotion() && !view.soloPause?.paused && (view.watchSpeed ?? 1) === 1;
+  const handKey = hand.map(c => c.id).join(',');
+  const prevHandRef = useRef<{ matchId: string; count: number; rects: Map<number, CardPoint> } | null>(null);
+  const flipsRef = useRef<Animation[]>([]);
 
   useEffect(() => {
     const element = rack.current!;
     const observer = new ResizeObserver(() => setScrollable(element.scrollWidth > element.clientWidth));
     observer.observe(element);
     return () => observer.disconnect();
-  }, [hand]);
+  }, [handKey]);
 
   useEffect(() => {
-    // Hints can select a card beyond the visible portion of a narrow rack.
+    // Hints can select a card beyond the visible portion of a narrow scrolling rack.
+    // Large multi-row racks do not scroll horizontally, so skip forced layout flushes.
+    if (large || !scrollable) return;
     const id = selectedCardIds.at(-1);
     if (id !== undefined) {
       rack.current?.querySelector(`[data-card="${id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
-  }, [selectedCardIds]);
+  }, [selectedCardIds, large, scrollable]);
+
+  useLayoutEffect(() => {
+    const el = rack.current;
+    if (!el) return;
+    const nodes = Array.from(el.querySelectorAll<HTMLElement>('[data-card]'));
+
+    let interrupted: Map<number, CardPoint> | undefined;
+    if (flipsRef.current.length > 0) {
+      interrupted = new Map();
+      for (const node of nodes) {
+        const id = Number(node.dataset.card);
+        const r = node.getBoundingClientRect();
+        interrupted.set(id, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+      }
+      for (const anim of flipsRef.current) anim.cancel();
+      flipsRef.current = [];
+    }
+
+    const nextRects = new Map<number, CardPoint>();
+    for (const node of nodes) {
+      const id = Number(node.dataset.card);
+      const r = node.getBoundingClientRect();
+      nextRects.set(id, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    }
+    saveHandCardCenters(view.matchId, nextRects);
+
+    const prev = prevHandRef.current;
+    if (
+      motion &&
+      prev &&
+      prev.matchId === view.matchId &&
+      prev.count > hand.length &&
+      hand.length > 0 &&
+      !el.classList.contains('dealing')
+    ) {
+      const sourceRects = interrupted ?? prev.rects;
+      const animations: Animation[] = [];
+      for (const node of nodes) {
+        if (typeof node.animate !== 'function') break;
+        const id = Number(node.dataset.card);
+        const before = sourceRects.get(id);
+        const after = nextRects.get(id);
+        if (!before || !after) continue;
+        const dx = before.x - after.x;
+        const dy = before.y - after.y;
+        if (Math.abs(dx) > 1.5 || Math.abs(dy) > 1.5) {
+          const anim = node.animate(
+            [
+              { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+              { transform: 'translate3d(0, 0, 0)' },
+            ],
+            { id: 'hand-reflow', duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+          );
+          animations.push(anim);
+        }
+      }
+      flipsRef.current = animations;
+    }
+
+    prevHandRef.current = { matchId: view.matchId, count: hand.length, rects: nextRects };
+  }, [handKey, view.matchId, large, portrait, motion]);
+
+  useEffect(() => () => {
+    for (const anim of flipsRef.current) anim.cancel();
+    flipsRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    if (!selectedCardIds.length || opening) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (document.querySelector('dialog[open], :popover-open')) return;
+      clearSelection();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedCardIds.length, opening, clearSelection]);
 
   const selectedSet = useMemo(() => new Set(selectedCardIds), [selectedCardIds]);
 
@@ -52,6 +137,7 @@ export function GroupedColumnHand({ view, large = false }: { view: PlayerTableVi
 
   const responses = useMemo(() => quickFollows(view, columns), [view, columns]);
   const needed = view.currentTrick.lastPlay?.totalCount;
+  const idlePrompt = idleSelectionPrompt(view);
   const selected = hand.filter(c => selectedSet.has(c.id));
   const forfeiting = mayForfeit && selected.some(c => c.rank === '4');
   const selectionHint = view.phase === 'PLAYING' && selectionLabel(selected, view);
@@ -154,14 +240,16 @@ export function GroupedColumnHand({ view, large = false }: { view: PlayerTableVi
       <div className="hand-toolbar flex items-center justify-between px-2 text-xs text-slate-300">
         <div className="mr-2 flex min-w-0 items-center gap-2">
           {large && <span className="rack-count">手牌 <b>{hand.length}</b> 张</span>}
-          {opening ? null : forfeiting ? (
-            selectionHint && <strong className="selected-gouji">{selectionHint}</strong>
+          {opening ? (
+            idlePrompt && <span className="truncate text-amber-200">{idlePrompt}</span>
+          ) : forfeiting ? (
+            selectionHint && <strong className="selected-gouji" data-cost="true">{selectionHint}</strong>
           ) : selection ? (
             <span className="truncate font-bold text-amber-300" title={selection}>
               {selectionHint ? <span className="selected-gouji">{selection} · {selectionHint}</span> : selection}
             </span>
-          ) : large ? ((needed ?? 0) > 1 && responses.size > 0 && (
-            <span className="truncate text-emerald-200">点牌跟 {needed} 张</span>
+          ) : large ? (idlePrompt && (
+            <span className="truncate text-emerald-200">{idlePrompt}</span>
           )) : (
             <>
               <span className="font-semibold text-amber-300">手牌 {hand.length} 张</span>

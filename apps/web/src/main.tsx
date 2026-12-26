@@ -12,6 +12,8 @@ import './landscape.css';
 import './components/Table/tableFocus.css';
 import './components/Table/surface.css';
 import './components/Lobby/club.css';
+import './qilu-style.css';
+import './experimental/experimental.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -1,6 +1,6 @@
 import { BOT_LEVEL_NAMES, SERIES_NAMES, deckLabel, type RoomSnapshot } from '@gouji/shared';
 import { Copy, DoorOpen, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 import { RoomOptions } from '../Rules/RulesPage.js';
 import { Dialog } from '../Dialog.js';
@@ -15,11 +15,18 @@ function code(text: string) {
 
 export function InviteLink({ room }: { room: RoomSnapshot }) {
   const [status, setStatus] = useState('');
+  const resetTimer = useRef<number | undefined>(undefined);
   const link = location.origin + '/#room=' + room.roomId;
+  useEffect(() => {
+    setStatus('');
+    return () => window.clearTimeout(resetTimer.current);
+  }, [room.roomId]);
   async function copy() {
+    window.clearTimeout(resetTimer.current);
     try {
       await navigator.clipboard.writeText(link);
       setStatus('已复制');
+      resetTimer.current = window.setTimeout(() => setStatus(''), 2000);
     } catch { setStatus('手动复制'); }
   }
   return <div className="invite-tools">
@@ -54,7 +61,7 @@ export function JoinByCode() {
   return <>
     <button className="secondary" onClick={() => {setOpen(true);setText('');}}><DoorOpen size={16}/>房号加入</button>
     {open && <Dialog label="房号加入" onClose={close}>
-      <section className="join-panel rounded-2xl bg-slate-900 p-5">
+      <section className="join-panel p-5">
         <header><h2>加入牌桌</h2><button aria-label="关闭邀请" onClick={close}><X size={20}/></button></header>
         <form onSubmit={e => {e.preventDefault(); if (id) inspectRoom(id);}}>
           <input aria-label="房号或邀请链接" placeholder="房号或邀请链接" value={text}

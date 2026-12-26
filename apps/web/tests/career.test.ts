@@ -1,6 +1,14 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { PersonalRecord } from '@gouji/shared';
-import { careerStats, rate, selectGames } from '../src/components/Replay/career.js';
+import {
+  careerStats,
+  computeCareerMilestones,
+  computeCareerTier,
+  rate,
+  readHonorTitle,
+  selectGames,
+  writeHonorTitle,
+} from '../src/components/Replay/career.js';
 
 const row = (patch: Partial<PersonalRecord> = {}): PersonalRecord => ({
   matchId:'id', viewer:1, winner:1, level:'master', mode:'best3', humans:1,
@@ -40,4 +48,70 @@ it('先按玩法、托管和难度筛选，再取最近局数，全部生涯不�
   expect(recent[0].matchId).toBe('12');
   expect(recent.at(-1)?.matchId).toBe('50');
   expect(selectGames(rows,{操作:'未记录'},50)).toEqual([rows[10]]);
+});
+
+it('齐鲁牌阶、生涯里程碑与可佩戴雅号按实战数据与残局进度准确计算', () => {
+  const emptyStats = careerStats([]);
+  expect(computeCareerTier(emptyStats, 0)).toMatchObject({ level: 1, title: '初入牌坛', nextTitle: '明湖牌客', exp: 0, progressPct: 0 });
+  expect(computeCareerTier(emptyStats, 7)).toMatchObject({ level: 2, title: '明湖牌客', exp: 84 });
+
+  const richGames = Array.from({ length: 12 }, (_, i) =>
+    row({
+      matchId: `g-${i}`,
+      rank: i < 4 ? 1 : 2,
+      successes: i < 5 ? 1 : 0,
+      traps: i < 5 ? 1 : 0,
+      badges: i === 0 ? ['sweep', 'blaze', 'masterwin'] : [],
+      courtMask: 0xfff,
+    })
+  );
+  const stats = careerStats(richGames);
+  expect(stats.courtCount).toBe(12);
+  expect(stats.uniqueBadges.size).toBe(3);
+
+  const tier = computeCareerTier(stats, 20);
+  expect(tier.level).toBeGreaterThanOrEqual(4);
+
+  const milestones = computeCareerMilestones(stats, 20);
+  expect(milestones).toHaveLength(8);
+  expect(milestones.every((m) => m.unlocked)).toBe(true);
+
+  const store = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+    removeItem: (k: string) => { store.delete(k); },
+  });
+  try {
+    expect(readHonorTitle('p1')).toBeNull();
+    writeHonorTitle('p1', '三户头二三');
+    expect(readHonorTitle('p1')).toBe('三户头二三');
+    writeHonorTitle('p1', null);
+    expect(readHonorTitle('p1')).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('筛选掉含托管败局仅影响统计视图，绝不能把间断胜局误判为三连胜成就', () => {
+  // 依时间新到旧：胜(手动)、负(托管)、胜(手动)、负(托管)、胜(手动)
+  const allRows: PersonalRecord[] = [
+    row({ matchId: 'g5', winner: 1, auto: false, rank: 2 }),
+    row({ matchId: 'g4', winner: 0, auto: true, rank: 5 }),
+    row({ matchId: 'g3', winner: 1, auto: false, rank: 2 }),
+    row({ matchId: 'g2', winner: 0, auto: true, rank: 6 }),
+    row({ matchId: 'g1', winner: 1, auto: false, rank: 2 }),
+  ];
+  const filtered = selectGames(allRows, { 操作: '全程手动' }, 0);
+  expect(filtered).toHaveLength(3);
+  // 筛选视图确实仅剩 3 场胜局
+  expect(careerStats(filtered).best).toBe(3);
+
+  // 永久成就与牌阶基于完整 allRows 计算：最高连胜仍为 1，「三连胜捷」未解锁
+  const fullStats = careerStats(allRows);
+  expect(fullStats.best).toBe(1);
+  expect(computeCareerTier(fullStats, 0).exp).toBe(95);
+  const streak3 = computeCareerMilestones(fullStats, 0).find((m) => m.id === 'streak_3')!;
+  expect(streak3.unlocked).toBe(false);
+  expect(streak3.current).toBe(1);
 });

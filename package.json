@@ -20,12 +20,17 @@
     "ai-bot"
   ],
   "scripts": {
+    "qa": "node apps/web/qa/run.mjs",
+    "release:check": "bash scripts/release.sh check",
+    "release:prod": "bash scripts/release.sh publish",
     "dev": "pnpm --parallel --filter @gouji/server --filter @gouji/web dev",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.62.1",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",
     "vitest": "^3.0.9"

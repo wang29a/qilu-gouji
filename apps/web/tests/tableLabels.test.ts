@@ -1,7 +1,7 @@
 import { createDeckForMode, createMatchState, projectStateForSeat } from '@gouji/engine';
 import { PRESET_SHANDONG_BIESAN as rules, type Rank } from '@gouji/shared';
 import { expect, it } from 'vitest';
-import { burnActionLabel, goujiLabel, selectionLabel, showPointLabels, tableName } from '../src/components/Table/tableLabels.js';
+import { burnActionLabel, goujiLabel, idleSelectionPrompt, selectionLabel, showPointLabels, tableName } from '../src/components/Table/tableLabels.js';
 
 function table() {
   const { state } = createMatchState({
@@ -76,4 +76,18 @@ it('区分本方烧牌、抢烧、反烧、对头解烧和继续领出', () => {
   v.turnSubState.kind = 'LEAD';
   v.currentTrick.lastPlay = null;
   expect(burnActionLabel(v)).toBeUndefined();
+});
+
+it('未选牌时区分普通跟牌、允许过牌与强制特殊状态', () => {
+  const v = table();
+  v.currentTrick.lastPlay = { seat: 1, cards: take('J', 3), baseRank: 'J', totalCount: 3, isGouji: true, isBurn: false };
+  v.turnSubState = { ...v.turnSubState, actor: 0, kind: 'FOLLOW', mustPlayFour: false, mustHangJoker: false };
+  expect(idleSelectionPrompt({ ...v, allowedActions: ['PLAY_CARDS', 'PASS'] })).toBe('跟 3 张，或过');
+  expect(idleSelectionPrompt({ ...v, allowedActions: ['PLAY_CARDS'] })).toBe('跟 3 张');
+  expect(idleSelectionPrompt({ ...v, turnSubState: { ...v.turnSubState, mustPlayFour: true }, allowedActions: ['PLAY_CARDS'] })).toBe('请发 4 开点');
+  expect(idleSelectionPrompt({ ...v, turnSubState: { ...v.turnSubState, kind: 'LEAD', mustHangJoker: true }, allowedActions: ['PLAY_CARDS'] })).toBe('领牌需挂王');
+  expect(idleSelectionPrompt({ ...v, turnSubState: { ...v.turnSubState, kind: 'BURN_WINDOW' }, allowedActions: ['BURN_PLAY', 'PASS'] })).toBe('可烧牌 · 选 3 张');
+  expect(idleSelectionPrompt({ ...v, phase: 'TRIBUTING', allowedActions: ['SUBMIT_TRIBUTE'] })).toBe('请选进贡牌');
+  expect(idleSelectionPrompt({ ...v, phase: 'RETURNING_TRIB', allowedActions: ['RETURN_TRIBUTE'] })).toBe('请选还贡牌');
+  expect(idleSelectionPrompt({ ...v, allowedActions: [] })).toBeNull();
 });

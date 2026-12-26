@@ -11,17 +11,29 @@ export interface PlayerSession {
 export class AuthService {
   private tokenToSession = new Map<string, PlayerSession>();
 
-  constructor(private db: AppDb) {}
+  constructor(private db: AppDb, private maxCacheSize = 2000) {}
+
+  private cacheSession(token: string, session: PlayerSession): void {
+    this.tokenToSession.delete(token);
+    this.tokenToSession.set(token, session);
+    while (this.tokenToSession.size > this.maxCacheSize) {
+      const oldest = this.tokenToSession.keys().next().value;
+      if (oldest === undefined) break;
+      this.tokenToSession.delete(oldest);
+    }
+  }
 
   authenticateGuest(nickname: string, existingToken?: string, avatar?: number): PlayerSession {
     const cleanNick = nickname.trim();
     if (existingToken) {
       let session = this.tokenToSession.get(existingToken);
-      if (!session) {
+      if (session) {
+        this.cacheSession(existingToken, session);
+      } else {
         const row = this.db.findUserByToken(existingToken);
         if (row) {
           session = { playerId: row.id, nickname: row.nickname, avatar: row.avatar, token: row.token };
-          this.tokenToSession.set(existingToken, session);
+          this.cacheSession(existingToken, session);
         }
       }
       if (session) {
@@ -47,7 +59,7 @@ export class AuthService {
       id: playerId, nickname: session.nickname, avatar: session.avatar,
       token: session.token, createdAt: Date.now(),
     });
-    this.tokenToSession.set(session.token, session);
+    this.cacheSession(session.token, session);
     return session;
   }
 }

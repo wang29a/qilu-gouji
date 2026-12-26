@@ -69,3 +69,23 @@ export function turnCue(view: PlayerTableView) {
   const task = mine && seat.trustee ? '已托管' : action;
   return { phase, name, mine, task, count, text: name + task + (count ? ' · ' + count + ' 张' : '') };
 }
+
+export function idleSelectionPrompt(view: PlayerTableView): string | null {
+  if (view.soloPause?.paused) return null;
+  const allowed = new Set(view.allowedActions);
+  if (!allowed.size) return null;
+  if (view.phase === 'TRIBUTING' && allowed.has('SUBMIT_TRIBUTE')) return '请选进贡牌';
+  if (view.phase === 'RETURNING_TRIB' && allowed.has('RETURN_TRIBUTE')) return '请选还贡牌';
+  if (view.phase !== 'PLAYING') return null;
+  if (view.turnSubState.mustPlayFour && allowed.has('PLAY_CARDS')) return '请发 4 开点';
+  const needed = view.currentTrick.lastPlay?.totalCount ?? 0;
+  if (allowed.has('BURN_PLAY')) {
+    const label = burnActionLabel(view) ?? '烧牌';
+    return needed ? `可${label} · 选 ${needed} 张` : `可${label}`;
+  }
+  if (view.turnSubState.mustHangJoker && allowed.has('PLAY_CARDS')) return '领牌需挂王';
+  if (allowed.has('PLAY_CARDS') && view.turnSubState.kind !== 'LEAD' && needed > 0) {
+    return allowed.has('PASS') ? `跟 ${needed} 张，或过` : `跟 ${needed} 张`;
+  }
+  return null;
+}

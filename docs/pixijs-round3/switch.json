@@ -1,0 +1,51 @@
+{
+  "pick-Q": {
+    "url": "http://localhost:5175/experimental.html?table&nodeal=1",
+    "seq": 4,
+    "seat": 0,
+    "hand": 32,
+    "selected": [
+      38,
+      90,
+      144
+    ],
+    "scene": "minghu",
+    "text": "六副\n正式桌\n你\n跟牌\n出牌\n过\n提示\n托管\nQ×3 · 够级\n选够级牌\n撤回\n清空"
+  },
+  "after-play": {
+    "url": "http://localhost:5175/experimental.html?table&nodeal=1",
+    "seq": 5,
+    "seat": 3,
+    "hand": 29,
+    "selected": [],
+    "scene": "minghu",
+    "text": "六副\n正式桌\n吕雉\n应战\n托管\n手牌 29 张"
+  },
+  "after-switch": {
+    "url": "http://localhost:5175/large.html?table&nodeal=1",
+    "seq": 4,
+    "seat": 0,
+    "hand": 32,
+    "selected": [],
+    "scene": "minghu",
+    "text": "你\n跟牌\n3 张\n退出\n过\n联邦\nAI\n秦琼\n未开\n1\n5\n5\n5\n过\n敌方\nAI\n李清照\n未开\n过\n对头\nAI\n吕雉\n未开\n2\n8\n8\n8\nJ\nJ\nJ\n鲁班\n鲁班已出。你跟牌 · 3 张\n过\n自己\n"
+  },
+  "live-before": {
+    "id": "m_ad41533d-5",
+    "seq": 1,
+    "seat": 0,
+    "hand": 32,
+    "paused": false,
+    "connected": true,
+    "txt": "正式桌\n你\n跟牌\n出牌\n过\n提示\n托管\n跟 4 张，或过\n选够级牌"
+  },
+  "live-after": {
+    "id": "m_ad41533d-5",
+    "seq": 1,
+    "seat": 0,
+    "hand": 32,
+    "paused": false,
+    "connected": true,
+    "txt": "你\n跟牌\n4 张\n存档退出\n过\n联邦\nAI\n秦琼\n未开\n过\n敌方\nAI\n李清照\n未开\n过\n对头\nAI\n吕雉\n未开\n6\n6\n6\n6\n鲁班\n鲁班已出。你跟牌 · 4 张\n过\n自己\n独立复验\n未开\n59s\n过\n联邦\nAI\n王羲之\n未开\n过\n敌方\nAI\n鲁班\n未开\n出牌\n过\n提示\n托管\n跟 4 张，或过\n选"
+  }
+}

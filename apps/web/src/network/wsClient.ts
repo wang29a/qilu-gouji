@@ -10,7 +10,18 @@ export class WsClient {
   private onStatus: StatusHandler;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private awaitingPong = false;
   private closedManually = false;
+  private handleOnline = () => {
+    if (this.closedManually) return;
+    if (!this.ws || this.ws.readyState === WebSocket.CLOSED) {
+      if (this.reconnectTimer) {
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+      this.connect();
+    }
+  };
 
   constructor(onMessage: MessageHandler, onStatus: StatusHandler) {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -21,12 +32,17 @@ export class WsClient {
 
   connect() {
     this.closedManually = false;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.handleOnline);
+      window.addEventListener('online', this.handleOnline);
+    }
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
 
     this.ws = new WebSocket(this.url);
     this.ws.onopen = () => {
+      this.awaitingPong = false;
       this.onStatus(true);
       this.startPing();
     };
@@ -34,13 +50,16 @@ export class WsClient {
     this.ws.onmessage = (ev) => {
       try {
         const data = JSON.parse(ev.data as string) as S2CMessage;
+        this.awaitingPong = false;
         this.onMessage(data);
       } catch {
         // Ignore malformed
       }
     };
 
-    this.ws.onclose = () => {
+    this.ws.onclose = (ev) => {
+      if (ev.code === 4001) this.closedManually = true;
+      this.awaitingPong = false;
       this.onStatus(false);
       this.stopPing();
       if (!this.closedManually) {
@@ -55,16 +74,32 @@ export class WsClient {
     }
   }
 
+  pingNow() {
+    this.send({ type: 'ping', ts: Date.now() });
+  }
+
   disconnect() {
     this.closedManually = true;
+    this.awaitingPong = false;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.handleOnline);
+    }
     this.stopPing();
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     this.ws?.close();
   }
 
   private startPing() {
     this.stopPing();
     this.pingTimer = setInterval(() => {
+      if (this.awaitingPong) {
+        this.ws?.close();
+        return;
+      }
+      this.awaitingPong = true;
       this.send({ type: 'ping', ts: Date.now() });
     }, 15000);
   }

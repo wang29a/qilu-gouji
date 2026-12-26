@@ -1,4 +1,4 @@
-import { personalRecord, type PersonalRecord } from '@gouji/shared';
+import { PERSONAL_RECORD_VERSION, personalRecord, type PersonalRecord } from '@gouji/shared';
 import type { SoloSummary, ReplayEntry, ReplayGame, ReplayView, SeatIndex } from '@gouji/shared';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -158,8 +158,8 @@ export class AppDb {
     const cache = this.db.prepare('UPDATE replay_players SET record = ? WHERE player_id = ? AND match_id = ?');
     return rows.flatMap(row => {
       let record: PersonalRecord | null = row.record == null ? null : JSON.parse(String(row.record));
-      // JSON null is a cached unfinished replay. Only rebuild missing or pre-career summaries.
-      if (row.record == null || (record && !record.dues)) {
+      // JSON null is a cached unfinished replay. Only rebuild missing or outdated summaries.
+      if (row.record == null || (record && record.v !== PERSONAL_RECORD_VERSION)) {
         const game = this.getReplay(playerId, String(row.match_id));
         record = game ? personalRecord(game, game.viewer) : null;
         cache.run(JSON.stringify(record), playerId, String(row.match_id));
@@ -168,9 +168,12 @@ export class AppDb {
     });
   }
 
-  listReplays(playerId: string): ReplayEntry[] {
+  listReplays(playerId: string, limit = 50, offset = 0): ReplayEntry[] {
+    const safeLimit = Math.min(100, Math.max(1, Math.floor(limit)));
+    const safeOffset = Math.max(0, Math.floor(offset));
     return this.db.prepare(`SELECT summary, seat FROM replay_players JOIN replays USING(match_id)
-      WHERE player_id = ? ORDER BY created_at DESC LIMIT 50`).all(playerId)
+      WHERE player_id = ? ORDER BY created_at DESC, replay_players.rowid DESC LIMIT ? OFFSET ?`)
+      .all(playerId, safeLimit, safeOffset)
       .map(row => ({ ...JSON.parse(String(row.summary)), viewer: row.seat }));
   }
 

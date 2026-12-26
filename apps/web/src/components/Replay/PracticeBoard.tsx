@@ -7,11 +7,12 @@ import { groupCards, SpectatorHand } from '../Hand/HandRows.js';
 import { quickFollows } from '../Hand/quickFollow.js';
 import { burnActionLabel, selectionLabel } from '../Table/tableLabels.js';
 import { describeCards, describeStep, highlight, relation } from './review.js';
+import { analyzeMasterDecision } from './advisor.js';
 import { outcome, themes, type Daily } from './daily.js';
 import { advance, divergence, rememberPractice, type Branch } from './practice.js';
 
-export function PracticeBoard({ game, start, back, daily, solved }: {
-  game: ReplayView; start: number; back: () => void; daily?: Daily; solved?: () => void;
+export function PracticeBoard({ game, start, back, backLabel = '返回复盘', daily, solved, onNextPuzzle }: {
+  game: ReplayView; start: number; back: () => void; backLabel?: string; daily?: Daily; solved?: () => void; onNextPuzzle?: () => void;
 }) {
   const { viewer, steps, summary } = game;
   const player = useGameStore(s => s.playerId);
@@ -20,6 +21,7 @@ export function PracticeBoard({ game, start, back, daily, solved }: {
   const [selected, setSelected] = useState<number[]>([]);
   const [fullLog, setFullLog] = useState(false);
   const [auto, setAuto] = useState(false);
+  const [showAdvice, setShowAdvice] = useState(false);
   const [error, setError] = useState('');
   const opening = useMemo(() => {
     if (daily) return { state: daily.opening, moves: [] };
@@ -35,6 +37,7 @@ export function PracticeBoard({ game, start, back, daily, solved }: {
   function reset(i: number) {
     setAuto(false);
     setFullLog(false);
+    setShowAdvice(false);
     setBranch(undefined);
     setIndex(i);
     setSelected([]);
@@ -52,6 +55,7 @@ export function PracticeBoard({ game, start, back, daily, solved }: {
       if (daily && outcome(daily,next)) solved?.();
       setBranch(next);
       setSelected([]);
+      setShowAdvice(false);
       setError(!daily && player && next.state.settlement ? rememberPractice(player, game, index, next.state) || '' : '');
     } catch (e) {
       setAuto(false);
@@ -89,10 +93,14 @@ export function PracticeBoard({ game, start, back, daily, solved }: {
   }
   const busy = !myTurn || auto;
   const settled = current?.state.settlement;
+  const advice = useMemo(
+    () => (showAdvice && current && myTurn ? analyzeMasterDecision(current.state, viewer, daily, current.moves) : null),
+    [showAdvice, current, myTurn, viewer, daily]
+  );
   return <section className="practice" data-daily={daily?.goal}>
     <div className="practice-nav">
       {daily ? <strong>{themes[daily.goal][1]}</strong> : <>
-      <button onClick={back}>返回复盘</button>
+      <button onClick={back}>{backLabel}</button>
       <select aria-label="选择重打步骤" value={index} onChange={e => reset(+e.target.value)}>
         {choices.map(i => <option key={i} value={i}>第 {i+1} 步 · {steps[i].lead ? '领牌' : '应牌'}</option>)}
       </select></>}
@@ -102,7 +110,10 @@ export function PracticeBoard({ game, start, back, daily, solved }: {
     {daily && result !== undefined ? <div className="practice-target" role="status">
       <strong>{result ? '挑战成功' : '未达目标'}</strong>
       <p>{themes[daily.goal][2]}</p>
-      <button className="primary" onClick={() => reset(index)}>换一手再试</button>
+      <div className="flex flex-wrap justify-center gap-2">
+        <button className="primary" onClick={() => reset(index)}>换一手再试</button>
+        {result && onNextPuzzle && <button type="button" className="secondary" onClick={onNextPuzzle}>下一关</button>}
+      </div>
     </div> : !view || !current ? <p>无法还原此步，请换一个回合。</p> : settled ?
       <Comparison game={game} index={index} branch={current}/> :
       <>
@@ -130,8 +141,34 @@ export function PracticeBoard({ game, start, back, daily, solved }: {
             <button disabled={!selected.length} onClick={() => { setSelected([]); setError(''); }}>清空</button>
             {!daily && <><button onClick={() => run(current)}>AI 走一步</button>
             <button onClick={() => { setError(''); setAuto(true); }}>AI 打完</button></>}
+            <button type="button" aria-pressed={showAdvice} onClick={() => setShowAdvice(v => !v)}>
+              {showAdvice ? '收起参谋' : '参谋提示'}
+            </button>
           </>}
         </div>
+        {advice && (
+          <div className="advisor-strip" role="status">
+            <div className="advisor-body">
+              <span className="jinshi-seal advisor-seal" data-unlocked="true" aria-hidden="true">谋</span>
+              <div className="advisor-copy">
+                <div className="advisor-headline">
+                  <strong>大师参谋：{advice.label}</strong>
+                  {advice.isIronPlay && <em className="iron-seal">铁牌</em>}
+                </div>
+                <small>{advice.reason}</small>
+              </div>
+            </div>
+            {advice.cardIds.length > 0 && !forced ? (
+              <button type="button" className="secondary" onClick={() => setSelected(advice.cardIds)}>
+                填入推荐牌
+              </button>
+            ) : (advice.action.type === 'PASS' || advice.action.type === 'YIELD_TO_TEAM') && current ? (
+              <button type="button" className="secondary" onClick={() => run(current, advice.action)}>
+                采用此策
+              </button>
+            ) : null}
+          </div>
+        )}
       </>}
     {error && <p role="alert">{error}</p>}
     {daily && <button className="daily-history" aria-expanded={fullLog} onClick={() => setFullLog(!fullLog)}>

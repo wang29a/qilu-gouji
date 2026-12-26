@@ -24,6 +24,7 @@ apps/server/data/
 
 # Test & coverage artifacts
 coverage/
+artifacts/acceptance/
 
 # Logs
 logs/

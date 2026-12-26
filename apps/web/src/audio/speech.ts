@@ -1,5 +1,5 @@
-import { personality } from '../personality.js';
-import { ALL_RANKS_ASC, BOT_PROFILES, type Card, type PlayerTableView, type PublicGameEvent, type SeatIndex } from '@gouji/shared';
+import { botProfileIndex, personality } from '../personality.js';
+import { ALL_RANKS_ASC, type Card, type PlayerTableView, type PublicGameEvent, type SeatIndex } from '@gouji/shared';
 
 export interface SpeechOptions {
   calls: boolean;
@@ -35,8 +35,7 @@ export function cardCall(cards: readonly Pick<Card, 'rank'>[], ace: SpeechOption
 export function botVoice(view: PlayerTableView, seat: SeatIndex) {
   const player = view.seats[seat];
   if (!player.isBot) return;
-  const index = BOT_PROFILES.findIndex(bot => bot.nickname === player.nickname);
-  return index < 0 ? seat : index;
+  return botProfileIndex(player) ?? seat;
 }
 
 export function reaction(view: PlayerTableView, events: readonly PublicGameEvent[], seq: number, counter: boolean) {

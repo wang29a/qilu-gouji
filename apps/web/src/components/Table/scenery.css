@@ -6,9 +6,11 @@
   .table-scenery > * { position: absolute; }
   [data-theme=night] :is(.willow,.egret), [data-theme=day] :is(.mist,.lanterns) { display: none; }
   .willow { width: min(12vw, 18vh); top: -2%; left: 12%; transform-origin: 20% top;
-    opacity: .68; animation: breeze 6s ease-in-out infinite alternate; }
+    opacity: .68; animation: breeze 7.2s cubic-bezier(0.42, 0, 0.58, 1) infinite alternate; }
   .egret { width: clamp(32px,4vw,70px); top: 18%; animation: glide 32s linear infinite; }
-  .wing { transform-origin: 45px 25px; animation: beat 1.6s ease-in-out infinite alternate; }
+  /* Animate the SVG viewport. Transforming a path forces SVG layout every frame. */
+  .egret svg { display: block; width: 100%; }
+  .wing { position: absolute; inset: 0; transform-origin: 50% 54.35%; animation: beat 1.6s ease-in-out infinite alternate; }
   .mist { width: 58vw; height: 14vh; top: 19%; left: 19%;
     background: radial-gradient(ellipse, #ddfffa22, transparent 68%);
     animation: drift 28s ease-in-out infinite alternate; }
@@ -24,16 +26,23 @@
     background: repeating-linear-gradient(179deg, #ffffffbb 0 1px, transparent 2px 6px); }
 
 }
-@keyframes breeze { from { rotate: -5deg; } to { rotate: 6deg; } }
+@keyframes breeze { from { rotate: -4.5deg; } to { rotate: 5.5deg; } }
 @keyframes glide {
   0%, 63% { translate: -10vw 0; opacity: 0; }
   68%, 94% { opacity: .88; }
   100% { translate: 105vw -7vh; opacity: 0; }
 }
-@keyframes beat { to { transform: scaleY(-.65); } }
+@keyframes beat {
+  0% { transform: scaleY(1); }
+  46% { transform: scaleY(.16); }
+  100% { transform: scaleY(-.62); }
+}
 @keyframes drift { from { translate: -36vw; } to { translate: 39vw; } }
 @keyframes kindle { from { opacity: .32; } to { opacity: .92; } }
-@keyframes ripple { from { opacity:.22; transform:scaleX(.75); } to { opacity:.65; transform:translateY(5px) scaleX(1.1); } }
+@keyframes ripple {
+  from { opacity:.22; transform:translateY(0) scaleX(.78); }
+  to { opacity:.65; transform:translateY(4px) scaleX(1.08); }
+}
 
 /* Use seat width, independent of the player's name or a changing timer. */
 @media (prefers-reduced-motion: no-preference) {
@@ -43,7 +52,7 @@
     transform:translate(-50%,-50%) rotate(-8deg);
     font:700 clamp(17px,31cqi,40px)/1 "STKaiti",KaiTi,serif;
     color:#fff8de; filter:drop-shadow(0 2px 2px #1a080670);
-    animation:press-ink .94s ease-out both;
+    animation:press-ink .98s both;
   }
   .seat-effect b { position:relative; padding:.17em .31em; isolation:isolate; }
   .seat-effect b::before, .seat-effect b::after {
@@ -58,9 +67,9 @@
   .seat-effect small {
     writing-mode:vertical-rl; font:700 .49em/1.14 var(--song); transform:rotate(11deg);
     background:#ab2618; box-shadow:0 0 0 1px #a43119; border:1px solid #ffe5b2; padding:.2em .06em; color:white;
-    animation:small-seal .27s .16s ease-out both;
+    animation:small-seal .30s .18s cubic-bezier(.18,.89,.32,1) both;
   }
-  .seat-effect:is([data-effect=start],[data-effect=counter]) b { animation:write-ink .18s ease-out both; }
+  .seat-effect:is([data-effect=start],[data-effect=counter]) b { animation:write-ink .28s cubic-bezier(.16,.84,.26,1) both; }
   .seat-effect[data-effect=counter] b { animation-name:reverse-ink; }
   .seat-effect[data-effect=head] { color:#ffda79; --pigment:#3c2715; }
   .seat-effect:is([data-effect=broken],[data-effect=wind]) { --pigment:#085b52; }
@@ -72,11 +81,15 @@
   .seat-effect:is([data-effect=point],[data-effect=giveUp],[data-effect=burn]) b::after { display:none; }
 }
 @keyframes press-ink {
-  0% { opacity:0; scale:1.34 }
-  13% { opacity:1; scale:.96 }
-  21%,75% { opacity:1; scale:1 }
-  100% { opacity:0; scale:.93 }
+  0% { opacity:0; scale:1.24; animation-timing-function:cubic-bezier(.16,1,.3,1); }
+  16% { opacity:1; scale:.975; animation-timing-function:cubic-bezier(.25,1,.5,1); }
+  26%,76% { opacity:1; scale:1; animation-timing-function:cubic-bezier(.4,0,.2,1); }
+  100% { opacity:0; scale:.95; }
 }
 @keyframes write-ink { from { clip-path:inset(-30% 110% -30% -30%) } to { clip-path:inset(-30%) } }
 @keyframes reverse-ink { from { clip-path:inset(-30% -30% -30% 110%) } to { clip-path:inset(-30%) } }
-@keyframes small-seal { from { opacity:0; scale:1.7 } to { opacity:1; scale:1 } }
+@keyframes small-seal {
+  0% { opacity:0; scale:1.52; }
+  64% { opacity:1; scale:.97; }
+  100% { opacity:1; scale:1; }
+}

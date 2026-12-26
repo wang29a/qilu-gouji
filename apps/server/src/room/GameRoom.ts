@@ -12,6 +12,7 @@ import { AVATAR_COUNT, BOT_PROFILES, BOT_TURN_SECONDS, DEFAULT_BOT_LEVEL, type B
 import type {
   GameAction,
   PublicGameEvent,
+  QuickSignalId,
   RoomSeatMember,
   RoomSnapshot,
   RuleConfig,
@@ -60,6 +61,7 @@ export class GameRoom {
   private pause: { since: number; remaining: number } | null = null;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private humanTimer: ReturnType<typeof setTimeout> | null = null;
+  private signalCooldowns = new Map<SeatIndex, number>();
 
   constructor(
     roomId: string,
@@ -197,6 +199,7 @@ export class GameRoom {
     }
     this.broadcastRoomSnapshot();
     this.broadcastViews();
+    if (this.matchState?.phase === 'ROUND_END') this.checkNextRoundReady();
   }
 
   public markDisconnected(playerId: string): void {
@@ -216,6 +219,7 @@ export class GameRoom {
       }
       this.matchState.seats[seat].connected = false;
       if (!this.canSave) this.broadcastViews();
+      if (this.matchState.phase === 'ROUND_END') this.checkNextRoundReady();
     }
   }
 
@@ -298,9 +302,36 @@ export class GameRoom {
     this.checkAutoStart();
   }
 
-  public startNextRound(): void {
+  public startNextRound(playerId?: string): void {
     if (this.matchState?.phase !== 'ROUND_END') {
       throw new Error('当前对局尚未结束');
+    }
+    let seat: SeatIndex | null = null;
+    if (playerId !== undefined) {
+      seat = this.findPlayerSeat(playerId);
+      if (seat === null) throw new Error('你不在房间中');
+    }
+    const connectedHumans = this.seats.filter(s => s.playerId !== null && !s.isBot && s.connected);
+    if (playerId === undefined || connectedHumans.length <= 1) {
+      this.advanceToNextRound();
+      return;
+    }
+    this.seats[seat!].ready = true;
+    this.broadcastRoomSnapshot();
+    this.checkNextRoundReady();
+  }
+
+  private checkNextRoundReady(): void {
+    if (this.matchState?.phase !== 'ROUND_END') return;
+    const connectedHumans = this.seats.filter(s => s.playerId !== null && !s.isBot && s.connected);
+    if (connectedHumans.length > 0 && connectedHumans.every(s => s.ready)) {
+      this.advanceToNextRound();
+    }
+  }
+
+  private advanceToNextRound(): void {
+    for (const s of this.seats) {
+      if (s.playerId !== null) s.ready = true;
     }
     if (this.series.result !== null) {
       this.series = newSeries(this.seriesMode);
@@ -388,6 +419,7 @@ export class GameRoom {
     if (this.pause) this.pause.remaining = delay;
     else this.scheduleNextTurnIfNeeded(undefined, delay);
     this.broadcastViews();
+    if (this.speed !== 'finish' && !this.shouldCheckpoint()) this.checkpoint();
   }
 
   public get paused(): boolean {
@@ -417,6 +449,7 @@ export class GameRoom {
       this.scheduleNextTurnIfNeeded(undefined, remaining);
     }
     this.broadcastViews();
+    if (!this.shouldCheckpoint()) this.checkpoint();
   }
 
   public toggleTrustee(playerId: string, enabled: boolean): void {
@@ -428,6 +461,7 @@ export class GameRoom {
     this.matchState.seats[seat].trustee = enabled;
     if (this.getActiveActorSeat() === seat) this.scheduleNextTurnIfNeeded();
     this.broadcastViews();
+    if (!this.shouldCheckpoint()) this.checkpoint();
   }
 
   public handleAction(playerId: string, matchId: string, expectedSeq: number, action: GameAction): void {
@@ -443,6 +477,7 @@ export class GameRoom {
     if (seat === null) throw new Error('你不在该牌局中');
 
     this.executeSeatAction(seat, action);
+    if (this.speed !== 'finish' && this.matchState && !this.shouldCheckpoint()) this.checkpoint();
   }
 
   public dispose(): void {
@@ -519,20 +554,10 @@ export class GameRoom {
     if (nextState.phase === 'ROUND_END') this.replay?.close(nextState);
     this.seq += 1;
 
-    try {
-      this.db.insertMatchEvent({
-        matchId: nextState.matchId,
-        seq: this.seq,
-        seat,
-        actionJson: JSON.stringify(action),
-        eventsJson: JSON.stringify(events),
-        createdAt: Date.now(),
-      });
-    } catch {
-      // Non-fatal persistence error
-    }
-
     if (nextState.phase === 'ROUND_END' && nextState.settlement) {
+      for (const s of this.seats) {
+        if (!s.isBot) s.ready = false;
+      }
       this.series = scoreRound(this.series, nextState.settlement);
       this.lastTributes = nextState.settlement.nextTributes;
       this.deadlineMs = null;
@@ -559,6 +584,7 @@ export class GameRoom {
     }
     this.broadcastEvents(events);
     if (advancesTurn) this.scheduleNextTurnIfNeeded(action.type);
+    if (nextState.phase === 'ROUND_END') this.broadcastRoomSnapshot();
     this.broadcastViews();
   }
 
@@ -664,9 +690,20 @@ export class GameRoom {
     }
   }
 
+  private shouldCheckpoint(): boolean {
+    if (!this.matchState) return false;
+    if (this.seq === 0 || this.matchState.phase === 'ROUND_END' || this.paused) return true;
+    const actor = this.getActiveActorSeat();
+    if (actor === null) return false;
+    const seatState = this.matchState.seats[actor];
+    return !seatState.isBot && !seatState.trustee && seatState.connected;
+  }
+
   private broadcastViews(): void {
     if (!this.matchState) return;
-    if (this.speed !== 'finish' || this.matchState.phase === 'ROUND_END') this.checkpoint();
+    if ((this.speed !== 'finish' || this.matchState.phase === 'ROUND_END') && this.shouldCheckpoint()) {
+      this.checkpoint();
+    }
     for (const s of this.seats) {
       if (s.playerId && !s.isBot && s.connected) {
         this.sendViewToSeat(s.seat);
@@ -692,6 +729,20 @@ export class GameRoom {
       seq: this.seq,
       view,
     });
+  }
+
+  public handleSignal(playerId: string, signalId: QuickSignalId): void {
+    const seat = this.findPlayerSeat(playerId);
+    if (seat === null) throw new Error('不在房间中');
+    const now = Date.now();
+    const last = this.signalCooldowns.get(seat) ?? 0;
+    if (now - last < 2000) return;
+    this.signalCooldowns.set(seat, now);
+    for (const s of this.seats) {
+      if (s.playerId && !s.isBot && s.connected) {
+        this.sendToPlayer(s.playerId, { type: 'room:signal', seat, signalId });
+      }
+    }
   }
 
   private broadcastEvents(events: PublicGameEvent[]): void {

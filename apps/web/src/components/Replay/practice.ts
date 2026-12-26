@@ -20,7 +20,12 @@ export function advance(game: ReplayView, branch: Branch, input?: GameAction): B
 }
 
 export function divergence(original: ReplayStep[], practice: ReplayStep[]) {
-  const key = (s: ReplayStep) => [s.seat, s.kind, ...s.cards.map(c => c.rank).sort()].join('/');
+  const key = (s: ReplayStep) => [
+    s.seat,
+    s.kind,
+    s.events.some(e => e.type === 'BURN_STARTED') ? 'burn' : '',
+    ...s.cards.map(c => c.rank).sort(),
+  ].join('/');
   const i = practice.findIndex((s,n) => !original[n] || key(s) !== key(original[n]));
   if (i < 0) return null;
   // Align tricks, not step numbers: a pass or a burn can change the number of responses.

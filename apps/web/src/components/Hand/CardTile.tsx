@@ -48,9 +48,11 @@ export function CardTile({ card, selected = false, mini = false, large = false, 
       aria-pressed={selected}
       data-rank={rank}
       data-suit={suit}
-      className={`qilu-card relative flex w-10 select-none rounded-lg border transition-transform duration-150 sm:w-12 ${
-        large ? 'illustrated' : 'small-face'
-      } ${selected ? '-translate-y-1.5 ring-2 ring-amber-400' : 'hover:-translate-y-1'}`}
+      className={`qilu-card relative flex w-10 select-none rounded-lg border sm:w-12 ${
+        large
+          ? 'illustrated'
+          : `small-face transition-transform duration-150 ${selected ? '-translate-y-1.5 ring-2 ring-amber-400' : 'hover:-translate-y-1'}`
+      }`}
     >
       {index}
     </button>

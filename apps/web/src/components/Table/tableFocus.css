@@ -81,16 +81,21 @@
 }
 
 /* Frame the landscape, leaving the centre, cards and seat images unfiltered. */
-.game-shell.playing { --rim-shade:#092f321f; --rim-strong:#092f3243; }
-[data-theme=day] .game-shell.playing { --rim-shade:#0a454214; --rim-strong:#0a454229; }
-.game-shell.playing::before { box-shadow:inset 0 0 14vw 2vw var(--rim-shade); }
-.game-shell.playing:has(.felt-table:is([data-dueling=true],[data-asking=true]))::before {
+.game-shell.playing { --rim-strong:#092f3243; }
+[data-theme=day] .game-shell.playing { --rim-strong:#0a454229; }
+/* Fade a separate vignette without repainting the full landscape on each frame. */
+.game-shell.playing::after {
+  content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
   box-shadow:inset 0 0 14vw 2vw var(--rim-strong);
+  opacity:.48;
+}
+.game-shell.playing:has(.felt-table:is([data-dueling=true],[data-asking=true]))::after {
+  opacity:1;
 }
 .felt-table:is([data-asking=true],[data-dueling=true]) .table-scenery { opacity:.2; }
 @media(prefers-reduced-motion:no-preference) {
+  .game-shell.playing:has(.felt-table[data-motion=true])::after,
   .felt-table[data-motion=true] .table-scenery { transition:opacity .14s; }
-  .game-shell.playing:has(.felt-table[data-motion=true])::before { transition:box-shadow .14s; }
 }
 .felt-table .player-seat[data-active=true] .duel-flag {
   color:#492609; background:#ffe39b; border:1px solid #bc8236;

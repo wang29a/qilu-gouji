@@ -51,10 +51,26 @@ it('uses a continuous recording for common hands and keeps every attachment in u
   const read = (...ranks: Rank[]) => recordedCall(cardCall(cards(...ranks), '尖'), calls);
   expect(read('8', '8', 'SJ')).toEqual(['pair 8 hang SJ']);
   expect(read('Q', 'Q', 'Q')).toEqual(['n3 Q']);
-  expect(read('K', 'K', '2', 'BJ')).toEqual(['pair K', 'attach 2', 'hang BJ']);
-  expect(read(...Array(9).fill('J'))).toEqual(['n9', 'J']);
-  for (const rank of ALL_RANKS_ASC.filter(r => r !== 'SJ' && r !== 'BJ')) {
-    for (let n = 1; n <= 6; n++) expect(read(...Array(n).fill(rank))).toHaveLength(1);
+  expect(read('K', 'K', '2', 'BJ')).toEqual(['pair K attach 2 hang BJ']);
+  expect(read('6', '6', '2', 'BJ')).toEqual(['pair 6', 'attach 2 hang BJ']);
+  expect(read('Q', 'Q', 'Q', '2', '2', 'BJ', 'BJ')).toEqual(['n3 Q', 'attach twos BJ2']);
+  expect(read(...Array(10).fill('J'))).toEqual(['n10', 'J']);
+  for (const rank of ALL_RANKS_ASC) {
+    const max = rank === 'SJ' || rank === 'BJ' ? 6 : 9;
+    for (let n = 1; n <= max; n++) {
+      const hand = cards(...Array(n).fill(rank));
+      for (const ace of ['尖', '帽'] as const) {
+        const phrase = cardCall(hand, ace).join(' ');
+        expect(calls).toHaveProperty(phrase);
+      }
+    }
+  }
+});
+
+it('单字报牌保持短读，首出也不用另一套拖长的读法', () => {
+  for (const rank of ['3','4','5','6','7','8','9','10','J','Q','K','A','hat','2'] as const) {
+    expect(calls[rank][1]).toBeLessThan(0.43);
+    expect(calls).not.toHaveProperty('alt ' + rank);
   }
 });
 
@@ -72,4 +88,16 @@ it('牌友换座后仍按人物选择说话时机，真人同名也不会代说'
   expect(reaction(view,[{...duel,attacker:1}],5,false)).toEqual({key:'2-duel',cooldown:3});
   expect(reaction(view,[{type:'MEN_EXECUTED',victim:1,bySeat:2}],6,false)?.key).toBe('5-trap');
   expect(reaction(view,[{type:'MEN_EXECUTED',victim:1,bySeat:3}],6,false)?.key).toBe('2-trapped');
+});
+
+it('优先按机器人稳定 playerId 识别角色语音与性格，不受昵称改写影响', () => {
+  const view = { seats: [
+    { isBot: true, playerId: 'bot_r123_3', nickname: '自定义名称' },
+    { isBot: false, playerId: 'human_1', nickname: '吕雉' },
+  ] } as unknown as PlayerTableView;
+  // BOT_PROFILES[3] 是吕雉（果断，trap 偏好冷却 3）
+  expect(reaction(view, [{ type: 'MEN_EXECUTED', victim: 1, bySeat: 0 }], 6, false)).toEqual({
+    key: '3-trap',
+    cooldown: 3,
+  });
 });

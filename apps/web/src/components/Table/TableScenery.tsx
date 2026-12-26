@@ -9,11 +9,15 @@ export function TableScenery() {
           fill={j%2 ? '#658a26' : '#9fb93e'} d="M0 0 Q30 16 24 46 Q22 35 14 26 Q0 13 0 0Z" />)}
       </g>)}
     </svg>
-    <svg className="egret" viewBox="0 0 88 46" fill="#fffef4">
-      <path d="M2 34L30 25 Q39 19 58 22 Q56 16 65 14 L74 17 L65 18 Q60 20 63 24 Q45 32 32 28 Z"/>
-      <path d="M71 16L87 19L71 18Z" fill="#db9022"/>
-      <path className="wing" d="M48 25 Q28 1 9 3 L21 9 L12 9 Q26 22 40 27Z"/>
-    </svg>
+    <span className="egret">
+      <svg viewBox="0 0 88 46" fill="#fffef4">
+        <path d="M2 34L30 25 Q39 19 58 22 Q56 16 65 14 L74 17 L65 18 Q60 20 63 24 Q45 32 32 28 Z"/>
+        <path d="M71 16L87 19L71 18Z" fill="#db9022"/>
+      </svg>
+      <svg className="wing" viewBox="0 0 88 46" fill="#fffef4">
+        <path d="M48 25 Q28 1 9 3 L21 9 L12 9 Q26 22 40 27Z"/>
+      </svg>
+    </span>
     <i className="mist" /><i className="lanterns" /><i className="reflection" />
   </div>;
 }

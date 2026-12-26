@@ -1,4 +1,5 @@
-import { RANK_DISPLAY, RANK_LABELS, type Card, type PublicGameEvent, type ReplayStep, type ReplayView } from '@gouji/shared';
+import { projectStateForSeat, restoreDecision } from '@gouji/engine';
+import { RANK_DISPLAY, RANK_LABELS, SERIES_NAMES, type Card, type PlayerTableView, type PublicGameEvent, type ReplayStep, type ReplayView } from '@gouji/shared';
 
 export function describeCards(cards: Card[]) {
   const counts = new Map<string, number>();
@@ -85,4 +86,100 @@ export function keyMoment(game: ReplayView) {
     }
   });
   return best;
+}
+
+export interface KeyDecision {
+  stepIndex: number;
+  frame: number;
+  text: string;
+}
+
+export function myKeyDecision(game: ReplayView, moment?: { index: number }): KeyDecision | undefined {
+  if (game.partial || !game.settlement || !game.rules || !game.summary.level) return;
+  const target = moment ?? keyMoment(game);
+  if (!target) return;
+  const momentIdx = target.index - 1;
+  if (momentIdx < 0 || momentIdx >= game.steps.length) return;
+
+  let trickStart = momentIdx;
+  while (trickStart > 0 && !game.steps[trickStart]!.lead) trickStart--;
+  let trickEnd = momentIdx + 1;
+  while (trickEnd < game.steps.length && !game.steps[trickEnd]!.lead) trickEnd++;
+
+  const candidates: number[] = [];
+  for (let i = momentIdx; i >= trickStart; i--) {
+    const step = game.steps[i]!;
+    if (step.seat === game.viewer && !step.auto) candidates.push(i);
+  }
+  for (let i = momentIdx + 1; i < trickEnd; i++) {
+    const step = game.steps[i]!;
+    if (step.seat === game.viewer && !step.auto) candidates.push(i);
+  }
+
+  for (const stepIndex of candidates) {
+    try {
+      const state = restoreDecision(game, stepIndex);
+      const view = projectStateForSeat(state, game.viewer);
+      if (state.phase !== 'PLAYING' || state.turnSubState.actor !== game.viewer || !view.allowedActions.length) continue;
+    } catch {
+      continue;
+    }
+    const step = game.steps[stepIndex]!;
+    const action = step.kind === 'PASS'
+      ? '选择过牌'
+      : step.kind === 'YIELD_TO_TEAM'
+        ? '选择让牌'
+        : `打出 ${describeCards(step.cards)}`;
+    const nextLead = trickEnd < game.steps.length ? game.steps[trickEnd] : undefined;
+    const followUp = nextLead
+      ? `下一轮由${nextLead.seat === game.viewer ? '你' : relation(nextLead.seat, game.viewer)}领牌。`
+      : '随后本局结束。';
+    return {
+      stepIndex,
+      frame: stepIndex + 1,
+      text: `第 ${stepIndex + 1} 步，你${action}。${followUp}`,
+    };
+  }
+}
+
+export function settlementHeadline(view: PlayerTableView): { main: string; seriesLine: string | null } {
+  const s = view.settlement;
+  if (!s) return { main: '', seriesLine: null };
+  const myTeam = view.seats[view.viewerSeat].team;
+  const myRank = s.rankings.find(r => r.seat === view.viewerSeat)?.finishRank;
+  const roundWon = s.winningTeam === myTeam;
+  const main = `本局我方${roundWon ? '胜' : '负'}${myRank ? ` · 我是${RANK_LABELS[myRank]}` : ''}`;
+
+  const series = view.series;
+  if (!series) return { main, seriesLine: `第 ${s.roundNumber} 局` };
+  const myWins = series.wins[myTeam];
+  const oppWins = series.wins[1 - myTeam];
+  const myPoints = series.points[myTeam];
+  const oppPoints = series.points[1 - myTeam];
+  const complete = series.result != null;
+
+  if (series.mode === 'points6') {
+    const seriesLine = complete
+      ? `${SERIES_NAMES.points6}${series.result === 'draw' ? '平局' : series.result === myTeam ? '我方夺冠' : '对方夺冠'} · ${myPoints} 分对 ${oppPoints} 分`
+      : `${SERIES_NAMES.points6}第 ${s.roundNumber}/6 局 · 我方 ${myPoints} 分，对方 ${oppPoints} 分`;
+    return { main, seriesLine };
+  }
+  if (series.mode === 'best3' || series.mode === 'best5') {
+    const targetWins = series.mode === 'best3' ? 2 : 3;
+    if (complete) {
+      return {
+        main,
+        seriesLine: `本场我方${series.result === myTeam ? '夺冠' : '落败'} · ${myWins} 比 ${oppWins}`,
+      };
+    }
+    const need = Math.max(1, targetWins - myWins);
+    return {
+      main,
+      seriesLine: `本场 ${myWins} 比 ${oppWins} · ${need === 1 ? '还差一胜' : `还差 ${need} 胜`}`,
+    };
+  }
+  return {
+    main,
+    seriesLine: `${SERIES_NAMES.free}第 ${s.roundNumber} 局 · 我方 ${myWins} 胜 ${oppWins} 负`,
+  };
 }

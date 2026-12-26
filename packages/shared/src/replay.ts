@@ -53,10 +53,43 @@ export const ACHIEVEMENTS = {
   counter: ['反烧夺魁', '反烧成功并拿下头科'],
   opened: ['全联邦开点', '我方三人都已开点'],
   double: ['一局双闷', '一局亲手闷住至少两人'],
+  sweep: ['三户头二三', '我方联邦包揽头科、二科、三科完胜'],
+  blaze: ['烈火夺魁', '本局亲手烧成并拿下头科'],
+  rescue: ['临危解烧', '亲手解掉敌方烧牌并助我方获胜'],
+  windwin: ['乘风接势', '本局触发接风并最终赢下牌局'],
+  purethree: ['憋三定鼎', '憋三局不靠免憋，最后一手纯 3 夺得头科'],
+  harvest: ['满载纳贡', '单局个人净收贡牌达 3 张及以上'],
+  masterwin: ['力克大师', '大师 AI 局全程手动夺得头科并获胜'],
 } as const;
 export type Achievement = keyof typeof ACHIEVEMENTS;
 
+export const ACHIEVEMENT_GROUPS: ReadonlyArray<{
+  id: 'blade' | 'alliance' | 'feat' | 'master';
+  label: string;
+  keys: readonly Achievement[];
+}> = [
+  { id: 'blade', label: '锋芒 · 烧闷', keys: ['counter', 'blaze', 'double'] },
+  { id: 'alliance', label: '联邦 · 协同', keys: ['sweep', 'opened', 'rescue', 'windwin'] },
+  { id: 'feat', label: '奇局 · 绝境', keys: ['resist', 'comeback', 'purethree'] },
+  { id: 'master', label: '宗师 · 完胜', keys: ['harvest', 'masterwin'] },
+];
+
+export const COURT_PORTRAIT_KEYS = [
+  'J:S', 'J:H', 'J:C', 'J:D',
+  'Q:S', 'Q:H', 'Q:C', 'Q:D',
+  'K:S', 'K:H', 'K:C', 'K:D',
+] as const;
+
+export function courtBitForCard(rank: Card['rank'], suit: Card['suit']): number {
+  if (!suit) return 0;
+  const idx = (COURT_PORTRAIT_KEYS as readonly string[]).indexOf(`${rank}:${suit}`);
+  return idx >= 0 ? 1 << idx : 0;
+}
+
+export const PERSONAL_RECORD_VERSION = 3;
+
 export interface PersonalRecord extends ReplayEntry {
+  v?: number;
   rank: RoundSettlement['rankings'][number]['finishRank'];
   score: number;
   trapped: boolean | null;
@@ -70,6 +103,7 @@ export interface PersonalRecord extends ReplayEntry {
   traps: number;
   net: number;
   badges: Achievement[];
+  courtMask?: number;
 }
 
 // Custom rooms with the same deck label can still play by different rules.
@@ -102,14 +136,6 @@ export function personalRecord(game: ReplayGame, viewer: SeatIndex): PersonalRec
   const events = game.steps.flatMap(step => step.events);
   const starts = events.filter(e => e.type === 'BURN_STARTED' && e.burner === viewer);
   const traps = events.filter(e => e.type === 'MEN_EXECUTED' && e.bySeat === viewer).length;
-  const badges: Achievement[] = [];
-  if (game.antiTribute?.includes(viewer) &&
-      game.players[viewer].hand.filter(c => c.rank === 'BJ' || c.rank === 'SJ').length >= 4) badges.push('resist');
-  if (round.winningTeam === me.team && round.rankings.some(p => p.finishRank === 1 && p.team !== me.team)) badges.push('comeback');
-  const finalBurn = starts.at(-1);
-  if (me.finishRank === 1 && me.shaoCount && finalBurn?.type === 'BURN_STARTED' && finalBurn.counter) badges.push('counter');
-  if (round.rankings.filter(p => p.team === me.team && p.openedPoint).length === 3) badges.push('opened');
-  if (traps >= 2) badges.push('double');
   const turns = game.steps.filter(step => step.seat === viewer);
   const auto = turns.some(step => step.auto) ? true
     : turns.length && turns.every(step => step.auto === false) ? false : null;
@@ -117,11 +143,50 @@ export function personalRecord(game: ReplayGame, viewer: SeatIndex): PersonalRec
   const dues = round.nextTributes.flatMap(t =>
     t.toSeat === viewer || t.fromSeat === viewer
       ? [{ reason: t.reason, delta: t.toSeat === viewer ? t.count : -t.count }] : []);
-  return { ...game.summary, rules: ruleLabel(game), winner: round.winningTeam, viewer, rank: me.finishRank,
+  const personalDueNet = dues.reduce((sum, d) => sum + d.delta, 0);
+  const myTeamWon = round.winningTeam === me.team;
+  const myTeamRankings = round.rankings.filter(p => p.team === me.team);
+  const myPlays = turns.filter(step => step.cards.length > 0);
+  const lastMyPlay = myPlays.at(-1);
+
+  const badges: Achievement[] = [];
+  if (game.antiTribute?.includes(viewer) &&
+      game.players[viewer].hand.filter(c => c.rank === 'BJ' || c.rank === 'SJ').length >= 4) badges.push('resist');
+  if (myTeamWon && round.rankings.some(p => p.finishRank === 1 && p.team !== me.team)) badges.push('comeback');
+  const finalBurn = starts.at(-1);
+  if (me.finishRank === 1 && me.shaoCount && finalBurn?.type === 'BURN_STARTED' && finalBurn.counter) badges.push('counter');
+  if (myTeamRankings.filter(p => p.openedPoint).length === 3) badges.push('opened');
+  if (traps >= 2) badges.push('double');
+  if (myTeamRankings.length === 3 && myTeamRankings.every(p => p.finishRank <= 3)) badges.push('sweep');
+  if (me.finishRank === 1 && me.shaoCount > 0) badges.push('blaze');
+  if (myTeamWon && events.some(e => e.type === 'BURN_BROKEN' && e.bySeat === viewer)) badges.push('rescue');
+  if (myTeamWon && events.some(e => e.type === 'JIE_FENG' && e.seat === viewer)) badges.push('windwin');
+  if (
+    game.rules?.bieSan.enabled !== false &&
+    !game.players[viewer]?.exemptBieSan &&
+    me.finishRank === 1 &&
+    !!lastMyPlay &&
+    lastMyPlay.cards.every(c => c.rank === '3')
+  ) {
+    badges.push('purethree');
+  }
+  if (personalDueNet >= 3) badges.push('harvest');
+  if (game.summary.level === 'master' && auto === false && me.finishRank === 1 && myTeamWon) badges.push('masterwin');
+
+  let courtMask = 0;
+  if (myTeamWon) {
+    for (const step of myPlays) {
+      for (const c of step.cards) {
+        courtMask |= courtBitForCard(c.rank, c.suit);
+      }
+    }
+  }
+
+  return { ...game.summary, v: PERSONAL_RECORD_VERSION, rules: ruleLabel(game), winner: round.winningTeam, viewer, rank: me.finishRank,
     score: me.scoreDelta, dues, auto,
     trapped: game.rules?.menPai.enabled === false ? null : me.wasMened,
     forfeited: events.some(e => e.type === 'POINT_FORFEITED' && e.seat === viewer),
     failedBurns: events.filter(e => e.type === 'BURN_FAILED' && e.burner === viewer).length,
     opened: game.rules?.kaiDian.enabled === false ? null : me.openedPoint,
-    burns: starts.length, successes: me.shaoCount, traps, net: teamNet(round, viewer), badges };
+    burns: starts.length, successes: me.shaoCount, traps, net: teamNet(round, viewer), badges, courtMask };
 }

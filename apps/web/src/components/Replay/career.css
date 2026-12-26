@@ -11,12 +11,12 @@
 .career-banner {
   display:grid; grid-template-columns:minmax(0,1fr) auto; gap:14px 5px;
   align-items:center; padding:17px 20px; color:#fff9e5;
-  border-radius:15px; border:1px solid #cda563;
-  background:linear-gradient(120deg,#052f34 14%,#0a514eeb 72%,#11615ad6),
+  border-radius:4px; border:1px solid #d5a253;
+  background:linear-gradient(120deg,#071e1f 14%,#0b2a2b 72%,#133c3b),
     url('../../assets/qilu-tide.svg') right bottom / 165px auto repeat;
 }
 .career-player { display:flex; align-items:center; gap:12px; }
-.career-player .avatar { width:52px; flex:none; border:1px solid #f6d385; border-radius:13px; }
+.career-player .avatar { width:52px; flex:none; border:1px solid #d5a253; border-radius:3px; }
 .career-player div { min-width:0; }
 .career-player b { display:block; font-size:19px; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
 .career-banner :is(span:not(.avatar), dt) { color:#d0e6de; font-size:13px; }
@@ -25,21 +25,21 @@
 .career-banner dl { grid-column:1/-1; display:grid; grid-template-columns:repeat(4,1fr); border-top:1px solid #dfd3a347; padding-top:10px; text-align:center; }
 .career-banner dl div + div { border-left:1px solid #dfd3a347; }
 .career-banner dd { font-weight:bold; font-size:18px; }
-.career-form button { flex:1; max-width:80px; color:#ffccbc; background:#5c3832; font-weight:bold; }
-.career-form button[data-win=true] { background:#155b51; color:#aff6db; }
-[data-theme=day] .career-form button { color:#873e33; background:#f7e6de; }
-[data-theme=day] .career-form button[data-win=true] { color:#0e6652; background:#dcf2e7; }
+.career-form button { flex:1; max-width:80px; color:#8f2419; background:#f3dfd8; font-weight:bold; }
+.career-form button[data-win=true] { background:#dcebe4; color:#0b4a42; }
+:root[data-paper=scene][data-theme=night] .career-form button { color:#ffd7ce; background:#4d2722; }
+:root[data-paper=scene][data-theme=night] .career-form button[data-win=true] { color:#f2ca7e; background:#144a42; }
 .career-form span { display:block; font-size:11px; font-weight:500; }
 .career-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 20px; }
 .career-places,.career-skills { display:grid; gap:4px; }
 .career-places button { display:grid; grid-template-columns:auto minmax(25px,1fr) auto 48px 12px; align-items:center; gap:7px; text-align:right; }
 .review-shell .career-places button:disabled:not(.rank-cards button) { opacity:.66; }
 .career-places button:disabled svg { visibility:hidden; }
-.place-track { display:block; border-radius:6px; background:var(--edge-line); height:9px; overflow:hidden; }
-.place-track i { width:var(--share); display:block; height:100%; background:#38ae96; border-radius:6px; }
-.career-places [data-rank="1"] i { background:#dc9b32; }
-.career-places :is([data-rank="5"],[data-rank="6"]) i { background:#cb806e; }
-.career-skills > div { padding:4px 12px; border-radius:8px; background:var(--card); }
+.place-track { display:block; border-radius:2px; background:var(--edge-line); height:9px; overflow:hidden; }
+.place-track i { width:var(--share); display:block; height:100%; background:#2b6e63; border-radius:2px; }
+.career-places [data-rank="1"] i { background:#c89238; }
+.career-places :is([data-rank="5"],[data-rank="6"]) i { background:#b85242; }
+.career-skills > div { padding:4px 12px; border-radius:3px; background:var(--card); }
 .career-skills dt { display:flex; justify-content:space-between; align-items:center; }
 .career-skills dt b { font-size:16px; color:var(--focus); }
 .career-skills dd { color:var(--muted); font-size:12px; }
@@ -137,4 +137,298 @@
 @media(max-height:480px) and (min-width:671px) {
   .career-tools { padding-bottom:4px; margin-bottom:6px; }
   .career-banner { gap:8px; }
+}
+
+
+/* Qilu Career Tier, Achievement Hall, Milestones, Honor Seal & Court Bond */
+.honor-seal {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 7px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: var(--song);
+  letter-spacing: 0.05em;
+  color: var(--xuan-paper, #fff6e3);
+  background: var(--cinnabar-seal, #b83324);
+  border: 1px solid var(--bronze-bright, #f2ca7e);
+  outline: 1px solid rgba(246, 239, 224, 0.52);
+  outline-offset: -2px;
+  border-radius: 2px;
+}
+.career-name-row {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+}
+.career-tier-pill {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: var(--song);
+  letter-spacing: 0.05em;
+  color: var(--xuan-paper, #fff6e3);
+  background: var(--cinnabar-seal, #b83324);
+  border: 1px solid var(--bronze-bright, #f2ca7e);
+  outline: 1px solid rgba(246, 239, 224, 0.52);
+  outline-offset: -2px;
+  border-radius: 2px;
+}
+.achievement-hall {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 14px;
+}
+.tier-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: 3px;
+  color: #fff9e5;
+  border: 1px solid var(--bronze-ochre, #d5a253);
+  box-shadow: inset 0 0 0 3px rgba(7, 30, 31, 0.86), inset 0 0 0 4px rgba(213, 162, 83, 0.30);
+  background: linear-gradient(120deg, #071e1f 14%, #0b2a2b 72%, #133c3b),
+    url('../../assets/qilu-tide.svg') right bottom / 165px auto repeat;
+}
+.tier-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tier-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tier-head small { color: #c9dfd8; font-size: 12px; letter-spacing: 0.04em; }
+.tier-head h3 { margin: 2px 0 0; font-size: 21px; color: #f7da92; font-family: var(--song); letter-spacing: 0.06em; }
+.tier-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tier-exp { font-size: 12.5px; color: #d0e6de; }
+.tier-exp b { color: #f7da92; }
+.tier-track {
+  height: 8px;
+  border-radius: 1px;
+  border: 1px solid rgba(213, 162, 83, 0.44);
+  background: rgba(7, 24, 25, 0.65);
+  overflow: hidden;
+}
+.tier-track i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #b88433, #f2ca7e);
+}
+.tier-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  font-size: 12px;
+  color: #c9dfd8;
+}
+.tier-meta b { color: #fff6e3; }
+.equip-btn {
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: var(--song);
+  letter-spacing: 0.04em;
+  border-radius: 2px;
+  border: 1px solid var(--scroll-border, #b68b46);
+  background: var(--scroll-bg, #f6efe0);
+  color: var(--scroll-accent, #8a5618);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tier-card .equip-btn {
+  background: rgba(11, 38, 39, 0.90);
+  color: #f6efe0;
+  border-color: var(--bronze-ochre, #d5a253);
+}
+.equip-btn[aria-pressed='true'] {
+  background: var(--cinnabar-seal, #b83324);
+  color: var(--xuan-paper, #fff6e3);
+  border-color: var(--bronze-bright, #f2ca7e);
+}
+.ach-section h3 { margin: 0 0 8px; }
+.milestone-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 8px;
+}
+.milestone-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 3px;
+  background: var(--card);
+  border: 1px solid var(--edge-line);
+}
+.milestone-card[data-unlocked='true'] {
+  border-color: var(--scroll-border, #b68b46);
+  background: linear-gradient(180deg, rgba(213, 162, 83, 0.11), transparent 72%), var(--card);
+  box-shadow: inset 0 0 0 2px var(--panel), inset 0 0 0 3px rgba(213, 162, 83, 0.24);
+}
+.milestone-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.milestone-top strong { font-size: 13.5px; font-family: var(--song); flex: 1; min-width: 0; }
+.milestone-top > span:not(.jinshi-seal) { font-size: 11.5px; color: var(--muted); font-weight: 700; }
+.milestone-card small { font-size: 11.5px; color: var(--muted); }
+.milestone-bar {
+  height: 5px;
+  border-radius: 1px;
+  border: 1px solid var(--edge-line);
+  background: var(--panel);
+  overflow: hidden;
+}
+.milestone-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #1b544c, #2f7d70);
+}
+.milestone-card[data-unlocked='true'] .milestone-bar i {
+  background: linear-gradient(90deg, #b88433, #e6b865);
+}
+.ach-group { margin-top: 10px; }
+.ach-group h4 {
+  margin: 0 0 6px;
+  padding-left: 7px;
+  border-left: 2px solid var(--scroll-border, #b68b46);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--scroll-accent, var(--focus));
+  font-family: var(--song);
+}
+.ach-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 3px;
+  border: 1px solid var(--edge-line);
+  background: var(--card);
+}
+.ach-card[data-unlocked='true'] {
+  border-color: var(--scroll-border, #b68b46);
+  background: linear-gradient(180deg, rgba(213, 162, 83, 0.11), transparent 72%), var(--card);
+  box-shadow: inset 0 0 0 2px var(--panel), inset 0 0 0 3px rgba(213, 162, 83, 0.24);
+}
+.ach-card .ach-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  border: 0 !important;
+  background: transparent !important;
+  padding: 2px 0 !important;
+  min-height: 0 !important;
+}
+.ach-card .ach-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.ach-card .ach-copy b {
+  font-family: var(--song);
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--ink-color);
+}
+.ach-card .ach-copy small {
+  font-weight: 400;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* Settlement Earned Achievements */
+.report-achievements {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(184, 51, 36, 0.08), transparent 55%), var(--scroll-card, var(--card));
+  border: 1px solid var(--scroll-border, #b68b46);
+  border-left: 3px solid var(--cinnabar-seal, #b83324);
+}
+.report-ach-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+.report-ach-head strong {
+  font-size: 13px;
+  font-family: var(--song);
+  color: var(--cinnabar-seal, #b83324);
+}
+:root[data-paper='scene'][data-theme='night'] .report-ach-head strong { color: #f2ca7e; }
+.report-badge-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.report-badge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  font-size: 12px;
+  border-radius: 2px;
+  border: 1px solid var(--scroll-border, #b68b46);
+  background: var(--scroll-bg, var(--card));
+  color: var(--scroll-ink, inherit);
+  cursor: pointer;
+}
+.report-badge-chip b {
+  color: var(--cinnabar-seal, #b83324);
+  font-family: var(--song);
+}
+:root[data-paper='scene'][data-theme='night'] .report-badge-chip b { color: #f2ca7e; }
+.report-badge-chip span:not(.jinshi-seal) { font-size: 11px; color: var(--scroll-muted, var(--muted)); }
+
+/* CourtBook Bond Badge */
+.court-progress {
+  margin-left: 10px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 3px;
+  border: 1px solid var(--scroll-border, #d5a253);
+  color: var(--scroll-accent, #9c6c28);
+}
+.court-bond {
+  display: inline-block;
+  margin: 6px 0;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: var(--song);
+  border-radius: 2px;
+  border: 1px solid var(--scroll-line, rgba(168, 124, 54, 0.4));
+  color: var(--scroll-muted, #6a685e);
+}
+.court-bond[data-bonded='true'] {
+  background: #b83324;
+  color: #fff6e3;
+  border-color: #f2ca7e;
+}
+.court-book footer div button[data-bonded='true'] {
+  border-color: #d5a253;
 }

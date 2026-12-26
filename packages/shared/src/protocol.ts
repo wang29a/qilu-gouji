@@ -1,6 +1,6 @@
 import { SERIES_MODES, type SeriesMode, type SeriesScore } from './series.js';
 import { z } from 'zod';
-import type { RuleConfig, RuleConfigOverrides } from './rules.js';
+import { RuleConfigSchema, type RuleConfig, type RuleConfigOverrides } from './rules.js';
 import type { PlayerTableView, PublicGameEvent, SeatIndex, TeamIndex } from './view.js';
 
 export const SeatIndexSchema = z.union([
@@ -62,6 +62,17 @@ export const BOT_PROFILES = [
 export const WatchSpeedSchema = z.union([z.literal(1), z.literal(2), z.literal(4)]);
 export type WatchSpeed = z.infer<typeof WatchSpeedSchema>;
 
+export const QUICK_SIGNAL_IDS = ['good', 'wind', 'burn', 'steady', 'hurry', 'thanks'] as const;
+export type QuickSignalId = (typeof QUICK_SIGNAL_IDS)[number];
+export const QUICK_SIGNALS: Readonly<Record<QuickSignalId, string>> = {
+  good: '好牌！',
+  wind: '联邦接风',
+  burn: '留神烧牌',
+  steady: '稳住别慌',
+  hurry: '快点出牌',
+  thanks: '多谢配合',
+};
+
 export interface SoloSummary {
   roomId: string;
   name: string;
@@ -71,6 +82,18 @@ export interface SoloSummary {
   series: SeriesScore;
   savedAt: number;
 }
+
+export const LobbyRuleOverridesSchema = z.object({
+  deckMode: RuleConfigSchema.shape.deckMode.optional(),
+  deckCount: RuleConfigSchema.shape.deckCount.optional(),
+  bieSan: RuleConfigSchema.shape.bieSan.partial().optional(),
+  wildcard: RuleConfigSchema.shape.wildcard.partial().optional(),
+  kaiDian: RuleConfigSchema.shape.kaiDian.partial().optional(),
+  shaoPai: RuleConfigSchema.shape.shaoPai.partial().optional(),
+  menPai: RuleConfigSchema.shape.menPai.partial().optional(),
+  endgame: RuleConfigSchema.shape.endgame.partial().optional(),
+  tribute: RuleConfigSchema.shape.tribute.partial().optional(),
+}).strict();
 
 export const C2SMessageSchema = z.discriminatedUnion('type', [
   z.object({
@@ -91,7 +114,7 @@ export const C2SMessageSchema = z.discriminatedUnion('type', [
     seriesMode: z.enum(SERIES_MODES).optional(),
     solo: z.boolean().optional(),
     privateRoom: z.boolean().optional(),
-    customOverrides: z.record(z.unknown()).optional(),
+    customOverrides: LobbyRuleOverridesSchema.optional(),
   }),
   z.object({
     type: z.literal('lobby:join_room'),
@@ -136,6 +159,10 @@ export const C2SMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('game:toggle_trustee'),
     enabled: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('room:signal'),
+    signalId: z.enum(QUICK_SIGNAL_IDS),
   }),
   z.object({
     type: z.literal('ping'),
@@ -225,6 +252,11 @@ export type S2CMessage =
       type: 'game:events';
       seq: number;
       events: PublicGameEvent[];
+    }
+  | {
+      type: 'room:signal';
+      seat: SeatIndex;
+      signalId: QuickSignalId;
     }
   | {
       type: 'pong';

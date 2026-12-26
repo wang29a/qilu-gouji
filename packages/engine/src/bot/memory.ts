@@ -1,7 +1,7 @@
 import type { Card, SeatIndex } from '@gouji/shared';
 import { createDeckForMode } from '../deck.js';
 import { findBeatingPlays, parsePlay } from '../pattern.js';
-import { capacity, opponentOf, type GameState } from '../state.js';
+import { capacity, opponentOf, reachesLuanChan, type GameState } from '../state.js';
 
 // Pool every unknown card together. If even that pool cannot beat the play,
 // no actual opponent can. A possible reply is never assumed to be certain.
@@ -16,6 +16,7 @@ export function isSafe(state: GameState, seat: SeatIndex, cards: Card[]) {
   const last = state.currentTrickLastPlay;
   const target = last && state.seats[last.seat];
   const restricted = play.isGouji && !state.luanChanActive &&
+    !reachesLuanChan(state, cards.length === me.hand.length) &&
     state.seats[opposite].finishRank === null && !target?.burningActive && target?.hand.length !== 1;
   const threat = state.seats.some(p => {
     if (p.team === me.team || capacity(state, p.seat) < cards.length) return false;

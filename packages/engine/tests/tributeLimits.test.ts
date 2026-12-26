@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { BOT_LEVELS, PRESET_JINAN_TIE2, RULE_PRESETS, mergeRuleConfig, PRESET_SHANDONG_BIESAN as rules, type Rank, type TributeRequirement } from '@gouji/shared';
-import { applyAction, chooseBotAction, createDeckForMode, createMatchState, dealSixHands, initTributePhase, projectStateForSeat, suggestedTribute } from '../src/index.js';
+import { applyAction, chooseBotAction, createDeckForMode, createMatchState, dealSixHands, initTributePhase, projectStateForSeat, returnTributeIssue, suggestedTribute } from '../src/index.js';
 
 const seats = ([0,1,2,3,4,5] as const).map(seat =>
   ({seat, playerId:String(seat), nickname:String(seat), isBot:true})
@@ -87,4 +87,53 @@ it('单 3 玩法联邦赠三仍然免费，只有买三才花 2', () => {
     seller:4, paidCard:null, receivedThree:{rank:'3'}, exempted:false,
   });
   expect(state.buyThreeRecords.find(r=>r.buyer===2)?.paidCard?.rank).toBe('2');
+});
+
+it('只憋三不自动买三时，缺 3 的玩家免憋，能正常领牌和还贡', () => {
+  const config = mergeRuleConfig(PRESET_JINAN_TIE2, { bieSan: { autoBuyThree: false } });
+  const { state } = createMatchState({rules: config, seed: 66, seats, matchId: 'no-buy', firstLeadSeat: 3});
+  expect(state.seats[3].hand).toEqual(dealSixHands(config, 66)[3]);
+  expect(state.seats[3].exemptBieSan).toBe(true);
+  expect(state.buyThreeRecords.find(r => r.buyer === 3)).toMatchObject({exempted: true, paidCard: null});
+  for (const level of BOT_LEVELS) {
+    expect(() => applyAction(state, 3, chooseBotAction(state, 3, level))).not.toThrow();
+  }
+  const due = initTributePhase(state, [{ fromSeat: 0, toSeat: 3, reason: 'LUO', count: 1 }]).state;
+  const received = applyAction(due, 0, chooseBotAction(due, 0)).state;
+  expect(applyAction(received, 3, chooseBotAction(received, 3)).state.phase).toBe('PLAYING');
+});
+
+it('缺 3 又无 2 时尊重重发选项，贡单只在最终发牌后执行', () => {
+  const config = mergeRuleConfig(PRESET_JINAN_TIE2, { bieSan: { noThreeFallback: 'redealt' } });
+  const { state } = createMatchState({rules: config, seed: 66, seats, matchId: 'redeal', previousTributes: debts});
+  expect(state.seed).toBeGreaterThan(66);
+  const fresh = createMatchState({rules: config, seed: state.seed, seats, matchId: 'fresh', previousTributes: debts}).state;
+  expect(state.seats).toEqual(fresh.seats);
+  expect(state.pendingTributes).toEqual(fresh.pendingTributes);
+  expect(state.buyThreeRecords).toEqual(fresh.buyThreeRecords);
+});
+
+it('两张 3 都可单选还贡，但不能同时还掉最后的 3，界面和引擎一致', () => {
+  const config = mergeRuleConfig(PRESET_JINAN_TIE2, { tribute: { antiTributeRule: 'none' } });
+  const { state } = createMatchState({ rules: config, seed: 13, seats, matchId: 'returns' });
+  const deck = createDeckForMode(config);
+  const threes = deck.filter(c => c.rank === '3').slice(0, 2);
+  const low = deck.find(c => c.rank === '7')!;
+  state.seats[1].hand = [...threes, low];
+  state.seats[1].exemptBieSan = false;
+  state.seats[0].hand = deck.filter(c => c.rank === '2').slice(0, 2);
+  const owing = initTributePhase(state, [{ fromSeat:0, toSeat:1, reason:'LUO', count:2 }]).state;
+  const paid = applyAction(owing,0,chooseBotAction(owing,0)).state;
+  const view = projectStateForSeat(paid,1);
+  for (const cards of [threes, ...threes.map(c => [c, low])]) {
+    const issue = returnTributeIssue(view.myHand, cards, config, view.seats[1].exemptBieSan);
+    const submit = () => applyAction(paid,1,{type:'RETURN_TRIBUTE', cardIds:cards.map(c => c.id)});
+    if (cards === threes) {
+      expect(issue).toContain('保留');
+      expect(submit).toThrow(issue);
+    } else {
+      expect(issue).toBeUndefined();
+      expect(submit().state.phase).toBe('PLAYING');
+    }
+  }
 });

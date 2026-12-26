@@ -8,7 +8,7 @@ import {
   passesPostPlayChecks,
   validateBieSanPlay,
 } from './pattern.js';
-import { opponentOf } from './state.js';
+import { opponentOf, reachesLuanChan } from './state.js';
 
 export interface RankLedgerEntry {
   rank: Rank;
@@ -156,11 +156,8 @@ export function isLegalViewerPlay(view: PlayerTableView, selectedCards: Card[]):
 }
 
 /**
- * Pure public-information check mirroring bot/memory.ts#isSafe:
- * first verifies the selection is a legal play for the viewer right now, then
- * pools all unseen cards together; if even the entire unseen pool cannot beat
- * `selectedCards` (given public opponent hand counts & burn eligibility), then
- * no opponent can possibly beat this play ("铁牌").
+ * A player-facing guarantee must include legal replies from allies, even if a
+ * bot would usually pass. Never inspect other hands or the private burn queue.
  */
 export function isGuaranteedTopPlay(view: PlayerTableView, selectedCards: Card[]): boolean {
   if (!isLegalViewerPlay(view, selectedCards)) return false;
@@ -173,22 +170,24 @@ export function isGuaranteedTopPlay(view: PlayerTableView, selectedCards: Card[]
   const last = view.currentTrick.lastPlay;
   const target = last ? view.seats[last.seat] : undefined;
 
+  // The engine updates finish ranks and starts 乱缠 before routing the reply.
+  // When a trap or a failed burn could remove another seat, keep the wider bound.
+  const entersScramble = reachesLuanChan(view, selectedCards.length === view.myHand.length);
   const restricted =
     play.isGouji &&
-    !view.luanChanActive &&
+    !view.luanChanActive && !entersScramble &&
     view.seats[opposite].finishRank === null &&
     !target?.burningActive &&
     target?.handCount !== 1;
 
   const threat = view.seats.some((p) => {
-    if (p.team === me.team || p.finishRank !== null) return false;
-    const cap =
-      rules.bieSan.enabled && !p.exemptBieSan && p.handCount > 1
-        ? p.handCount - 1
-        : p.handCount;
-    if (cap < selectedCards.length) return false;
+    if (p.seat === view.viewerSeat || p.finishRank !== null) return false;
+    const reserve = Number(rules.bieSan.enabled && !p.exemptBieSan);
+    if (p.handCount - reserve < selectedCards.length) return false;
     if (!restricted || p.seat === opposite) return true;
-    return rules.shaoPai.enabled && (!rules.kaiDian.enabled || p.openedPoint);
+    return rules.shaoPai.enabled &&
+      (p.team !== me.team || rules.shaoPai.canBurnTeammate) &&
+      (!rules.kaiDian.enabled || p.openedPoint);
   });
   if (!threat) return true;
 

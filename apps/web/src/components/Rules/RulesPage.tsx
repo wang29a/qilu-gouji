@@ -13,6 +13,7 @@ function Chapter({ title, children }: { title: string; children: ReactNode }) {
 function Gameplay({ rules }: { rules: RuleConfig }) {
   const { bieSan, endgame, menPai, shaoPai, tribute, timers } = rules;
   const burnFirst = shaoPai.enabled && shaoPai.burnFirst;
+  const wind = { next_teammate:'下一位联邦优先', opponent:'对头优先', clockwise_next:'顺时针下一位接风' }[endgame.jieFengMode];
   const { threes, fours, trimCount, trimRank } = deckSpec(rules);
   const ranks = ALL_RANKS_ASC.filter(rank =>
     rank !== 'SJ' && rank !== 'BJ' && (rank !== '3' || threes > 0) && (rank !== '4' || fours > 0)
@@ -30,9 +31,9 @@ function Gameplay({ rules }: { rules: RuleConfig }) {
         <p>六人分两队，交叉落座。隔座的两位是你的联邦，正对面是对头。尽早出完手牌，帮联邦争好名次。</p>
         <p>{threes === 6 && fours === 6 ? '每人一张 3、一张 4' :
           `${threes === 6 ? '每人一张 3' : threes ? '保留全部 3' : '去掉全部 3'}，${fours === 6 ? '每人一张 4' : fours ? '保留全部 4' : '去掉全部 4'}`}{trimCount > 0 && `，另抽掉 ${trimCount} 张 ${trimRank}`}。</p>
-        {bieSan.enabled && <p><b>憋三买三</b>　2 叫“钱”，一张 2 买一张 3。{bieSan.sixThrees
+        {bieSan.enabled && <p><b>憋三买三</b>　{bieSan.autoBuyThree && '2 叫“钱”，一张 2 买一张 3。'}{bieSan.sixThrees
           ? '缺 3 先由联邦赠三，回一张小牌。联邦无多余的 3 才用钱买，买不到就重发。'
-          : '缺 3 时自动买三，买不到则免憋。'}3 留到最后一手单独出。</p>}
+          : <>{bieSan.autoBuyThree ? '缺 3 时自动买三。' : '本房不自动买三。'}{bieSan.noThreeFallback === 'redealt' ? '仍缺 3 就重发，最多重发四次，之后缺 3 的人免憋。' : '仍缺 3 的人免憋。'}</>}3 留到最后一手单独出。</p>}
       </Chapter>
       <Chapter title="领牌与跟牌">
         <p>领牌时可出一张，也可出多张同点数的牌。其他人顺时针跟牌，<b>张数相同、点数更大</b>才能压，也可以过。无人再压，最后出牌的人领下一轮。</p>
@@ -45,18 +46,18 @@ function Gameplay({ rules }: { rules: RuleConfig }) {
         <p>乱缠前，{burnFirst ? '先询问烧牌，无人烧才由对头接。' : '够级牌先由对头接。'}对头已走时，{endgame.deadOpponentGoujiMode === 'teammate_defend' ? '优先由他的联邦接牌。' : '按顺时针跟牌。'}</p>
         {!burnFirst && endgame.allowYield && shaoPai.enabled && <p><b>让牌</b>　对头可先让联邦决定是否烧牌。联邦只能烧或过。没人烧，回到对头压或过，不能再让。</p>}
         <GoujiGuide rules={rules} />
-        <p className="book-example">例如，三张 Q 赢下本轮{fours ? '，有 4 就发 4 开点' : '，直接开点'}。{rules.wildcard.twoAsWildcard ? '两张 Q 贴一张 2 也够级，但不能开点。' : '三张 2 也够级，但不能开点。'}</p>
+        {rules.kaiDian.enabled && <p className="book-example">例如，三张 Q 赢下本轮{fours ? '，有 4 就发 4 开点' : '，直接开点'}。{rules.wildcard.twoAsWildcard ? '两张 Q 贴一张 2 也够级，但不能开点。' : '三张 2 也够级，但不能开点。'}</p>}
         {!!fours && rules.kaiDian.enabled && <p>未开点时不能用 4 跟牌。剩四人或手里只剩 3、4 时解除限制，普通出 4 不补开点。</p>}
       </Chapter>
       <Chapter title="烧牌、闷牌与乱缠">
         {shaoPai.enabled ? <>
-          <p><b>烧牌</b>　{burnFirst ? '对头应战前' : endgame.allowYield ? '对头过牌或让牌后' : '对头过牌后'}，已开点的旁家可以烧。第一手要压住，可以不挂王。之后每手须挂王{bieSan.enabled && '，最后纯 3 除外'}，出完才算烧成。</p>
+          <p><b>烧牌</b>　{burnFirst ? '对头应战前' : endgame.allowYield ? '对头过牌或让牌后' : '对头过牌后'}，{rules.kaiDian.enabled && '已开点的'}旁家可以烧。第一手要压住，可以不挂王。{shaoPai.mustHangJokerEveryHand ? (bieSan.enabled ? '之后每手须挂王，憋三时最后一手纯 3 除外。' : '之后每手须挂王。') : '之后不强制挂王。'}出完才算烧成。</p>
           {shaoPai.canBurnTeammate && <p><b>联邦优先</b>　先问出牌人的联邦，再问另一方。同队按座次依次决定。</p>}
-          <p><b>解烧</b>　{shaoPai.firstHandJieShao ? '烧牌人的对头只有第一手能直接压，解烧不罚烧贡。' : '烧牌人的对头每手都能直接压，压住算烧漏。'}断王也算烧漏，{shaoPai.burnFailPenalty === 'instant_big_luo' ? '判大落' : tribute.enabled ? '罚烧贡' : '本局不进贡'}。</p>
+          <p><b>解烧</b>　{!shaoPai.allowJieShao ? '对头不能直接解烧。' : shaoPai.firstHandJieShao ? '烧牌人的对头只有第一手能直接压，解烧不罚烧贡。' : '烧牌人的对头每手都能直接压，压住算烧漏。'}{shaoPai.mustHangJokerEveryHand && '断王也算烧漏。'}烧漏后{shaoPai.burnFailPenalty === 'instant_big_luo' ? '判大落' : tribute.enabled ? '罚烧贡' : '本局不进贡'}。</p>
           {shaoPai.allowCounterBurn && <p><b>反烧</b>　被烧者或其他符合条件的旁家可反烧，接手挂王出完。每次反烧重新算首手，只结算最后一段烧牌。</p>}
         </> : <p>本玩法关闭烧牌。</p>}
         <p><b>闷牌</b>　{menPai.enabled ? menText[menPai.condition] : '本玩法不判闷。'}</p>
-        <p><b>乱缠</b>　{endgame.luanChanTrigger ? `场上只剩 ${endgame.luanChanTrigger} 人时不再起烧或反烧。已起烧的先按原规则打完，之后够级牌也按顺时针跟。` : '本玩法不进入乱缠。'}有人走完且没人压住他的最后一手，优先由下一位联邦接风领牌。</p>
+        <p><b>乱缠</b>　{endgame.luanChanTrigger ? `场上只剩 ${endgame.luanChanTrigger} 人时不再起烧或反烧。已起烧的先按原规则打完，之后够级牌也按顺时针跟。` : '本玩法不进入乱缠。'}有人走完且没人压住最后一手，{wind}。{endgame.jieFengMode !== 'clockwise_next' && '没有符合条件的人时，由顺时针下一位接风。'}</p>
       </Chapter>
       <Chapter title="名次与胜负">
         <p>{endgame.playToFive ? '五人的名次确定后结算。' : '一方全部离场就结算，剩余玩家按手牌从少到多排名。'}名次依次为头科、二科、三科、四科、二落、大落。<b>三位联邦的名次相加，合计小的一方获胜。</b></p>
@@ -84,14 +85,15 @@ export function RoomOptions({ rules, compact = false }: { rules: RuleConfig; com
     ['双大王压单大王', rules.wildcard.doubleBeatsSingleBigJoker ?? false, '四副、六副默认都关闭，带大王就封顶。开启后，K 加两张大王能压两张 Q 加一张大王。总张数仍须相同，底牌必须更大。'],
     [rules.menPai.condition === 'last_three' ? '单 3 被闷判落' : '闷牌罚贡', rules.menPai.enabled,
       rules.menPai.condition === 'last_three' ? '需先开启憋三。只剩单 3 时，刚出的牌被敌方压住就判末位。关闭后仍可等接风。'
+      : rules.menPai.condition === 'holding_joker_or_2_when_caught' ? '末两名中，手里还有王或 2 的人判闷。'
       : rules.menPai.condition === 'never_played_non3' ? '末两名中，未出过非 3 牌的人判闷。关闭后不判闷。' : '末两名中，未开点的人判闷。关闭后不判闷。'],
     ['允许让牌', rules.shaoPai.enabled && !rules.shaoPai.burnFirst && rules.endgame.allowYield, '烧牌优先时无需再让。让牌可保留一次应战机会，直接过牌则放弃应战。'],
     ['五人定名次再结算', rules.endgame.playToFive, '开启后打到只剩一人。关闭后一方全部离场就结束，同联邦免落贡。'],
-    ['开点后可烧牌', rules.shaoPai.enabled, '已开点的旁家可以烧牌。关闭后下列四项均不生效。'],
+    [rules.kaiDian.enabled ? '开点后可烧牌' : '允许烧牌', rules.shaoPai.enabled, rules.kaiDian.enabled ? '已开点的旁家可以烧牌。关闭后下列四项均不生效。' : '本房无须开点即可烧牌。'],
     ['烧牌优先', rules.shaoPai.enabled && rules.shaoPai.burnFirst, '先问能烧的人，再问对头。关闭时先问对头。'],
     ['联邦优先烧牌', rules.shaoPai.enabled && rules.shaoPai.canBurnTeammate, '允许烧自己联邦的牌，出牌人的联邦排在另一队之前。同队按座次决定。'],
-    ['首手解烧', rules.shaoPai.enabled && rules.shaoPai.firstHandJieShao, '对头只能直接压起烧的第一手，压住解除烧牌，不罚烧贡。关闭时每手都能解，压住算烧漏。'],
-    ['反烧', rules.shaoPai.enabled && rules.shaoPai.allowCounterBurn, '已开点的非对头可接手烧，包括后续挂王的牌。原烧停止，反烧者须重新按烧牌规则走完。'],
+    ['首手解烧', rules.shaoPai.enabled && rules.shaoPai.allowJieShao && rules.shaoPai.firstHandJieShao, rules.shaoPai.allowJieShao ? '对头只能直接压起烧的第一手，压住解除烧牌，不罚烧贡。关闭时每手都能解，压住算烧漏。' : '本房不允许对头直接解烧。'],
+    ['反烧', rules.shaoPai.enabled && rules.shaoPai.allowCounterBurn, '符合烧牌条件的非对头可接手烧。原烧停止，反烧者须重新按烧牌规则走完。'],
     ['下局进贡', rules.tribute.enabled, '开启后，先买三，再按点、烧、闷、落进贡。只交王和 2。关闭后只结算本局，不进贡。'],
   ];
   return <section className="book-options">

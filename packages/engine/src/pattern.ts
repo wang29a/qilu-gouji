@@ -103,7 +103,7 @@ export function parsePlay(cards: readonly Card[], rules: RuleConfig): ParsedPlay
     const isPureTwo = !hasJoker;
     const goujiReason = hasJoker && rules.goujiThreshold.withJokerIsGouji
       ? 'withJoker'
-      : totalCount >= rules.goujiThreshold.pureTwosMinCount ? 'twos' : null;
+      : twoCount >= rules.goujiThreshold.pureTwosMinCount ? 'twos' : null;
     return {
       cards: sortCardsDesc(cards),
       totalCount,

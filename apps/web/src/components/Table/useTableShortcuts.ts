@@ -1,4 +1,4 @@
-import { canForfeitPoint, parsePlay, returnableCards, suggestedTribute } from '@gouji/engine';
+import { canForfeitPoint, parsePlay, returnableCards, returnTributeIssue, suggestedTribute } from '@gouji/engine';
 import type { PlayerTableView } from '@gouji/shared';
 import { useEffect } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
@@ -114,7 +114,7 @@ export function useTableShortcuts({ view, reading, onToggleLedger, onUndo }: Tab
             (n, t) => (t.toSeat === view.viewerSeat ? n + t.count - t.returnedCount : n),
             0
           );
-          if (picked.length === need) {
+          if (picked.length === need && !returnTributeIssue(view.myHand, picked, view.rules, me.exemptBieSan)) {
             e.preventDefault();
             store.sendGameAction({ type: 'RETURN_TRIBUTE', cardIds: store.selectedCardIds });
           }

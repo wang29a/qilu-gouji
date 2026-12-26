@@ -44,7 +44,8 @@ export function resolveBuyThree(inputState: GameState): {
   let state = cloneState(inputState);
   const events: PublicGameEvent[] = [];
 
-  if (!state.rules.bieSan.enabled || !state.rules.bieSan.autoBuyThree) {
+  const { enabled, autoBuyThree, sixThrees, noThreeFallback } = state.rules.bieSan;
+  if (!enabled) {
     return { state, events };
   }
 
@@ -61,7 +62,7 @@ export function resolveBuyThree(inputState: GameState): {
 
       // In the six-three variant, allies give a spare three for free. Swap
       // back the smallest ordinary card so all six hands stay equal in size.
-      if (state.rules.bieSan.sixThrees) {
+      if (sixThrees && autoBuyThree) {
         const ally = state.seats.find(s => s.team === buyer.team && s.hand.filter(c => c.rank === '3').length > 1);
         const spare = ally?.hand.find(c => c.rank === '3');
         const low = sortCardsAsc(buyer.hand).find(c => c.rank !== '4' && !isTributeRank(c.rank));
@@ -74,25 +75,8 @@ export function resolveBuyThree(inputState: GameState): {
       }
 
       // 买三只认一张钱（2）。大小王可进贡，不能代付。
-      const paidCard = buyer.hand.find(c => c.rank === '2');
-
-      if (!paidCard) {
-        if (state.rules.bieSan.sixThrees) {
-          needsRedeal = true;
-          break;
-        }
-        buyer.exemptBieSan = true;
-        records.push({
-          buyer: seat,
-          seller: null,
-          paidCard: null,
-          receivedThree: null,
-          exempted: true,
-        });
-        continue;
-      }
-
-      const candidates = getBuyCandidateSeats(seat, state.rules.bieSan.buyTargetOrder);
+      const paidCard = autoBuyThree ? buyer.hand.find(c => c.rank === '2') : undefined;
+      const candidates = paidCard ? getBuyCandidateSeats(seat, state.rules.bieSan.buyTargetOrder) : [];
       let sellerSeat: SeatIndex | null = null;
       let threeCard: Card | undefined;
 
@@ -106,8 +90,9 @@ export function resolveBuyThree(inputState: GameState): {
         }
       }
 
-      if (sellerSeat === null || !threeCard) {
-        if (state.rules.bieSan.sixThrees || (state.rules.bieSan.noThreeFallback === 'redealt' && attempts < 4)) {
+      // No purchase, no currency and no seller must all leave a playable hand.
+      if (!paidCard || sellerSeat === null || !threeCard) {
+        if (attempts < 4 && (sixThrees || noThreeFallback === 'redealt')) {
           needsRedeal = true;
           break;
         }
@@ -297,6 +282,20 @@ export function returnableCards(hand: Card[], rules: RuleConfig, exempt: boolean
   });
 }
 
+// The UI may return any copy of a rank. Check the entire selection, since
+// individually selectable threes cannot all be returned together.
+export function returnTributeIssue(hand: readonly Card[], selected: readonly Card[], rules: RuleConfig, exempt: boolean) {
+  if (rules.deckMode === 'single4' && selected.some(c => c.rank === '4')) {
+    return '不能用 4 还贡';
+  }
+  if (rules.bieSan.sixThrees || (rules.bieSan.enabled && !exempt)) {
+    const ids = new Set(selected.map(c => c.id));
+    if (!hand.some(c => c.rank === '3' && !ids.has(c.id))) {
+      return '须保留一张 3';
+    }
+  }
+}
+
 export function applyReturnTribute(
   inputState: GameState,
   seat: SeatIndex,
@@ -335,19 +334,9 @@ export function applyReturnTribute(
     selected.push(c);
   }
 
-  if (state.rules.deckMode === 'single4' && selected.some(c => c.rank === '4')) {
-    throw new Error('每人一张 4，不能用 4 还贡');
-  }
-
-  // If bieSan is enabled and player is not exempt, ensure player still keeps at least one 3
-  const remaining = player.hand.filter((c) => !uniqueIds.has(c.id));
-  if (state.rules.bieSan.sixThrees || (state.rules.bieSan.enabled && !player.exemptBieSan)) {
-    if (!remaining.some((c) => c.rank === '3')) {
-      throw new Error('还贡后手中必须至少保留一张 3');
-    }
-  }
-
-  player.hand = sortCardsDesc(remaining);
+  const issue = returnTributeIssue(player.hand, selected, state.rules, player.exemptBieSan);
+  if (issue) throw new Error(issue);
+  player.hand = sortCardsDesc(player.hand.filter(c => !uniqueIds.has(c.id)));
   let offset = 0;
   for (const item of myPending) {
     const take = item.count - item.returnedCards.length;

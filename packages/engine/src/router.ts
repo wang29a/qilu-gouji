@@ -7,6 +7,7 @@ import {
   isSeatActive,
   lastAvailableRank,
   opponentOf,
+  reachesLuanChan,
   teamOf,
   type GameState,
   type TrickPlay,
@@ -17,13 +18,9 @@ export function checkAndActivateLuanChan(
   state: GameState,
   events: PublicGameEvent[]
 ): void {
-  const trigger = state.rules.endgame.luanChanTrigger;
-  if (trigger === 0 || state.luanChanActive) return;
-
-  const active = getActiveSeats(state);
-  if (active.length <= trigger) {
+  if (!state.luanChanActive && reachesLuanChan(state)) {
     state.luanChanActive = true;
-    events.push({ type: 'LUAN_CHAN_STARTED', remainingPlayers: active.length });
+    events.push({ type: 'LUAN_CHAN_STARTED', remainingPlayers: getActiveSeats(state).length });
   }
 }
 

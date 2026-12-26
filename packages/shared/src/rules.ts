@@ -135,6 +135,7 @@ export function mergeRuleConfig(base: RuleConfig, overrides?: RuleConfigOverride
   }
   if (merged.bieSan.sixThrees && merged.bieSan.enabled) merged.bieSan.autoBuyThree = true;
   if (merged.menPai.condition === 'last_three' && !merged.bieSan.enabled) merged.menPai.enabled = false;
+  if (merged.menPai.condition === 'unopened_last' && !merged.kaiDian.enabled) merged.menPai.enabled = false;
   return RuleConfigSchema.parse(merged);
 }
 

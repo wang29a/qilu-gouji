@@ -220,6 +220,8 @@ pnpm exec tsx packages/engine/scripts/strategyReport.ts expert 200
 ```
 
 
+整局规则、跨局贡单和自定义选项的复验方法见[够级整局规则复验](./rule-audit.md)。
+
 ## 多局比赛与单人存档
 
 `packages/shared/src/series.ts` 定义赛制与比赛记分。服务端只在权威引擎产生本局结算后累计一次，下一局仍由引擎处理贡单。比赛结束后再次开赛清空上一场比分和贡单。参见[赛制与后续更新](./roadmap.md)。

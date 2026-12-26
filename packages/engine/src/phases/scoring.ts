@@ -57,6 +57,13 @@ export function finalizeRound(
     .sort((a, b) => (a.finishRank ?? 6) - (b.finishRank ?? 6))
     .map((s) => s.seat);
 
+  // A trap can eliminate the last opposing seat during a burn. The round
+  // ended before the burner went out, so neither success nor failure is due.
+  for (const s of state.seats) {
+    s.burningActive = false;
+    s.burnTargetSeat = null;
+  }
+
   // Evaluate both bottom places after sorting. A trapped player may
   // have been recorded before the winner, and fifth may have gone out.
   const head = state.finishOrder[0]!;
@@ -67,7 +74,7 @@ export function finalizeRound(
       if (s.wasMenedBy !== null) continue;
       const mened = condition === 'never_played_non3' ? !s.hasPlayedNonThree
         : condition === 'holding_joker_or_2_when_caught' ? s.hand.some(c => isJoker(c.rank) || c.rank === '2')
-        : !s.openedPoint;
+        : state.rules.kaiDian.enabled && !s.openedPoint;
       if (!mened) continue;
       const bySeat = teamOf(head) !== s.team ? head : opponentOf(seat);
       s.wasMenedBy = bySeat;

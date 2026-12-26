@@ -119,8 +119,17 @@ export function isSeatActive(seatState: PlayerSeatState): boolean {
   return seatState.finishRank === null;
 }
 
-export function getActiveSeats(state: { seats: readonly Pick<PlayerSeatState, 'seat' | 'finishRank'>[] }): SeatIndex[] {
+type PublicRanks = { seats: readonly Pick<PlayerSeatState, 'seat' | 'finishRank'>[] };
+
+export function getActiveSeats(state: PublicRanks): SeatIndex[] {
   return state.seats.filter((s) => s.finishRank === null).map((s) => s.seat);
+}
+
+// The response queue is built after assigning finish ranks, including the
+// current play. Both public hints and bots need this same boundary.
+export function reachesLuanChan(state: PublicRanks & Pick<GameState, 'rules'>, finishing = false) {
+  const trigger = state.rules.endgame.luanChanTrigger;
+  return trigger > 0 && getActiveSeats(state).length - Number(finishing) <= trigger;
 }
 
 export function getClockwiseActiveSeatsAfter(state: GameState, fromSeat: SeatIndex): SeatIndex[] {

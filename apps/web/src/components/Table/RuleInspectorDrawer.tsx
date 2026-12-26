@@ -113,8 +113,8 @@ export function RuleInspectorDrawer({
               <div className="ledger-iron" role="status">
                 <span className="jinshi-seal advisor-seal" data-unlocked="true" aria-hidden="true">铁</span>
                 <div className="ledger-iron-copy">
-                  <strong>铁牌 · 必拿牌权</strong>
-                  <span>外余牌池合算已无更大牌可管</span>
+                  <strong>铁牌 · 无人能压</strong>
+                  <span>按当前规则和公开牌面判断</span>
                 </div>
               </div>
             )}

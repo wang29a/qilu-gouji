@@ -1,4 +1,6 @@
 import {
+  canOpenPoint,
+  canForfeitPoint,
   chooseBotAction,
   isGuaranteedTopPlay,
   isLegalViewerPlay,
@@ -146,10 +148,6 @@ function dailyReasonFor(goal: Goal, action: GameAction, isIronPlay: boolean, vie
       return '果断出大牌截断敌方接风，夺回下一轮领牌权。';
     case 'point':
       return '纯够级争本轮牌权，拿下下一手发 4 开点机会。';
-    case 'burn':
-      return isIronPlay
-        ? '外余已无更大牌可解，果断挂王烧牌锁定胜势。'
-        : '抓住战机果断烧牌，手留王牌护航一烧到底。';
     default:
       return '顺势出牌，推进残局目标。';
   }
@@ -210,22 +208,32 @@ export function analyzeMasterDecision(
   const label = view.turnSubState.mustPlayFour ? '发 4 开点' : `${prefix} ${cardsText}`;
 
   let reason: string;
-  if (daily) {
+  if (cards.length === view.myHand.length) {
+    if (me.burningActive || action.asBurn) {
+      reason = parsed?.isPureThree ? '最后一手纯 3 可以不挂王，出完走科，烧牌成功。' : '打完手牌即可走科，烧牌成功。';
+    } else {
+      reason = parsed?.isPureThree ? '最后一手出完所有 3，直接走科。' : '这一手能出完所有手牌，直接走科。';
+    }
+  } else if (action.asBurn) {
+    reason = isIronPlay ? '这手铁牌无人能压，可以起烧。' : '这手能压住上家，可以起烧。';
+  } else if (view.turnSubState.mustHangJoker) {
+    reason = isIronPlay ? '这一手挂王续烧，无人能压。' : '烧牌进行中，这一手要挂王。';
+  } else if (daily) {
     reason = dailyReasonFor(daily.goal, action, isIronPlay, view);
   } else if (view.turnSubState.mustPlayFour) {
     reason = '已拿到开点机会，顺手发 4 解除憋点风险。';
-  } else if (action.asBurn) {
-    reason = isIronPlay
-      ? '外余已无更大牌可解，果断挂王烧牌锁定胜势。'
-      : '手握王牌护航，借机抢烧压制对手并争夺先手。';
-  } else if (isIronPlay && cards.length === view.myHand.length - 1 && view.myHand.some((c) => c.rank === '3')) {
-    reason = '铁牌必拿牌权，下一手稳出单 3 安全走科避闷。';
+  } else if (canForfeitPoint(view, seat) && parsed?.baseRank === '4') {
+    reason = '主动发完手中的 4，本局弃点，之后不能再开点或烧牌。';
+  } else if (isIronPlay && cards.length === view.myHand.length - 1 && view.myHand.some(c => c.rank === '3' && !idSet.has(c.id))) {
+    reason = '这手铁牌无人能压，手里只留一张 3，准备走科。';
   } else if (isIronPlay) {
-    reason = '铁牌必大，外余牌池无人能管，稳稳收回领牌权。';
-  } else if (!me.openedPoint && view.rules.kaiDian.enabled && parsed && isPureGouji(parsed)) {
-    reason = '纯够级争牌权，谋求本轮拿下发 4 开点机会。';
+    reason = '按当前规则和公开牌面判断，这一手无人能压。';
+  } else if (canOpenPoint(view, seat) && parsed && isPureGouji(parsed)) {
+    reason = view.myHand.some(c => c.rank === '4')
+      ? '用纯够级争牌权，赢下本轮后发完所有 4 开点。'
+      : '手中没有 4，用纯够级赢下本轮即可直接开点。';
   } else if (view.turnSubState.kind === 'GOUJI_OPPONENT') {
-    reason = '正面压制对头够级，防止对方借机开点或走科。';
+    reason = '压住对头的牌，争取下一轮领牌权。';
   } else if (view.turnSubState.kind === 'LEAD') {
     reason = '顺牌梳理手牌结构，优先出掉难脱手的牌型。';
   } else {

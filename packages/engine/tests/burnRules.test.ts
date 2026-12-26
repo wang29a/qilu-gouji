@@ -169,3 +169,19 @@ it('反烧闷住单 3 恰好剩四人，新对头仍有首手解烧权，旁家�
   expect(finish.turnSubState.kind).toBe('NORMAL_CLOCKWISE');
   expect(finish.seats[1].burnCreditors).toEqual([0]);
 });
+
+it('起烧闷掉敌方最后一人直接结算，未出完不算烧成也不遗留挂王状态', () => {
+  const s = table({ burnFirst: true }, { 0: ['Q','Q','Q','3'], 1: kings });
+  s.rules = mergeRuleConfig(s.rules, { endgame: { playToFive: false, luanChanTrigger: 3 } });
+  for (const [seat, rank] of [[2,1],[4,2]] as const) {
+    s.seats[seat].finishRank = rank;
+    s.seats[seat].hand = [];
+    s.finishOrder.push(seat);
+  }
+  const result = put(put(s,0,3).state,1,3,true);
+  expect(result.state.phase).toBe('ROUND_END');
+  expect(result.state.seats[1]).toMatchObject({ burningActive: false, burnTargetSeat: null, shaoSuccessCount: 0 });
+  expect(result.state.settlement!.nextTributes.filter(t => t.reason !== 'LUO'))
+    .toEqual([{fromSeat: 0, toSeat: 1, reason: 'MEN', count: 1}]);
+  expect(result.events.filter(e => e.type === 'ROUND_ENDED')).toHaveLength(1);
+});

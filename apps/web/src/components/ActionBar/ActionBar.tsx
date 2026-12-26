@@ -1,4 +1,4 @@
-import { canForfeitPoint, returnableCards, suggestedTribute } from '@gouji/engine';
+import { canForfeitPoint, returnableCards, returnTributeIssue, suggestedTribute } from '@gouji/engine';
 import type { PlayerTableView } from '@gouji/shared';
 import { burnActionLabel } from '../Table/tableLabels.js';
 import { nextSuggestion, selectionIssue, suggestedPlays } from './decision.js';
@@ -24,6 +24,8 @@ export function ActionBar({ view }: ActionBarProps) {
   const payment = allowed.has('SUBMIT_TRIBUTE') ? suggestedTribute(view) : [];
   const returnCount = view.pendingTributes.reduce((n, t) =>
     t.toSeat === view.viewerSeat ? n + t.count - t.returnedCount : n, 0);
+  const returnIssue = allowed.has('RETURN_TRIBUTE')
+    ? returnTributeIssue(view.myHand, selectedCards, view.rules, me.exemptBieSan) : undefined;
   const mayForfeit = canForfeitPoint(view, view.viewerSeat);
   const forfeiting = mayForfeit && selectedCards.some(c => c.rank === '4');
   const issue = selectionIssue(view, selectedCards);
@@ -71,10 +73,11 @@ export function ActionBar({ view }: ActionBarProps) {
         <button
           type="button"
           onClick={() => sendGameAction({ type: 'RETURN_TRIBUTE', cardIds: selectedCardIds })}
-          disabled={selectedCards.length !== returnCount}
+          disabled={selectedCards.length !== returnCount || !!returnIssue}
+          title={returnIssue}
           className="gold"
         >
-          确认还贡 {returnCount} 张
+          {returnIssue ?? `确认还贡 ${returnCount} 张`}
         </button>
       )}
 

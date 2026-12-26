@@ -6,6 +6,7 @@ import type {
   TributeRequirement,
 } from '@gouji/shared';
 import { dealSixHands } from './deck.js';
+import { parsePlay } from './pattern.js';
 import { applyPass, applyPlayCards, applyYieldToTeam } from './phases/playing.js';
 import {
   applyReturnTribute,
@@ -123,7 +124,18 @@ export function restoreDecision(game: ReplayView, index: number): GameState {
     const action: GameAction = step.kind === 'PLAY_CARDS'
       ? { type: step.kind, cardIds: step.cards.map(c => c.id), asBurn: state.turnSubState.kind === 'BURN_WINDOW' }
       : { type: step.kind };
+    // Older Qingdao records counted attached jokers towards the threshold
+    // for twos. Preserve the recorded response order only for that past play.
+    const threshold = game.rules.goujiThreshold;
+    if (step.kind === 'PLAY_CARDS' && !threshold.withJokerIsGouji &&
+        step.events.some(e => e.type === 'CARDS_PLAYED' && e.isGouji)) {
+      const parsed = parsePlay(step.cards, game.rules);
+      if (parsed?.baseRank === '2' && !parsed.isGouji && parsed.totalCount >= threshold.pureTwosMinCount) {
+        state.rules = { ...game.rules, goujiThreshold: { ...threshold, pureTwosMinCount: parsed.twoCount } };
+      }
+    }
     state = applyAction(state, step.seat, action).state;
+    state.rules = game.rules;
   }
   if (state.phase !== 'PLAYING' || state.turnSubState.actor !== game.viewer) throw Error('无法还原此回合');
   return state;

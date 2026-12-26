@@ -1,5 +1,7 @@
+import { isSafe } from '../src/bot/memory.js';
 import { describe, expect, it } from 'vitest';
 import {
+  PRESET_QINGDAO_CLASSIC,
   PRESET_SHANDONG_BIESAN,
   mergeRuleConfig,
   type SeatIndex,
@@ -86,6 +88,60 @@ describe('公开牌记、铁牌判定与暗还贡隐私遮罩', () => {
     };
     const followView = projectStateForSeat(state, 0);
     expect(isGuaranteedTopPlay(followView, [bjs[0]!])).toBe(false);
+  });
+
+  it('乱缠中只剩两位联邦时，队友仍能跟牌，不能把普通牌判为铁牌', () => {
+    const rules = PRESET_SHANDONG_BIESAN;
+    const { state } = createMatchState({ matchId: 'ally', rules, seats, seed: 1 });
+    const deck = createDeckForMode(rules);
+    const seven = deck.find(c => c.rank === '7')!;
+    const eight = deck.find(c => c.rank === '8')!;
+    const threes = deck.filter(c => c.rank === '3');
+    state.luanChanActive = true;
+    state.turnSubState = { kind: 'LEAD', actor: 3, mustHangJoker: false };
+    state.seats[3].hand = [seven, threes[0]!];
+    state.seats[5].hand = [eight, threes[1]!];
+    for (const [seat, rank] of [[1, 1], [4, 2], [2, 3], [0, 4]] as const) {
+      state.finishOrder.push(seat);
+      state.seats[seat].finishRank = rank;
+      state.seats[seat].hand = [];
+    }
+
+    const next = applyAction(state, 3, { type: 'PLAY_CARDS', cardIds: [seven.id] }).state;
+    expect(next.turnSubState.actor).toBe(5);
+    expect(() => applyAction(next, 5, { type: 'PLAY_CARDS', cardIds: [eight.id] })).not.toThrow();
+    expect(isGuaranteedTopPlay(projectStateForSeat(state, 3), [seven])).toBe(false);
+  });
+
+  it('同一手够级牌走科触发乱缠，原本不能烧牌的旁家也能正常接牌', () => {
+    const rules = PRESET_QINGDAO_CLASSIC;
+    const { state } = createMatchState({ matchId: 'threshold', rules, seats, seed: 2, firstLeadSeat: 0 });
+    const deck = createDeckForMode(rules);
+    const kings = deck.filter(c => c.rank === 'K').slice(0, 2);
+    const aces = deck.filter(c => c.rank === 'A').slice(0, 2);
+    const sixes = deck.filter(c => c.rank === '6');
+    state.seats[0].hand = [...kings, sixes[0]!];
+    state.seats[1].hand = aces;
+    state.seats[2].hand = deck.filter(c => c.rank === 'A').slice(2, 4);
+    state.seats[2].openedPoint = true;
+    state.seats[3].hand = [sixes[1]!];
+    state.seats[5].hand = [sixes[3]!];
+    state.seats[4].hand = [];
+    state.seats[4].finishRank = 1;
+    state.finishOrder = [4];
+    // With five still playing, only the one-card opposite seat can answer.
+    const fiveLeft = projectStateForSeat(state, 0);
+    expect(isGuaranteedTopPlay(fiveLeft, kings)).toBe(true);
+    const allyBurn = mergeRuleConfig(rules, { shaoPai: { canBurnTeammate: true } });
+    expect(isGuaranteedTopPlay({ ...fiveLeft, rules: allyBurn }, kings)).toBe(false);
+
+    state.seats[0].hand = kings;
+    const next = applyAction(state, 0, { type: 'PLAY_CARDS', cardIds: kings.map(c => c.id) }).state;
+    expect(next.luanChanActive).toBe(true);
+    expect(next.turnSubState.actor).toBe(1);
+    expect(() => applyAction(next, 1, { type: 'PLAY_CARDS', cardIds: aces.map(c => c.id) })).not.toThrow();
+    expect(isGuaranteedTopPlay(projectStateForSeat(state, 0), kings)).toBe(false);
+    expect(isSafe(state, 0, kings)).toBe(false);
   });
 
   it('暗还贡防窥：对局中仅进贡方与受贡方可见还贡牌面，第三方仅见暗还张数', () => {

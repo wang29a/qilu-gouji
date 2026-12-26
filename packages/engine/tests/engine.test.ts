@@ -7,7 +7,7 @@ import {
   PRESET_SHANDONG_NO4,
   RULE_PRESETS,
   mergeRuleConfig, deckSpec, GameActionSchema,
-  type SeatIndex,
+  type SeatIndex, type ReplayView,
 } from '@gouji/shared';
 import {
   applyAction,
@@ -17,7 +17,7 @@ import {
   createDeckForMode,
   createMatchState,
   parsePlay,
-  projectStateForSeat,
+  projectStateForSeat, restoreDecision,
   validateBieSanPlay,
 } from '../src/index.js';
 
@@ -595,4 +595,55 @@ it('济南末两名未开点都判闷，先被判大落的座位不能被当成�
     {fromSeat:4,toSeat:1,count:2,reason:'MEN'},
     {fromSeat:5,toSeat:0,count:2,reason:'MEN'},
   ]);
+});
+
+it('青岛挂王按底牌张数判够级，一张 2 挂王顺跟，两张 2 挂王才对头应战', () => {
+  const rules = PRESET_QINGDAO_CLASSIC;
+  const { state } = createMatchState({ matchId: 'twos', seed: 3, firstLeadSeat: 0, rules, seats: makeSixBots() });
+  const cards = createDeckForMode(rules);
+  const joker = cards.find(c => c.rank === 'SJ')!;
+  const twos = cards.filter(c => c.rank === '2').slice(0, 2);
+  state.seats[0].hand = [joker, ...twos, cards.find(c => c.rank === '7')!];
+  const play = (n: number) => applyAction(state, 0, {
+    type: 'PLAY_CARDS', cardIds: [joker, ...twos.slice(0, n)].map(c => c.id),
+  }).state.turnSubState;
+  expect(play(1)).toMatchObject({kind: 'NORMAL_CLOCKWISE', actor: 1});
+  expect(play(2)).toMatchObject({kind: 'GOUJI_OPPONENT', actor: 3});
+  expect(parsePlay([joker, twos[0]!], PRESET_JINAN_TIE2)?.isGouji).toBe(true);
+});
+
+it('关闭开点时，不因未开点判闷、扣分或产生点贡闷贡', () => {
+  const rules = mergeRuleConfig(PRESET_JINAN_TIE2, { kaiDian: { enabled: false } });
+  let { state } = createMatchState({ matchId: 'no-point', seed: 66, rules, seats: makeSixBots() });
+  for (let n = 0; n < 1000 && state.phase === 'PLAYING'; n++) {
+    const seat = state.turnSubState.actor;
+    state = applyAction(state, seat, chooseBotAction(state, seat)).state;
+  }
+  expect(state.settlement?.rankings.map(r => r.scoreDelta + 2 * (r.wasBurnedCount - r.shaoCount)))
+    .toEqual([3, 2, 1, -1, -2, -3]);
+  expect(state.settlement?.nextTributes.some(t => t.reason === 'DIAN' || t.reason === 'MEN')).toBe(false);
+  expect(rules.menPai.enabled).toBe(false);
+});
+
+it('青岛旧牌谱的一张 2 挂王按原记录还原对头，重打时继续使用当前门槛', () => {
+  const rules = PRESET_QINGDAO_CLASSIC;
+  const { state } = createMatchState({ matchId: 'old', seed: 12, rules, seats: makeSixBots() });
+  const players = state.seats.map(({ nickname, hand }) => ({ nickname, hand }));
+  const cards = ['2','SJ'].map(rank => players.flatMap(p => p.hand).find(c => c.rank === rank)!);
+  for (const p of players) p.hand = p.hand.filter(c => !cards.includes(c));
+  players[0]!.hand.push(...cards);
+  const game: ReplayView = {
+    summary: { matchId:'old', room:'青岛', round:1, createdAt:0, count:2, rules:rules.name },
+    players, viewer:3, rules, buyThree:[], tributes:[],
+    settlement:{ roundNumber:1, winningTeam:0, nextTributes:[], rankings:[] },
+    steps:[
+      {kind:'PLAY_CARDS', lead:true, seat:0, cards,
+        events:[{type:'CARDS_PLAYED',seat:0,count:2,isGouji:true,isBurn:false}]},
+      {kind:'PASS', lead:false, seat:3, cards:[], events:[]},
+    ],
+  };
+  const old = restoreDecision(game,1);
+  expect(old.turnSubState).toMatchObject({kind:'GOUJI_OPPONENT',actor:3});
+  expect(parsePlay(cards,old.rules)?.isGouji).toBe(false);
+  expect(rules.goujiThreshold.pureTwosMinCount).toBe(2);
 });

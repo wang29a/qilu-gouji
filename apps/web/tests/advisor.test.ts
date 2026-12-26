@@ -24,6 +24,31 @@ describe('大师参谋战术拆解与 35 关全通关验证', () => {
     expect(burnAdvice!.reason.length).toBeGreaterThan(4);
   });
 
+  it.each([4, 35])('第 %i 关最后一手纯 3 只解释当前收尾，不再要求留王或下轮出 3', (num) => {
+    const d = makePuzzle(num - 1);
+    let branch: Branch = { state: d.opening, moves: [] };
+    for (let k = 0; k < 32 && outcome(d, branch) === undefined; k++) {
+      const actor = branch.state.turnSubState.actor;
+      const advice = actor === d.game.viewer
+        ? analyzeMasterDecision(branch.state, actor, d, branch.moves)
+        : undefined;
+      const hand = branch.state.seats[actor].hand;
+      if (advice && hand.length === 1 && hand[0]!.rank === '3') {
+        expect(advice.cardIds).toEqual([hand[0]!.id]);
+        expect(advice.reason).toContain('走科');
+        expect(advice.reason).not.toMatch(/下一手|留王|手留/);
+        if (num === 35) {
+          expect(advice.reason).toContain('不挂王');
+          expect(advice.reason).toContain('烧牌成功');
+        }
+        expect(outcome(d, advance(d.game, branch, advice.action))).toBe(true);
+        return;
+      }
+      branch = advance(d.game, branch, advice?.action);
+    }
+    throw Error('未观察到最后一手纯 3');
+  });
+
   it('全部 35 道残局（含 12/17/19/23/24 关）全程跟随参谋建议均可 100% 达成目标', () => {
     for (let i = 0; i < puzzles.length; i++) {
       const d = makePuzzle(i);

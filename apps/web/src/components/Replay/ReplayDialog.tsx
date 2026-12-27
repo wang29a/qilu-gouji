@@ -83,7 +83,7 @@ export function ReplayDialog({ matchId, initial, practice, practiceBackLabel, lo
           }}>盲打</button>}
           </div>)}
           {hasMore && <button type="button" disabled={loadingMore} onClick={loadMore}>{loadingMore ? '加载中…' : '加载更多'}</button>}
-        </div> : <Suspense fallback={<p>正在还原牌局…</p>}><ReplayBoard game={data} blind={blind} initial={initial} initialPractice={practice} practiceBackLabel={practiceBackLabel ?? (blind ? '返回列表' : undefined)} onExitPractice={practice != null ? close : blind ? () => { setSelected(undefined); setBlind(false); } : undefined}/></Suspense>}
+        </div> : <Suspense fallback={<p>正在还原牌局…</p>}><ReplayBoard key={data.summary.matchId} game={data} blind={blind} initial={initial} initialPractice={practice} practiceBackLabel={practiceBackLabel ?? (blind ? '返回列表' : undefined)} onExitPractice={practice != null ? close : blind ? () => { setSelected(undefined); setBlind(false); } : undefined}/></Suspense>}
     </div>
   </Dialog>;
 }

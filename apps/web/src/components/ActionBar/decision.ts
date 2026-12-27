@@ -1,6 +1,6 @@
 import {
   canBeat, canForfeitPoint, findBeatingPlays, findLeadPlays, hasOpeningGroup,
-  parsePlay, passesPostPlayChecks, validateBieSanPlay,
+  parsePlay, passesPostPlayChecks, returnableCards, suggestedTribute, validateBieSanPlay,
 } from '@gouji/engine';
 import type { Card, PlayerTableView } from '@gouji/shared';
 
@@ -67,4 +67,19 @@ export function nextSuggestion(plays: Card[][], selected: Card[]) {
   const ids = new Set(selected.map(card => card.id));
   const index = plays.findIndex(play => play.length === ids.size && play.every(card => ids.has(card.id)));
   return plays[(index + 1) % plays.length];
+}
+
+export function returnCountFor(view: PlayerTableView) {
+  return view.pendingTributes.reduce((n, t) =>
+    t.toSeat === view.viewerSeat ? n + t.count - t.returnedCount : n, 0);
+}
+
+// Keyboard and touch must cycle through the same legal candidates.
+export function hintCards(view: PlayerTableView, selected: Card[], plays?: Card[][]) {
+  if (view.allowedActions.includes('SUBMIT_TRIBUTE')) return suggestedTribute(view);
+  if (view.allowedActions.includes('RETURN_TRIBUTE')) {
+    const me = view.seats[view.viewerSeat];
+    return returnableCards(view.myHand, view.rules, me.exemptBieSan).slice(0, returnCountFor(view));
+  }
+  return nextSuggestion(plays ?? suggestedPlays(view), selected);
 }

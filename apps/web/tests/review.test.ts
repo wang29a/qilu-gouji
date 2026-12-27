@@ -1,5 +1,6 @@
+import { analyzeMatch, matchesDecision } from '../src/components/Replay/matchAnalysis.js';
 import { divergence } from '../src/components/Replay/practice.js';
-import { PRESET_SHANDONG_BIESAN, type PlayerTableView, type ReplayStep, type ReplayView, type SeatIndex } from '@gouji/shared';
+import { PRESET_SHANDONG_BIESAN, RULE_PRESETS, teamNet, type BotLevel, type PlayerTableView, type ReplayStep, type ReplayView, type SeatIndex } from '@gouji/shared';
 import { expect, it } from 'vitest';
 import { applyAction, chooseBotAction, createFullFourDecks, createMatchState, projectStateForSeat, restoreDecision } from '@gouji/engine';
 import { describeCards, frame, highlight, keyMoment, myKeyDecision, relation, settlementHeadline } from '../src/components/Replay/review.js';
@@ -86,11 +87,11 @@ it('战报主副标题分开表述本局胜负、个人名次与不同赛制进�
   }))).toEqual({ main: '本局我方胜 · 我是二科', seriesLine: '无限连局第 2 局 · 我方 2 胜 1 负' });
 });
 
-it('用真实引擎完整牌谱验证我的一次决定、操作前手牌、帧号转换及异常回退', () => {
+function recordedGame(rules = PRESET_SHANDONG_BIESAN, level: BotLevel = 'master', viewer: SeatIndex = 0) {
   const { state: init } = createMatchState({
-    matchId: 'full-replay', seed: 12, rules: PRESET_SHANDONG_BIESAN,
+    matchId: 'full-replay', seed: 12, rules,
     seats: [0, 1, 2, 3, 4, 5].map(seat => ({
-      seat, nickname: '牌友' + seat, playerId: String(seat), isBot: seat !== 0,
+      seat, nickname: '牌友' + seat, playerId: String(seat), isBot: seat !== viewer,
     })) as Parameters<typeof createMatchState>[0]['seats'],
   });
   const openingHands = init.seats.map(s => [...s.hand]);
@@ -99,7 +100,7 @@ it('用真实引擎完整牌谱验证我的一次决定、操作前手牌、帧�
   while (state.phase === 'PLAYING') {
     const seat = state.turnSubState.actor!;
     const lead = state.turnSubState.kind === 'LEAD';
-    const action = chooseBotAction(state, seat, 'master');
+    const action = chooseBotAction(state, seat, level);
     const cards = action.type === 'PLAY_CARDS'
       ? state.seats[seat].hand.filter(c => action.cardIds.includes(c.id))
       : [];
@@ -109,14 +110,14 @@ it('用真实引擎完整牌谱验证我的一次决定、操作前手牌、帧�
   }
   const game: ReplayView = {
     summary: {
-      matchId: 'full-replay', room: '明湖桌', round: 1, rules: PRESET_SHANDONG_BIESAN.name,
-      level: 'master', createdAt: 0, count: steps.length, winner: state.settlement!.winningTeam, viewer: 0, mode: 'free',
+      matchId: 'full-replay', room: '明湖桌', round: 1, rules: rules.name,
+      level, createdAt: 0, count: steps.length, winner: state.settlement!.winningTeam, mode: 'free',
     },
-    viewer: 0,
+    viewer,
     partial: false,
-    rules: PRESET_SHANDONG_BIESAN,
+    rules,
     players: state.seats.map((s, i) => ({
-      seat: i as SeatIndex, nickname: s.nickname, hand: openingHands[i], exemptBieSan: s.exemptBieSan,
+      nickname: s.nickname, hand: openingHands[i], exemptBieSan: s.exemptBieSan,
     })),
     buyThree: state.buyThreeRecords,
     tributes: state.tributeRecords,
@@ -124,6 +125,12 @@ it('用真实引擎完整牌谱验证我的一次决定、操作前手牌、帧�
     settlement: state.settlement!,
   };
 
+  return game;
+}
+
+it('用真实引擎完整牌谱验证我的一次决定、操作前手牌、帧号转换及异常回退', () => {
+  const game = recordedGame();
+  const { steps } = game;
   // Pick a real key event whose trick contains a non-auto viewer decision.
   let moment = keyMoment(game);
   let decision = moment && myKeyDecision(game, moment);
@@ -151,4 +158,71 @@ it('用真实引擎完整牌谱验证我的一次决定、操作前手牌、帧�
   // Complete replay (partial: false) missing rules (legacy replay) must hide the decision entry.
   const legacyNoRules: ReplayView = { ...game, partial: false, rules: undefined };
   expect(myKeyDecision(legacyNoRules, moment)).toBeUndefined();
+});
+
+it('比较走法只看点数和张数，换一张同点数的牌不会误报不同决策', () => {
+  const cards = createFullFourDecks();
+  const [a,b,c] = cards.filter(card => card.rank === '8');
+  const two = cards.find(card => card.rank === '2')!;
+  const step: ReplayStep = { seat: 0, lead: true, kind: 'PLAY_CARDS', cards: [a,b], events: [] };
+  const match = (...cardIds: number[]) => matchesDecision(step, { type: 'PLAY_CARDS', cardIds }, [a,b,c,two]);
+  expect(match(b.id,c.id)).toBe(true);
+  expect(match(a.id,two.id)).toBe(false);
+  expect(match(a.id)).toBe(false);
+  expect(matchesDecision(step, { type: 'PASS' }, [])).toBe(false);
+});
+
+it('联邦分析逐手还原，按同一高手策略验证原路线，跳过托管与强制过牌', () => {
+  const game = recordedGame();
+  const mine = game.steps.filter(s => s.seat === game.viewer);
+  mine[0].auto = true;
+  mine.find(s => s.kind === 'PASS' && !s.auto)!.forcedPass = true;
+  const snapshot = structuredClone(game);
+  const progress: number[] = [];
+  const { items, manual } = analyzeMatch(game, n => progress.push(n));
+  expect(manual).toBe(mine.length - 2);
+  expect(progress.at(-1)).toBe(manual);
+  expect(items.length).toBeGreaterThan(1);
+  expect(items.every(({ index, same, a, b }, pos) => {
+    const step = game.steps[index];
+    return !step.auto && !step.forcedPass && step.seat === game.viewer && same &&
+      a.sequence[0].text !== b.sequence[0].text && a.ranks.length === 3 && b.ranks.length === 3 &&
+      (!pos || items[pos-1].priority >= items[pos].priority);
+  })).toBe(true);
+
+  const { index, a, b, change } = items[0];
+  const step = game.steps[index];
+  let state = restoreDecision(game, index);
+  state = applyAction(state, game.viewer, step.kind === 'PLAY_CARDS' ? {
+    type: step.kind, cardIds: step.cards.map(c => c.id), asBurn: state.turnSubState.kind === 'BURN_WINDOW',
+  } : { type: step.kind }).state;
+  while (state.phase === 'PLAYING') {
+    const actor = state.turnSubState.actor;
+    state = applyAction(state, actor, chooseBotAction(state, actor, 'expert')).state;
+  }
+  expect(a.win).toBe(state.settlement!.winningTeam === game.viewer % 2);
+  expect(a.ranks).toEqual(state.settlement!.rankings.filter(r => r.team === game.viewer % 2)
+    .map(r => ({ seat: r.seat, rank: r.finishRank, trapped: r.wasMened })));
+  expect(a.leads.slice(0,change ?? undefined)).toEqual(b.leads.slice(0,change ?? undefined));
+  if (change != null) expect(a.leads[change]).not.toBe(b.leads[change]);
+  expect(game).toEqual(snapshot);
+  expect(() => analyzeMatch({ ...game, partial: true })).toThrow();
+  expect(() => analyzeMatch({ ...game, rules: undefined })).toThrow();
+  expect(() => analyzeMatch({ ...game, settlement: null })).toThrow();
+  expect(() => analyzeMatch({ ...game, steps: game.steps.slice(0, 3) })).toThrow();
+});
+
+it.each(RULE_PRESETS)('按原高手策略续打，所有原路线都能重现整局结算 · $name', rules => {
+  const game = recordedGame(rules, 'expert', 3);
+  const round = game.settlement!;
+  const ours = round.rankings.filter(r => r.team === 1);
+  const { items } = analyzeMatch(game);
+  expect(items.length).toBeGreaterThan(0);
+  for (const { a, b } of items) {
+    expect(a.win).toBe(round.winningTeam === 1);
+    expect(a.ranks).toEqual(ours.map(r => ({ seat: r.seat, rank: r.finishRank, trapped: r.wasMened })));
+    expect(a.net).toBe(teamNet(round, game.viewer));
+    expect(a.sequence[0].text).not.toBe(b.sequence[0].text);
+    expect(b.win).toBe(b.rankSum <= 10);
+  }
 });

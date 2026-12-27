@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import calls from '../src/assets/audio/calls.json';
 import passTimes from '../src/assets/audio/pass.json';
+import voices from '../src/assets/audio/voices.json';
+import { LANDING_CONTACT, landing } from '../src/experimental/motion.js';
 import { SoundEngine } from '../src/audio/soundEngine.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -177,16 +180,122 @@ it('keeps passes separate from yielding and follows speech, pause and mute setti
   expect(start).toHaveBeenCalledOnce();
 });
 
-it('does not overlap a quick pass with the previous or next card announcement', async () => {
-  const { engine, start, stop } = setup(true);
+it('牌还在空中时过牌不抢报读，后面一手只撤掉等候的过牌', async () => {
+  const { engine, start, stop, sources, advance } = setup(true);
   engine.setScene('play', true);
   await new Promise(resolve => setTimeout(resolve, 0));
+  const pass = { type: 'PLAYER_PASSED', seat: 1 } as const;
   engine.speakTurn(turn, 4, [play], false);
+  const [at, , duration] = start.mock.calls[0];
+  engine.speakTurn(turn, 5, [pass], false);
+  expect(stop).not.toHaveBeenCalled();
+  expect(start).toHaveBeenCalledOnce();
+  advance(at + duration - 0.35);
+  engine.speakTurn(turn, 6, [pass], false);
+  expect(start.mock.calls[1][0]).toBeGreaterThan(at + duration);
+  expect(stop).not.toHaveBeenCalled();
+  engine.speakTurn(turn, 7, [play], false);
+  expect(start.mock.calls[2][0]).toBeGreaterThan(at + duration);
+  expect(sources.map(s => s.buffer)).toEqual(['calls', 'pass', 'calls']);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(stop.mock.contexts[0]).toBe(sources[1]);
+});
+
+it('过牌可以替换闲聊，进来的新牌再替换过牌', async () => {
+  const { engine, start, stop, sources } = setup(true);
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  engine.speakTurn(turn, 4, [duel], false);
   engine.speakTurn(turn, 5, [{ type: 'PLAYER_PASSED', seat: 1 }], false);
   expect(stop).toHaveBeenCalledOnce();
   engine.speakTurn(turn, 6, [play], false);
   expect(start).toHaveBeenCalledTimes(3);
   expect(stop).toHaveBeenCalledTimes(2);
+  expect(sources.map(s => s.buffer)).toEqual(['voices', 'pass', 'calls']);
+});
+
+it('连续过牌不会截断贴二挂王，新的出牌可以在短语边界接替旧长句', async () => {
+  const { engine, start, stop, sources, advance } = setup(true);
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const cards = ['6', '6', '2', 'BJ'].map(rank => ({ rank }));
+  const view = { ...turn, currentTrick: { history: [], lastPlay: { seat: 1, cards } } } as typeof turn;
+  const pass = { type: 'PLAYER_PASSED', seat: 1 } as const;
+  engine.speakTurn(view, 4, [{ ...play, count: 4 }], false);
+  advance(0.1);
+  engine.speakTurn(turn, 5, [pass], false);
+  advance(0.35);
+  engine.speakTurn(turn, 6, [pass], false);
+  expect(stop).not.toHaveBeenCalled();
+  expect(sources.map(s => s.buffer)).toEqual(['calls', 'calls']);
+  const [base, tail] = start.mock.calls;
+  expect(base[2]).toBeCloseTo(calls['pair 6'][1] - 0.01);
+  expect(tail.slice(1)).toEqual(calls['attach 2 hang BJ']);
+  expect(tail[0]).toBeCloseTo(base[0] + base[2]);
+  engine.speakTurn(turn, 7, [play], false);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(stop.mock.contexts[0]).toBe(sources[1]);
+  expect(start.mock.calls[2][0]).toBeCloseTo(tail[0] + 0.035);
+});
+
+it('接风优先于结墩的过牌和普通台词，随后的过牌也不会抢掉接风', async () => {
+  const { engine, sources, start, advance, stop } = setup(true);
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const pass = { type: 'PLAYER_PASSED', seat: 1 } as const;
+  engine.speakTurn(turn, 4, [duel], false);
+  advance(0.35);
+  engine.speakTurn(turn, 5, [pass, { type: 'JIE_FENG', seat: 1 }], false);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(start.mock.calls[1].slice(1)).toEqual(voices['1-wind']);
+  advance(0.1);
+  engine.speakTurn(turn, 6, [pass], false);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(sources.map(s => s.buffer)).toEqual(['voices', 'voices']);
+});
+
+it('可单独关闭过牌、桌面音效，重新开启后也不补播，或单独保留过牌', async () => {
+  const { engine, sources, fetchAudio, start, stop } = setup(true, { burn: 'burn' });
+  const options = { calls: true, voices: false, passes: false, effects: false, ace: '尖' } as const;
+  const pass = { type: 'PLAYER_PASSED', seat: 1 } as const;
+  engine.setSpeech(options);
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(fetchAudio.mock.calls.map(([url]) => url)).toEqual(['calls']);
+  engine.playEvents([play, { type: 'BURN_STARTED', burner: 1, target: 0 }], false, turn);
+  engine.speakTurn(turn, 2, [pass], false);
+  engine.speakTurn(turn, 3, [play], false);
+  expect(sources.map(s => s.buffer)).toEqual(['calls']);
+  engine.setSpeech({ ...options, calls: false, passes: true, effects: true });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(stop).toHaveBeenCalledOnce();
+  expect(start).toHaveBeenCalledOnce();
+  engine.speakTurn(turn, 4, [pass], false);
+  expect(start.mock.calls[1].slice(1)).toEqual(passTimes.narrator[0]);
+  engine.setSpeech(options);
+  expect(stop).toHaveBeenCalledTimes(2);
+});
+
+it('焕新版双王重落，与第一张落桌对齐，简洁和减少动效时立即播放', async () => {
+  const { engine, start, sources } = setup(true);
+  const dataset = { edition: 'renew', simple: 'false' };
+  Object.assign(document, { documentElement: { dataset } });
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const cards = [{ rank: 'BJ' }, { rank: 'SJ' }] as typeof turn.myHand;
+  const view = { ...turn, currentTrick: { history: [], lastPlay: { seat: 1, cards } } } as typeof turn;
+  engine.playEvents([play], false, view);
+  expect(sources[0].buffer).toBe('stack');
+  expect(start.mock.calls[0][0] + 0.07).toBeCloseTo(landing(cards, false).duration * LANDING_CONTACT);
+  dataset.simple = 'true';
+  engine.playEvents([play], false, turn);
+  expect(start.mock.calls[1]).toEqual([0]);
+  dataset.simple = 'false';
+  Object.assign(window, { matchMedia: () => ({ matches: true }) });
+  engine.playEvents([play], false, turn);
+  expect(start.mock.calls[2]).toEqual([0]);
+  engine.speakTurn(turn, 2, [play], false);
+  expect(start.mock.calls[3][0]).toBeCloseTo(0.05);
 });
 
 it('loads only the selected track and ignores a stale decode after switching', async () => {

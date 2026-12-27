@@ -34,7 +34,7 @@ export function highlight(event: PublicGameEvent, names: string[]) {
 
 export function describeStep(step: ReplayStep) {
   if (step.kind === 'YIELD_TO_TEAM') return '让牌';
-  if (step.kind === 'PASS') return '过';
+  if (step.kind === 'PASS') return step.forcedPass ? '自动过牌' : '过';
   return describeCards(step.cards);
 }
 
@@ -109,11 +109,11 @@ export function myKeyDecision(game: ReplayView, moment?: { index: number }): Key
   const candidates: number[] = [];
   for (let i = momentIdx; i >= trickStart; i--) {
     const step = game.steps[i]!;
-    if (step.seat === game.viewer && !step.auto) candidates.push(i);
+    if (step.seat === game.viewer && !step.auto && !step.forcedPass) candidates.push(i);
   }
   for (let i = momentIdx + 1; i < trickEnd; i++) {
     const step = game.steps[i]!;
-    if (step.seat === game.viewer && !step.auto) candidates.push(i);
+    if (step.seat === game.viewer && !step.auto && !step.forcedPass) candidates.push(i);
   }
 
   for (const stepIndex of candidates) {

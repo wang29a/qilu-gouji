@@ -1,3 +1,5 @@
+import { TableEffects } from './tableEffects.js';
+import { tableCues } from './tableCues.js';
 import { canForfeitPoint } from '@gouji/engine';
 import type { PlayerTableView } from '@gouji/shared';
 import { Application } from 'pixi.js';
@@ -28,7 +30,7 @@ import {
 } from './tableLayers.js';
 
 export interface TableLayoutBoxes {
-  seats: ({ offset: number } & RectBox)[];
+  seats: ReturnType<PixiSeatsLayer['getSeatBoxes']>;
   trickCards: RectBox | null;
   trickPlaque: RectBox | null;
   trickShadowOvershoot: number;
@@ -135,7 +137,12 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
     let initialized = false;
     const app = new Application();
 
-    const scenery = new PixiSceneryLayer();
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    const lite = navigator.hardwareConcurrency <= 4 || (memory != null && memory <= 4);
+    const scenery = new PixiSceneryLayer(lite);
+    let openedMatch: string | null = null;
+    const effects = new TableEffects();
+    let before = stateRef.current.view;
     const arena = new PixiArenaLayer();
     const seats = new PixiSeatsLayer();
     const trick = new PixiTrickLayer();
@@ -166,7 +173,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
     };
 
     const isActiveGameplay = () =>
-      arena.hasActiveMotion ||
+      effects.running || arena.hasActiveMotion ||
       seats.hasActiveMotion ||
       trick.hasActiveMotion ||
       hand.hasActiveMotion ||
@@ -183,6 +190,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
         if (!dirty) return;
         dirty = false;
         lastRenderMs = now;
+        effects.update(0, false);
         scenery.update(0);
         arena.update(0, false);
         seats.update(0, false);
@@ -205,7 +213,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       }
 
       // Active gameplay / pointer interaction -> 60 FPS; quiet waiting -> ~18 FPS ambient eco-cadence
-      if (!dirty && !active && lastRenderMs > 0 && now - lastRenderMs < 54) {
+      if (!dirty && !active && lastRenderMs > 0 && now - lastRenderMs < (lite ? 82 : 54)) {
         scheduleFrame();
         return;
       }
@@ -214,6 +222,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       lastRenderMs = now;
       dirty = false;
 
+      effects.update(dt, true);
       scenery.update(dt);
       arena.update(dt, true);
       seats.update(dt, true);
@@ -250,10 +259,21 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       baseSelected: [] as number[],
       lastSweptKey: '',
       adding: true,
-      pushedUndo: false,
+      currentSelected: [] as number[],
     };
 
-    let lastSignalId = 0;
+    const resetPointer = () => {
+      dragState.active = false;
+      dragState.dragging = false;
+      dragState.startBox = null;
+      dragSlide.reset();
+      try {
+        const id = dragState.pointerId;
+        if (app.canvas.hasPointerCapture(id)) app.canvas.releasePointerCapture(id);
+      } catch {}
+    };
+
+    let lastSignalId = stateRef.current.seatSignal?.id ?? 0;
 
     const syncAll = () => {
       if (!initialized || cancelled) return;
@@ -280,14 +300,25 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
           `${Math.round(metrics.seatPos[0]!.x + metrics.seatW * 0.5 + 10)}px`
         );
       }
-      scenery.setScene(scene);
       scenery.setMotion(st.motion);
+      scenery.setScene(scene, requestRender);
+      // Never commit a stale swipe over a server selection, a new hand or a shortcut.
+      if (dragState.active && (
+        before.matchId !== v.matchId || before.phase !== v.phase ||
+        before.myHand.length !== v.myHand.length || before.viewerSeat !== v.viewerSeat ||
+        (v.turnSubState.mustPlayFour && v.turnSubState.actor === v.viewerSeat) ||
+        !sameIdList(st.selectedCardIds, dragState.currentSelected)
+      )) resetPointer();
 
       const { actor, kind } = v.turnSubState;
       const last = v.currentTrick.lastPlay ?? v.currentTrick.uncontestedBurn;
       const duel = actor !== null && kind === 'GOUJI_OPPONENT';
       const asking = actor !== null && kind === 'BURN_WINDOW';
-      scenery.setCombatFocus(duel || asking);
+      if (st.dealMatchId === v.matchId && openedMatch !== v.matchId) {
+        openedMatch = v.matchId;
+        scenery.startDeal();
+      }
+      scenery.setCombatFocus(duel || asking, v.luanChanActive);
       scenery.setTurnCalm(v.phase === 'PLAYING' && actor === v.viewerSeat);
 
       const focusOffset =
@@ -306,6 +337,13 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       arena.sync(metrics, day, surface, !last && v.phase === 'PLAYING', focusOffset, duelPair, st.motion);
 
       const avatars = v.seats.map((s, idx) => st.roomSnapshot?.seats[idx]?.avatar ?? s.seat);
+      if (st.motion && st.seq === prevMeta.seq + 1 && before.matchId === v.matchId) {
+        for (const cue of tableCues(before, v, st.freshMarks?.marks ?? []))
+          effects.play(cue, v.viewerSeat, metrics);
+      } else if (!st.motion || before.matchId !== v.matchId || st.seq !== prevMeta.seq) {
+        effects.update(0, false);
+      }
+      before = v;
       const isContinuous =
         prevMeta.matchId === v.matchId &&
         prevMeta.seq + 1 === st.seq &&
@@ -322,9 +360,14 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
         if (st.motion) seats.triggerPass(passerOffset, passLabel, day);
       }
 
-      if (st.seatSignal && st.seatSignal.id !== lastSignalId) {
+      if (!st.motion) {
+        const offset = st.seatSignal ? (st.seatSignal.seat - v.viewerSeat + 6) % 6 : null;
+        seats.showStaticSignal(offset, st.seatSignal?.text ?? '', day);
+        lastSignalId = st.seatSignal?.id ?? 0;
+      } else if (st.seatSignal && st.seatSignal.id !== lastSignalId) {
         lastSignalId = st.seatSignal.id;
         const sigOffset = (st.seatSignal.seat - v.viewerSeat + 6) % 6;
+        effects.gesture(st.seatSignal.text, sigOffset, metrics);
         seats.triggerPass(sigOffset, st.seatSignal.text, day, 1.85);
       }
 
@@ -336,6 +379,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
         day,
         st.motion,
         isContinuous,
+        !!st.freshMarks?.marks.some(mark => mark.kind === 'counter'),
         id => hand.getCardCenter(id),
         (x, y, color) => {
           if (last?.isGouji || last?.isBurn) {
@@ -400,7 +444,10 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (dragState.active || !e.isPrimary || (e.button !== 0 && e.pointerType === 'mouse')) return;
+      if (useGameStore.getState().actionState !== 'ready' || stateRef.current.view.soloPause?.paused) return;
+      hand.setHovered(null);
+      requestRender();
       lastPointerAt = performance.now();
       if (hand.isDealing) {
         hand.cancelDeal();
@@ -425,13 +472,14 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       dragState.baseSelected = [...st.selectedCardIds];
       dragState.lastSweptKey = String(hit.id);
       dragState.adding = !st.selectedCardIds.includes(hit.id);
-      dragState.pushedUndo = false;
+      dragState.currentSelected = dragState.baseSelected;
       try {
         app.canvas.setPointerCapture(e.pointerId);
       } catch {}
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (!e.isPrimary || (dragState.active && e.pointerId !== dragState.pointerId)) return;
       const pt = toCanvasPoint(e);
       scenery.setPointerNormalized(
         (pt.x / Math.max(1, app.screen.width)) * 2 - 1,
@@ -441,8 +489,8 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       const boxes = hand.getExposedBoxes();
       const hit = hitTestHandCard(boxes, pt.x, pt.y);
 
-      if (!dragState.active || e.pointerId !== dragState.pointerId) {
-        const nextHover = hit && !hit.locked ? hit.id : null;
+      if (!dragState.active) {
+        const nextHover = e.pointerType !== 'touch' && hit && !hit.locked ? hit.id : null;
         hand.setHovered(nextHover);
         app.canvas.style.cursor = nextHover !== null ? 'pointer' : 'default';
         if (stateRef.current.motion || nextHover !== null) {
@@ -471,11 +519,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
             adding: dragState.adding,
             opening: false,
           });
-          if (!dragState.pushedUndo && !sameIdList(next, dragState.baseSelected)) {
-            dragState.pushedUndo = true;
-            stateRef.current.onPushUndo?.(dragState.baseSelected);
-          }
-          hand.setPreviewIds(sweptIds);
+          dragState.currentSelected = next;
           stateRef.current.setSelectedCardIds(next);
           requestRender();
         }
@@ -487,18 +531,15 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       lastPointerAt = performance.now();
       const wasDragging = dragState.dragging;
       const startBox = dragState.startBox;
-      dragState.active = false;
-      dragState.dragging = false;
-      dragState.startBox = null;
-      dragSlide.reset();
-      hand.setPreviewIds([]);
+      resetPointer();
       requestRender();
-      try {
-        if (app.canvas.hasPointerCapture(e.pointerId)) app.canvas.releasePointerCapture(e.pointerId);
-      } catch {}
-
-      if (commitTap && !wasDragging && startBox) {
-        const st = stateRef.current;
+      const st = stateRef.current;
+      if (!sameIdList(useGameStore.getState().selectedCardIds, dragState.currentSelected)) return;
+      if (wasDragging) {
+        if (sameIdList(dragState.baseSelected, dragState.currentSelected)) return;
+        if (commitTap) st.onPushUndo?.(dragState.baseSelected);
+        else st.setSelectedCardIds(dragState.baseSelected);
+      } else if (commitTap && startBox) {
         const columns = groupCards(st.view.myHand);
         const col = columns.find(c => c.rank === startBox.rank);
         const clicked = col?.cards.find(c => c.id === startBox.id);
@@ -549,8 +590,8 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
           width: Math.max(1, host.clientWidth || window.innerWidth),
           height: Math.max(1, host.clientHeight || window.innerHeight),
           preference: 'webgl',
-          antialias: true,
-          resolution: Math.min(window.devicePixelRatio || 1, 2),
+          antialias: !lite,
+          resolution: Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2),
           autoDensity: true,
           autoStart: false,
           backgroundColor: 0x062628,
@@ -566,7 +607,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
 
       app.canvas.className = 'exp-canvas';
       host.appendChild(app.canvas);
-      app.stage.addChild(scenery.root, arena.root, seats.root, trick.root, hand.root);
+      app.stage.addChild(scenery.root, arena.root, effects.paths, seats.root, trick.root, effects.badges, hand.root);
 
       scenery.resize(app.screen.width, app.screen.height);
       syncAll();
@@ -575,6 +616,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       app.canvas.addEventListener('pointermove', onPointerMove);
       app.canvas.addEventListener('pointerup', onPointerUp);
       app.canvas.addEventListener('pointercancel', onPointerCancel);
+      app.canvas.addEventListener('lostpointercapture', onPointerCancel);
       app.canvas.addEventListener('pointerleave', onPointerLeave);
       document.addEventListener('visibilitychange', onVisibility);
 
@@ -582,8 +624,13 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
         if (cancelled || !initialized) return;
         const w = Math.max(1, host.clientWidth || window.innerWidth);
         const h = Math.max(1, host.clientHeight || window.innerHeight);
-        app.renderer.resize(w, h);
-        scenery.resize(w, h);
+        // The spectator dock also triggers this observer when a player finishes.
+        // Relayout the seats without erasing the just-started finish effect.
+        if (w !== app.screen.width || h !== app.screen.height) {
+          effects.update(0, false);
+          app.renderer.resize(w, h);
+          scenery.resize(w, h);
+        }
         syncAll();
       });
       resizeObserver.observe(host);
@@ -624,6 +671,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
         app.canvas.removeEventListener('pointermove', onPointerMove);
         app.canvas.removeEventListener('pointerup', onPointerUp);
         app.canvas.removeEventListener('pointercancel', onPointerCancel);
+        app.canvas.removeEventListener('lostpointercapture', onPointerCancel);
         app.canvas.removeEventListener('pointerleave', onPointerLeave);
         app.destroy(true, { children: true, texture: false, textureSource: false });
       }

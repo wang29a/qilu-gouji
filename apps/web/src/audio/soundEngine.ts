@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { PlayerTableView, PublicGameEvent } from '@gouji/shared';
+import { LANDING_CONTACT, landing } from '../experimental/motion.js';
 import { botVoice, cardCall, reaction, recordedCall, type SpeechOptions } from './speech.js';
 import pass from '../assets/audio/pass.mp3?url';
 import passTimes from '../assets/audio/pass.json';
@@ -23,7 +24,27 @@ const passCues: Record<string, number[][]> = passTimes;
 export type MusicTrack = 'lake' | 'table';
 type Effect = 'single' | 'group' | 'stack' | 'deal' | 'duel' | 'burn' | 'win';
 type Clip = 'pass' | MusicTrack | Effect | keyof typeof cues;
+type Play = Extract<PublicGameEvent, { type: 'CARDS_PLAYED' }>;
+type SpeechLine = {
+  channel: keyof typeof cues;
+  kind: 'rank' | 'pass' | 'result' | 'remark';
+  gain: AudioParam;
+  start: number;
+  end: number;
+};
 export type MusicScene = 'idle' | 'play' | 'duel' | 'urgent';
+
+// The first card lands before the rest of a fan. Use the same flight as the table.
+function cardSound(play: Play, view?: PlayerTableView) {
+  const last = view?.currentTrick.lastPlay ?? view?.currentTrick.uncontestedBurn;
+  const cards = last?.seat === play.seat && last.cards.length === play.count ? last.cards : undefined;
+  const feel = cards && landing(cards, play.isBurn);
+  const weight = feel?.weight ?? Math.min(1, (play.count - 1) / 5);
+  const { simple, edition } = document.documentElement?.dataset ?? {};
+  const instant = simple === 'true' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const impact = instant ? 0 : edition === 'renew' && feel ? feel.duration * LANDING_CONTACT : play.isBurn ? 0.30 : 0.23;
+  return { cards, weight, impact };
+}
 
 const mix = {
   play:   { gain: 0.16, cutoff: 4200 },
@@ -34,15 +55,15 @@ const mix = {
 export class SoundEngine {
   private ctx?: AudioContext;
   private master?: GainNode;
+  private effectsBus?: GainNode;
   private scene: MusicScene = 'idle';
   private musicOff = false;
   private musicTrack: MusicTrack;
   private muted = false;
   private speech: SpeechOptions = { calls: true, voices: true, ace: '尖' };
-  private speaking = new Map<AudioBufferSourceNode, {
-    channel: keyof typeof cues; clip: Clip; gain: AudioParam; start: number; end: number;
-  }>();
+  private speaking = new Map<AudioBufferSourceNode, SpeechLine>();
   private lastLine = -Infinity;
+  private lastResult = -Infinity;
   private lastReading = new Map<string, boolean>();
   private passTakes = new Map<string, number>();
   private spoken = new Set<string>();
@@ -87,7 +108,7 @@ export class SoundEngine {
 
   private visibility = () => {
     if (document.hidden) {
-      this.stopSpeech();
+      this.stopTurn();
       if (this.ctx) void this.ctx.suspend().catch(() => {});
     } else {
       if (this.ctx) {
@@ -108,13 +129,14 @@ export class SoundEngine {
       window.removeEventListener('pointerup', this.unlock, true);
       window.removeEventListener('keydown', this.unlock, true);
       document.removeEventListener('visibilitychange', this.visibility);
+      this.stopTurn();
       this.setScene('idle');
     };
   }
 
   setMuted(value: boolean) {
     this.muted = value;
-    if (value) this.stopSpeech();
+    if (value) this.stopTurn();
     if (this.master) this.master.gain.value = value ? 0 : 1;
     if (!value) {
       this.unlock();
@@ -136,10 +158,11 @@ export class SoundEngine {
   }
 
   private shouldLoadClip(clip: Clip) {
-    if ((clip === 'calls' || clip === 'voices') && !this.speech[clip]) return false;
-    if (clip === 'pass' && !this.speech.calls && !this.speech.voices) return false;
-    if (clip === this.musicTrack && this.musicOff) return false;
-    return !!this.urls[clip];
+    if (!this.urls[clip]) return false;
+    if (clip === 'calls' || clip === 'voices') return this.speech[clip];
+    if (clip === 'pass') return this.speech.passes ?? (this.speech.calls || this.speech.voices);
+    if (clip === 'lake' || clip === 'table') return !this.musicOff && clip === this.musicTrack;
+    return this.speech.effects !== false;
   }
 
   private fetchRaw(clip: Clip, url: string): Promise<ArrayBuffer> {
@@ -214,19 +237,29 @@ export class SoundEngine {
 
   setSpeech(options: SpeechOptions) {
     this.speech = options;
-    for (const channel of ['calls', 'voices'] as const) {
-      if (!options[channel]) this.stopSpeech(channel);
-    }
+    this.stopSpeech(line => line.kind === 'pass' ? !(options.passes ?? options[line.channel]) : !options[line.channel]);
+    if (options.effects === false) this.stopEffects();
     this.prepare();
     if (this.warmed && !this.ctx) void this.warmUp(this.musicOff);
   }
 
-  private stopSpeech(channel?: keyof typeof cues, mode: 'immediate' | 'fade' | 'keepCall' = 'immediate') {
+  private stopEffects() {
+    // Retire this bus, including sources scheduled for a future landing. A quick
+    // unmute/resume gets a new bus and cannot bring an old impact back.
+    if (this.effectsBus) this.effectsBus.gain.value = 0;
+    this.effectsBus = undefined;
+  }
+
+  stopTurn() {
+    this.stopSpeech();
+    this.stopEffects();
+  }
+
+  private stopSpeech(cancel: (line: SpeechLine) => boolean = () => true, fade = false) {
     const now = this.ctx?.currentTime ?? 0;
     for (const [source, line] of this.speaking) {
-      if (channel && channel !== line.channel) continue;
-      if (mode === 'keepCall' && line.clip === 'calls') continue;
-      if (mode !== 'immediate' && line.start <= now && line.end > now) {
+      if (!cancel(line)) continue;
+      if (fade && line.start <= now && line.end > now) {
         line.gain.setTargetAtTime(0, now, 0.003);
         source.stop(now + 0.015);
       } else source.stop();
@@ -235,26 +268,38 @@ export class SoundEngine {
     if (!this.speaking.size) this.duckSpeech(false);
   }
 
-  // Finish a rank already being spoken, but discard queued chatter or
-  // passes (including the narrator's pass on the calls channel).
-  private nextSpeechStart(now: number, next: 'play' | 'pass') {
-    const passing = next === 'pass';
-    // Leave the initial snap of the cards clear of the first syllable.
-    const at = now + (passing ? 0.04 : 0.28);
-    let end = 0, callEnd = 0, reading = false;
+  // A pass can wait briefly for the rank, but cannot cancel it, even during
+  // the card flight. Never build a backlog of several players saying "过".
+  private nextSpeechStart(now: number, next: 'rank' | 'pass' | 'result', delay = 0.04) {
+    const at = now + delay;
+    let end = 0, rankEnd = 0, phraseEnd = 0, resultEnd = 0;
     for (const line of this.speaking.values()) {
+      if (line.end <= now) continue;
       end = Math.max(end, line.end);
-      if (line.clip !== 'calls') continue;
-      callEnd = Math.max(callEnd, line.end);
-      if (line.start <= now && now < line.end) reading = true;
+      if (line.kind === 'result') resultEnd = Math.max(resultEnd, line.end);
+      if (line.kind !== 'rank') continue;
+      rankEnd = Math.max(rankEnd, line.end);
+      if (line.start <= now) phraseEnd = line.end;
     }
     if (end <= at) return at;
-    if (reading && callEnd <= now + (passing ? 0.8 : 0.48)) {
-      this.stopSpeech(undefined, 'keepCall');
-      return Math.max(at, callEnd + 0.035);
+    if (next !== 'rank') {
+      if (next === 'pass' && resultEnd > now) return;
+      if (rankEnd > now) {
+        this.stopSpeech(line => line.kind !== 'rank', true);
+        if (rankEnd - now > (next === 'pass' ? 0.5 : 0.95)) return;
+        return Math.max(at, rankEnd + 0.035);
+      }
+      if (end <= now + 0.22) return end + 0.02;
+    } else if (rankEnd > now && (phraseEnd || rankEnd <= now + 0.52)) {
+      // For a newer hand keep a short tail, or finish just the current
+      // phrase of a long combination. The new report must stay near its play.
+      const keepUntil = rankEnd <= now + 0.52 ? rankEnd : phraseEnd;
+      if (keepUntil <= now + 0.52) {
+        this.stopSpeech(line => line.kind !== 'rank' || line.end > keepUntil, true);
+        return Math.max(at, keepUntil + 0.035);
+      }
     }
-    if (passing && end <= now + 0.25) return end + 0.02;
-    this.stopSpeech(undefined, 'fade');
+    this.stopSpeech(undefined, true);
     return at;
   }
 
@@ -269,79 +314,93 @@ export class SoundEngine {
     const ctx = this.ctx;
     const master = this.master;
     if (!ctx || !master || ctx.state !== 'running' || this.muted || document.hidden ||
-        this.scene === 'idle' || view.phase !== 'PLAYING' || view.soloPause?.paused) return;
+        this.scene === 'idle' || view.phase !== 'PLAYING' || view.soloPause?.paused || (view.watchSpeed ?? 1) !== 1) return;
     if (this.matchId !== view.matchId) {
+      this.stopSpeech();
       this.matchId = view.matchId;
       this.spoken.clear();
       this.lastReading.clear();
       this.passTakes.clear();
-      this.lastLine = -Infinity;
+      this.lastLine = this.lastResult = -Infinity;
     }
     const now = ctx.currentTime;
-    let at = now + 0.28;
+    let at = now;
     let queued = false;
-    const queue = (kind: keyof typeof cues, cue: number[] | undefined, clip: Clip = kind) => {
-      const buffer = this.buffers.get(clip);
+    const queue = (kind: SpeechLine['kind'], channel: keyof typeof cues, cue: number[] | undefined, joining = false) => {
+      const buffer = this.buffers.get(kind === 'pass' ? 'pass' : channel);
       if (!buffer || !cue) return;
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       const gain = ctx.createGain();
-      gain.gain.value = kind === 'calls' ? 0.76 : 0.68;
+      gain.gain.value = kind === 'pass' ? 0.59 : channel === 'calls' ? 0.76 : 0.68;
       source.connect(gain).connect(master);
-      this.speaking.set(source, { channel: kind, clip, gain: gain.gain, start: at, end: at + cue[1] });
+      // Adjacent recordings each carry a short breath. Trim only the quiet
+      // tail at an internal splice, leaving single ranks and final syllables intact.
+      const duration = cue[1] - (joining ? 0.010 : 0);
+      this.speaking.set(source, { channel, kind, gain: gain.gain, start: at, end: at + duration });
       source.onended = () => {
         if (this.speaking.delete(source) && !this.speaking.size) this.duckSpeech(false);
       };
-      source.start(at, cue[0], cue[1]);
+      source.start(at, cue[0], duration);
       queued = true;
-      at += cue[1];
+      at += duration;
     };
 
-    // Passes are moves, not one-off reactions. Use the actual passer even when
-    // the last pass cleared the trick and awarded the lead to another seat.
+    const play = events.find(e => e.type === 'CARDS_PLAYED');
     const passed = events.find(e => e.type === 'PLAYER_PASSED');
-    if (passed && this.buffers.has('pass')) {
+    const line = this.speech.voices && this.buffers.has('voices') && reaction(view, events, seq, counter);
+    const result = events.some(e => e.type === 'MEN_EXECUTED' || e.type === 'POINT_OPENED' || e.type === 'JIE_FENG' ||
+      e.type === 'BURN_SUCCEEDED' || e.type === 'BURN_FAILED' || (e.type === 'PLAYER_FINISHED_RANK' && e.rank === 1));
+    const canReact = line && !this.spoken.has(line.key) &&
+      (result ? now - this.lastResult >= 1.5 : now - this.lastLine >= line.cooldown);
+
+    if (play) {
+      const { cards, impact } = cardSound(play, view);
+      if (cards && this.speech.calls && play.seat !== view.viewerSeat && this.buffers.has('calls')) {
+        at = this.nextSpeechStart(now, 'rank', impact + 0.05)!;
+        const phrases = recordedCall(cardCall(cards, this.speech.ace), cues.calls);
+        const first = phrases[0];
+        // Rotate real takes on repeats without changing playback speed or pitch.
+        if (phrases.length === 1 && cues.calls['alt ' + first]) {
+          const previous = this.lastReading.get(first);
+          const alternate = previous === undefined ? view.currentTrick.history.length === 1 : !previous;
+          this.lastReading.set(first, alternate);
+          if (alternate) phrases[0] = 'alt ' + first;
+        }
+        phrases.forEach((phrase, i) => queue('rank', 'calls', cues.calls[phrase], i < phrases.length - 1));
+      } else {
+        // A local play also supersedes any pending pass or side remark.
+        this.stopSpeech(l => l.kind === 'pass' || l.kind === 'remark', true);
+      }
+    } else if (passed && !(canReact && result) && this.speech.passes !== false && this.buffers.has('pass')) {
+      // The actual passer can differ from the new leader after a trick reset.
       const speaker = this.speech.voices ? botVoice(view, passed.seat) : undefined;
       const key = speaker === undefined ? 'narrator' : String(speaker);
       const takes = passCues[key];
-      if (takes?.length && (speaker !== undefined || this.speech.calls)) {
+      if (takes?.length && (speaker !== undefined || this.speech.calls || this.speech.passes)) {
+        const start = this.nextSpeechStart(now, 'pass');
+        if (start === undefined) return;
+        at = start;
         const index = this.passTakes.get(key) ?? 0;
         this.passTakes.set(key, (index + 1) % takes.length);
-        at = this.nextSpeechStart(now, 'pass');
-        queue(speaker === undefined ? 'calls' : 'voices', takes[index], 'pass');
+        queue('pass', speaker === undefined ? 'calls' : 'voices', takes[index]);
       }
     }
 
-    const play = events.find(e => e.type === 'CARDS_PLAYED');
-    const last = view.currentTrick.lastPlay ?? view.currentTrick.uncontestedBurn;
-    if (play && this.speech.calls && play.seat !== view.viewerSeat && last?.seat === play.seat &&
-        last.cards.length === play.count && this.buffers.has('calls')) {
-      // Let the previous line finish if it fits before the next call.
-      at = this.nextSpeechStart(now, 'play');
-      const words = cardCall(last.cards, this.speech.ace);
-      const phrases = recordedCall(words, cues.calls);
-      const first = phrases[0];
-      // Use a fuller reading on the lead, a short reply when following.
-      // Rotate real takes on repeats without changing playback speed or pitch.
-      if (phrases.length === 1 && cues.calls['alt ' + first]) {
-        const previous = this.lastReading.get(first);
-        const alternate = previous === undefined ? view.currentTrick.history.length === 1 : !previous;
-        this.lastReading.set(first, alternate);
-        if (alternate) phrases[0] = 'alt ' + first;
-      }
-      // The cuts already include the breath between phrases. Schedule on
-      // the same audio clock without inserting a second gap for attachments.
-      for (const phrase of phrases) queue('calls', cues.calls[phrase]);
-    } else if (this.speaking.size && !queued) return;
-
-    const line = this.speech.voices && this.buffers.has('voices') && reaction(view, events, seq, counter);
-    if (line && !this.spoken.has(line.key) && now - this.lastLine >= line.cooldown && at - now < 1.4) {
-      if (this.speaking.size) at += 0.14;
+    if (line && canReact && at - now < 1.4) {
+      if (queued) at += 0.14;
+      else if (result) {
+        const start = this.nextSpeechStart(now, 'result');
+        if (start === undefined) return;
+        at = start;
+      } else if (this.speaking.size) return;
+      else at = now + 0.28;
       this.lastLine = at;
+      if (result) this.lastResult = at;
       this.spoken.add(line.key);
-      queue('voices', cues.voices[line.key]);
+      queue(result ? 'result' : 'remark', 'voices', cues.voices[line.key]);
     }
-    if (this.speaking.size) this.duckSpeech(true);
+    if (queued) this.duckSpeech(true);
   }
 
   private async load(clip: Clip, url: string, ctx: AudioContext) {
@@ -400,27 +459,32 @@ export class SoundEngine {
     this.effect('deal', 0.48);
   }
 
-  private effect(clip: Effect, volume: number, delay = 0) {
+  private effect(clip: Effect, volume: number, delay = 0, softenAt?: number) {
     const ctx = this.ctx;
-    if (!ctx || !this.master || ctx.state !== 'running' || this.muted || document.hidden) return;
+    if (!ctx || !this.master || ctx.state !== 'running' || this.muted || this.speech.effects === false || document.hidden) return;
     const buffer = this.buffers.get(clip);
     if (!buffer) return;
+    if (!this.effectsBus) {
+      this.effectsBus = ctx.createGain();
+      this.effectsBus.connect(this.master);
+    }
     const source = ctx.createBufferSource();
     const level = ctx.createGain();
     source.buffer = buffer;
     level.gain.value = volume;
-    source.connect(level).connect(this.master);
+    if (softenAt !== undefined) level.gain.setTargetAtTime(volume * 0.32, ctx.currentTime + softenAt, 0.035);
+    source.connect(level).connect(this.effectsBus);
     source.start(ctx.currentTime + delay);
   }
 
-  private playCard(count: number) {
+  private playCard(count: number, { weight, impact }: ReturnType<typeof cardSound>) {
     const ctx = this.ctx;
     if (!ctx || !this.master || ctx.state !== 'running') return;
-    const size = count === 1 ? 'single' : count < 5 ? 'group' : 'stack';
+    const size = count === 1 ? 'single' : weight >= 0.8 ? 'stack' : 'group';
     const clip = ([size, 'group', 'single', 'stack'] as const).find(key => this.buffers.has(key));
     if (!clip) return;
-    // Match the first landing in the 420ms card flight, without delaying reduced motion.
-    const delay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 0.22;
+    // Align the transient, allowing for the paper rustle before contact.
+    const delay = Math.max(0, impact - { single: 0.03, group: 0.04, stack: 0.07 }[clip]);
     const now = ctx.currentTime + delay;
     if (this.track && !this.speaking.size) {
       const gain = this.track.duck.gain;
@@ -428,17 +492,25 @@ export class SoundEngine {
       gain.setTargetAtTime(0.45, Math.max(ctx.currentTime, now - 0.04), 0.018);
       gain.setTargetAtTime(1, now + 0.14, 0.12);
     }
-    this.effect(clip, 0.48, delay);
+    this.effect(clip, 0.39 + weight * 0.23, delay);
   }
 
-  playEvents(events: readonly PublicGameEvent[], counter: boolean) {
-    if (this.muted || document.hidden) return;
+  playEvents(events: readonly PublicGameEvent[], counter: boolean, view?: PlayerTableView) {
+    if (this.muted || this.speech.effects === false || document.hidden || view?.soloPause?.paused) return;
+    if (events.some(e => e.type === 'ROUND_ENDED')) {
+      this.effect('win', 0.46);
+      return;
+    }
+    if ((view?.watchSpeed ?? 1) !== 1) return;
     const play = events.find(e => e.type === 'CARDS_PLAYED');
-    if (play) this.playCard(play.count);
-    // A burn may also trigger a duel. Play only the most important accent.
-    if (events.some(e => e.type === 'ROUND_ENDED')) this.effect('win', 0.46);
-    else if (events.some(e => e.type === 'BURN_STARTED')) this.effect('burn', 0.23);
-    else if (events.some(e => e.type === 'GOUJI_TRIGGERED')) this.effect('duel', counter ? 0.46 : 0.34);
+    const sound = play && cardSound(play, view);
+    if (play && sound) this.playCard(play.count, sound);
+    // Keep the initial accent and take its tail down under the caller.
+    const soften = sound?.cards && play?.seat !== view?.viewerSeat && this.speech.calls && this.buffers.has('calls')
+      ? sound.impact : undefined;
+    const burn = events.find(e => e.type === 'BURN_STARTED');
+    if (burn) this.effect('burn', burn.counter ? 0.29 : 0.23, 0, soften);
+    else if (events.some(e => e.type === 'GOUJI_TRIGGERED')) this.effect('duel', counter ? 0.46 : 0.34, 0, soften);
   }
 }
 

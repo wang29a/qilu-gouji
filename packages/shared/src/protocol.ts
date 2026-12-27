@@ -121,7 +121,8 @@ export const C2SMessageSchema = z.discriminatedUnion('type', [
     roomId: z.string().min(1),
     preferredSeat: SeatIndexSchema.optional(),
   }),
-  z.object({ type: z.literal('lobby:preview'), roomId: z.string().min(1).max(32) }),
+  // A socket watches at most one seating plan. Null closes it.
+  z.object({ type: z.literal('lobby:preview'), roomId: z.string().min(1).max(32).nullable() }),
   z.object({ type: z.literal('room:answer_swap'), id: z.string().max(48), accept: z.boolean() }),
   z.object({ type: z.literal('lobby:resume'), roomId: z.string().min(1) }),
   z.object({ type: z.literal('lobby:delete_save'), roomId: z.string().min(1) }),
@@ -137,6 +138,11 @@ export const C2SMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('room:fill_bots'),
+  }),
+  z.object({
+    type: z.literal('room:release_bot'),
+    targetSeat: SeatIndexSchema,
+    botId: z.string().min(1).max(64),
   }),
   z.object({
     type: z.literal('room:ready'),
@@ -181,6 +187,7 @@ export interface RoomSeatMember {
   isBot: boolean;
   ready: boolean;
   connected: boolean;
+  reservedUntilMs?: number;
 }
 
 export interface RoomPreview {
@@ -191,12 +198,15 @@ export interface RoomPreview {
   botLevel: BotLevel;
   botTurnSeconds: BotTurnSeconds;
   available: SeatIndex[];
+  hostSeat?: SeatIndex | null;
+  botSeats?: SeatIndex[];
   privateRoom: boolean;
 }
 
 export interface RoomSnapshot {
   privateRoom?: boolean;
-  swap?: { id: string; from: SeatIndex; to: SeatIndex };
+  serverTimeMs?: number;
+  swap?: { id: string; from: SeatIndex; to: SeatIndex; expiresAtMs?: number };
   seriesMode?: SeriesMode;
   botLevel: BotLevel;
   botTurnSeconds: BotTurnSeconds;
@@ -246,6 +256,8 @@ export type S2CMessage =
   | {
       type: 'game:view_sync';
       seq: number;
+      /** Same clock as view.deadlineMs. Older servers omit this field. */
+      serverTimeMs?: number;
       view: PlayerTableView;
     }
   | {

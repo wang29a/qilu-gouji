@@ -42,18 +42,26 @@ it.each([undefined, 2.5, 5, 10, 20] as const)('scales AI turn delays at %s secon
     vi.advanceTimersToNextTimer();
     expect(views.length).toBe(count + 1);
     const elapsed = Date.now() - before;
-    const actor = current.turnSubState.actor!;
+    const actor = current.turnSubState.actor;
+    if (actor === null) {
+      expect(current.currentTrick.lastPlay).toBeTruthy();
+      expect(current.allowedActions).toEqual([]);
+      expect(current.deadlineMs).toBeNull();
+      expect(elapsed).toBe(950);
+      continue;
+    }
     const bot = current.seats[actor]!.isBot;
     (bot ? intervals : humanIntervals).add(elapsed);
     const scale = bot ? (seconds ?? 2.5) / 2.5 : 1;
     const previous = views[count - 2];
     const lastActor = previous?.turnSubState.actor;
-    const passed = lastActor != null && current.seats[lastActor]!.lastPlayedCards.length === 0;
+    const passed = !!previous && (lastActor == null || current.seats[lastActor]!.lastPlayedCards.length === 0);
     if (current.turnSubState.kind === 'GOUJI_OPPONENT') {
       const counter = previous?.turnSubState.kind === 'GOUJI_OPPONENT';
       expect(elapsed).toBe(Math.round((counter ? 2800 : 3300) * scale));
     } else {
-      expect(elapsed).toBe(Math.round((current.turnSubState.kind === 'LEAD' ? 2500 : passed ? 1500 : 2300) * scale));
+      const afterPass = current.turnSubState.kind === 'NORMAL_CLOCKWISE' ? 700 : 1500;
+      expect(elapsed).toBe(Math.round((current.turnSubState.kind === 'LEAD' ? 2500 : passed ? afterPass : 2300) * scale));
     }
     if (current.turnSubState.kind === 'LEAD') {
       expect(current.currentTrick.history).toHaveLength(0);
@@ -66,7 +74,7 @@ it.each([undefined, 2.5, 5, 10, 20] as const)('scales AI turn delays at %s secon
   expect(intervals.has((seconds ?? 2.5) * 1000)).toBe(true);
   expect(humanIntervals.size).toBeGreaterThan(0);
   if (seconds === undefined) {
-    expect(new Set([...intervals, ...humanIntervals])).toEqual(new Set([1500, 2300, 2500, 2800, 3300]));
+    expect(new Set([...intervals, ...humanIntervals])).toEqual(new Set([700, 1500, 2300, 2500, 2800, 3300]));
   }
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -88,5 +96,84 @@ it.each(RULE_PRESETS)('honors the human clock in $id even after an invalid play'
   expect(views.at(-1)!.seats[0]!.trustee).toBe(false);
   vi.advanceTimersByTime(1);
   expect(views.at(-1)!.seats[0]!.trustee).toBe(true);
+  room.dispose();
+});
+
+it('封顶只留一次展示时间，暂停和读档保留余时，自动过牌不触发托管', () => {
+  vi.useFakeTimers();
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+  const db = createDb(':memory:');
+  const views: PlayerTableView[] = [];
+  const room = new GameRoom('cap', 'test', 'me', RULE_PRESETS[0]!, db, (_, msg) => {
+    if (msg.type === 'game:view_sync') views.push(msg.view);
+  }, undefined, 20);
+  room.joinPlayer('me', '测试');
+  room.fillBots();
+  room.setReady('me', true);
+  const first = views.at(-1)!;
+  const joker = first.myHand.find(c => c.rank === 'BJ')!;
+  room.handleAction('me', first.matchId, 0, { type: 'PLAY_CARDS', cardIds: [joker.id] });
+  expect(views.at(-1)).toMatchObject({
+    allowedActions: [], deadlineMs: null, turnSubState: { actor: null },
+    currentTrick: { lastPlay: { cards: [joker] } },
+  });
+  vi.advanceTimersByTime(350);
+  room.setPaused('me', first.matchId, true);
+  room.saveForExit('me', first.matchId);
+  const saved = db.loadSolo('me', room.roomId)!;
+  const resumed = GameRoom.restore(saved, 'me', '测试', 0, db, (_, msg) => {
+    if (msg.type === 'game:view_sync') views.push(msg.view);
+  });
+  vi.advanceTimersByTime(60000);
+  expect(views.at(-1)!.soloPause).toEqual({ paused: true, remainingMs: 600 });
+  resumed.setPaused('me', first.matchId, false);
+  vi.advanceTimersByTime(599);
+  expect(views.at(-1)!.turnSubState.actor).toBeNull();
+  vi.advanceTimersByTime(1);
+  expect(views.at(-1)).toMatchObject({
+    turnSubState: { kind: 'LEAD', actor: 0 }, deadlineMs: Date.now() + 60000,
+    currentTrick: { history: [] }, allowedActions: ['PLAY_CARDS'],
+  });
+  expect(views.at(-1)!.seats[0].trustee).toBe(false);
+  expect(JSON.parse(db.loadSolo('me', room.roomId)!).replay.steps).toMatchObject([
+    { seat: 0, kind: 'PLAY_CARDS' }, { seat: 3, kind: 'PASS', forcedPass: true, auto: false },
+  ]);
+  resumed.dispose();
+});
+
+it('五家张数都不够时只停一次，整组自动过牌保留在牌谱，不逐座播报', () => {
+  vi.useFakeTimers();
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+  const db = createDb(':memory:');
+  const initial = new GameRoom('short', 'test', 'me', RULE_PRESETS[0]!, db, () => {});
+  initial.joinPlayer('me', '测试');
+  initial.fillBots();
+  initial.setReady('me', true);
+  const saved = JSON.parse(db.loadSolo('me', initial.roomId)!);
+  initial.dispose();
+  // Each responder has four cards including the reserved 3. The leader has four 5s.
+  for (const seat of saved.state.seats.slice(1)) seat.hand = seat.hand.slice(-4);
+  const views: PlayerTableView[] = [];
+  const passes: number[] = [];
+  const room = GameRoom.restore(JSON.stringify(saved), 'me', '测试', 0, db, (_, msg) => {
+    if (msg.type === 'game:view_sync') views.push(msg.view);
+    if (msg.type === 'game:events') {
+      for (const e of msg.events) if (e.type === 'PLAYER_PASSED') passes.push(e.seat);
+    }
+  });
+  const first = views.at(-1)!;
+  const ids = first.myHand.filter(c => c.rank === '5').map(c => c.id);
+  expect(ids).toHaveLength(4);
+  room.handleAction('me', first.matchId, 0, { type: 'PLAY_CARDS', cardIds: ids });
+  const before = views.length;
+  expect(views.at(-1)!.turnSubState.actor).toBeNull();
+  vi.advanceTimersByTime(950);
+  expect(views.length).toBe(before + 1);
+  expect(views.at(-1)!.turnSubState).toMatchObject({ kind: 'LEAD', actor: 0 });
+  expect(passes).toEqual([]);
+  const checkpoint = JSON.parse(db.loadSolo('me', room.roomId)!);
+  expect(checkpoint.seq).toBe(2);
+  expect(checkpoint.replay.steps.slice(1)).toMatchObject(
+    [1, 2, 3, 4, 5].map(seat => ({ seat, kind: 'PASS', forcedPass: true })));
   room.dispose();
 });

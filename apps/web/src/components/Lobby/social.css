@@ -20,3 +20,19 @@
 .join-panel .book-options { padding:0; }
 .join-panel .book-options dl > div { padding-block:4px; }
 .join-panel .book-options dt { font-size:14px; justify-content:space-between; }
+.join-panel .seat-guide { border-top:1px solid var(--scroll-line); padding-top:12px; margin-top:12px; text-align:center; color:var(--scroll-muted); font-size:14px; }
+.join-panel .join-seats { margin-top:10px; gap:24px; }
+.seat-choice { display:grid; grid-template-columns:minmax(0,1fr); position:relative; }
+.join-seats > div:first-child .seat-choice::after {
+  content:""; position:absolute; left:calc(100% + 6px); top:50%; width:12px; border-top:1px solid var(--scroll-line);
+}
+.join-seats .seat-choice > * { min-height:44px; font-size:15px; padding:6px; }
+.seat-choice > span { display:grid; place-items:center; color:var(--scroll-muted); font-size:14px; }
+.seat-choice > [data-host=true] { font-weight:bold; color:var(--scroll-accent); }
+.join-panel [role=alert] { margin-top:10px; color:var(--scroll-accent); }
+@media(max-width:374px), (max-height:560px) {
+  .join-panel { padding:12px; }
+  .join-panel .join-seats { gap:16px; }
+  .join-seats > div:first-child .seat-choice::after { left:calc(100% + 4px); width:8px; }
+  .join-seats .seat-choice > * { font-size:14px; padding-inline:2px; }
+}

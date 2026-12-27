@@ -32,7 +32,7 @@ export function PracticeBoard({ game, start, back, backLabel = '返回复盘', d
   const result = daily && current && outcome(daily,current);
   const view = current && projectStateForSeat(current.state, viewer);
   const myTurn = view?.turnSubState.actor === viewer;
-  const choices = steps.flatMap((s,i) => s.seat === viewer ? [i] : []);
+  const choices = steps.flatMap((s,i) => s.seat === viewer && !s.forcedPass ? [i] : []);
   const name = (s: number) => viewer === s ? '我' : game.players[s].nickname;
   function reset(i: number) {
     setAuto(false);

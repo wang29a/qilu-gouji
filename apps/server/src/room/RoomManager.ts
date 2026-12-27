@@ -26,7 +26,7 @@ export class RoomManager {
   constructor(
     private db: AppDb,
     private sendToPlayer: SendToPlayerFn,
-    private onRoomsChanged: () => void = () => {}
+    private onRoomsChanged: (roomId: string) => void = () => {}
   ) {}
 
   public listRooms(): RoomSummary[] {
@@ -49,7 +49,10 @@ export class RoomManager {
     if (!room || room.status !== 'WAITING') return null;
     const { name, seriesMode, rules, botLevel, botTurnSeconds, privateRoom } = room;
     const available = room.seats.filter(s => !s.playerId).map(s => s.seat);
-    return { roomId, name, seriesMode, rules, botLevel, botTurnSeconds, available, privateRoom };
+    // Show the host's side and occupied positions without publishing identities.
+    const hostSeat = room.findPlayerSeat(room.hostId);
+    const botSeats = room.seats.filter(s => s.isBot).map(s => s.seat);
+    return { roomId, name, seriesMode, rules, botLevel, botTurnSeconds, available, privateRoom, hostSeat, botSeats };
   }
 
   public getPlayerRoom(playerId: string): GameRoom | null {
@@ -98,7 +101,7 @@ export class RoomManager {
       room.fillBots();
       room.setReady(hostId, true);
     }
-    this.onRoomsChanged();
+    this.onRoomsChanged(roomId);
     return room;
   }
 
@@ -118,7 +121,7 @@ export class RoomManager {
     room.joinPlayer(playerId, nickname, preferredSeat, avatar);
     this.cancelDisconnect(playerId);
     this.playerToRoom.set(playerId, roomId);
-    this.onRoomsChanged();
+    this.onRoomsChanged(roomId);
     return room;
   }
 
@@ -135,7 +138,7 @@ export class RoomManager {
     this.rooms.delete(room.roomId);
     // Keep the replay private while the round is resumable.
     room.dispose();
-    this.onRoomsChanged();
+    this.onRoomsChanged(room.roomId);
   }
 
   resume(playerId: string, name: string, avatar: number, roomId: string) {
@@ -145,7 +148,7 @@ export class RoomManager {
     const room = GameRoom.restore(raw, playerId, name, avatar, this.db, this.sendToPlayer);
     this.rooms.set(roomId, room);
     this.playerToRoom.set(playerId, roomId);
-    this.onRoomsChanged();
+    this.onRoomsChanged(roomId);
     return room;
   }
 
@@ -160,7 +163,7 @@ export class RoomManager {
       room.dispose();
       this.rooms.delete(room.roomId);
     }
-    this.onRoomsChanged();
+    this.onRoomsChanged(room.roomId);
   }
 
   private cancelDisconnect(playerId: string): void {
@@ -172,7 +175,8 @@ export class RoomManager {
     const room = this.getPlayerRoom(playerId);
     if (!room) return;
     this.cancelDisconnect(playerId);
-    room.markDisconnected(playerId);
+    const grace = room.paused ? PAUSED_RECONNECT_GRACE_MS : RECONNECT_GRACE_MS;
+    room.markDisconnected(playerId, Date.now() + grace);
     this.disconnectTimers.set(playerId, setTimeout(() => {
       this.disconnectTimers.delete(playerId);
       const seat = room.findPlayerSeat(playerId);
@@ -180,6 +184,6 @@ export class RoomManager {
         if (room.canSave) this.detachSolo(playerId, room);
         else this.leaveRoom(playerId);
       }
-    }, room.paused ? PAUSED_RECONNECT_GRACE_MS : RECONNECT_GRACE_MS));
+    }, grace));
   }
 }

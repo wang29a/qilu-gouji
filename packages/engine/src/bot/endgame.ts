@@ -6,6 +6,7 @@ import { applyAction } from '../reducer.js';
 import type { GameState } from '../state.js';
 import { isSafe, unseenCards } from './memory.js';
 import { canWaitForTrap, solveDuel } from './duel.js';
+import { teamLeads } from './partnership.js';
 
 type Policy = (state: GameState, seat: SeatIndex) => GameAction;
 
@@ -78,7 +79,7 @@ function score(start: GameState, seat: SeatIndex, action: GameAction, policy: Po
 }
 
 // Compare a few alternatives on identical deals. On a tie keep the tactical choice.
-export function planEndgame(state: GameState, seat: SeatIndex, base: GameAction, replies: Card[][], policy: Policy): GameAction {
+export function planEndgame(state: GameState, seat: SeatIndex, base: GameAction, replies: Card[][], teamEndgame: boolean, policy: Policy): GameAction {
   const { turnSubState: sub, rules } = state;
   const me = state.seats[seat];
   if (me.burningActive || sub.kind === 'BURN_WINDOW' || sub.kind === 'GOUJI_YIELDED' ||
@@ -110,6 +111,9 @@ export function planEndgame(state: GameState, seat: SeatIndex, base: GameAction,
   }
   if (sub.kind !== 'LEAD' && base.type !== 'PASS') options.push({ type: 'PASS' });
   const candidates = [moves[0], moves[1], moves.at(-1)];
+  if (teamEndgame && sub.kind === 'LEAD' && state.luanChanActive && active.length >= 3) {
+    candidates.push(...teamLeads(state, seat, moves));
+  }
   // With only one natural group and the reserved 3, the ordinary lead
   // generator has just one choice. Compare two ways to hold a card back
   // before exposing that 3. Never split a guaranteed winner.

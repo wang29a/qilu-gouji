@@ -1,3 +1,4 @@
+import { LANDING_CONTACT, landing, springLift } from './motion.js';
 import { canForfeitPoint, isTributeRank } from '@gouji/engine';
 import {
   RANK_DISPLAY,
@@ -9,9 +10,9 @@ import {
 } from '@gouji/shared';
 import { Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
 import { groupCards } from '../components/Hand/HandRows.js';
-import { quickFollows } from '../components/Hand/quickFollow.js';
+import { quickFollows, quickGouji } from '../components/Hand/quickFollow.js';
 import { seatInk, type Ink, type InkMark } from '../components/Table/ink.js';
-import { goujiLabel, showPointLabels, tableName } from '../components/Table/tableLabels.js';
+import { showPointLabels, tableName, trickCardLabel } from '../components/Table/tableLabels.js';
 import {
   computeExposedHandBoxes,
   type ExposedCardBox,
@@ -438,14 +439,15 @@ interface SeatVisual {
   boxH: number;
 }
 
-const ROLE_LABELS = ['自己', '敌方', '联邦', '对头'] as const;
+// Seat visuals are indexed relative to the viewer. The role never depends on
+// the player's hand, including after a play or a switch to the compact layout.
+const ROLE_LABELS = ['自己', '敌方', '联邦', '对头', '联邦', '敌方'] as const;
 
 function summarizeTrickPlay(play: TrickPlayView): string {
-  const first = play.cards[0];
-  if (!first) return '';
-  const main = RANK_DISPLAY[first.rank];
+  const main = trickCardLabel(play.cards);
+  if (!main) return '';
   const tag = play.isBurn ? ' 烧' : play.isGouji ? ' 够' : '';
-  return `${main}×${play.cards.length}${tag}`;
+  return main + tag;
 }
 
 /**
@@ -532,7 +534,7 @@ export class PixiSeatsLayer {
       nameText.anchor.set(0.5, 0.5);
 
       const roleText = new Text({
-        text: '',
+        text: ROLE_LABELS[offset]!,
         style: new TextStyle({
           fontFamily: SERIF_FONT,
           fontSize: 11,
@@ -680,9 +682,10 @@ export class PixiSeatsLayer {
     return this.activeOffset !== null && this.activeDeadline !== null;
   }
 
-  getSeatBoxes(): ({ offset: number } & RectBox)[] {
+  getSeatBoxes(): ({ offset: number; roleText: string } & RectBox)[] {
     return this.seats.map(s => ({
       offset: s.offset,
+      roleText: s.roleText.text,
       x: s.root.x - s.boxW * 0.5,
       y: s.root.y - s.boxH * 0.5,
       width: s.boxW,
@@ -714,6 +717,17 @@ export class PixiSeatsLayer {
     );
     s.passDuration = duration;
     s.passAge = 0;
+  }
+
+  showStaticSignal(offset: number | null, label: string, day: boolean) {
+    for (const seat of this.seats) {
+      seat.passAge = seat.passDuration;
+      seat.stampAge = seat.stampDuration;
+    }
+    if (offset === null) return;
+    this.triggerPass(offset, label, day);
+    const seat = this.seats[offset]!;
+    seat.passAge = seat.passDuration * 0.45;
   }
 
   triggerStamp(offset: number, kind: Ink, subSeal?: Ink) {
@@ -925,9 +939,6 @@ export class PixiSeatsLayer {
           -hh + (h - roleH) * 0.5
         );
 
-        const roleLabel = ROLE_LABELS[Math.min(offset, 6 - offset)]!;
-        const countLabel = !seat.finishRank ? ` ${seat.handCount}张` : '';
-        visual.roleText.text = `${roleLabel}${countLabel}`;
         visual.roleText.style.fontSize = 10;
         visual.roleText.style.fill = isActive ? 0x241504 : isRival ? 0xffecc8 : day ? 0x6b4514 : 0xf2ca7e;
         visual.roleText.position.set(splitX + rightW * 0.5, hh - roleH * 0.5);
@@ -969,9 +980,6 @@ export class PixiSeatsLayer {
         visual.nameText.style.fill = day ? 0x162b2a : 0xf6efe0;
         visual.nameText.position.set(0, hh - roleH - nameStripH * 0.5);
 
-        const roleLabel = ROLE_LABELS[Math.min(offset, 6 - offset)]!;
-        const countLabel = !seat.finishRank ? ` ${seat.handCount}张` : '';
-        visual.roleText.text = `${roleLabel}${countLabel}`;
         visual.roleText.style.fontSize = Math.max(9, Math.min(11.5, Math.round(w * 0.13)));
         visual.roleText.style.fill = isActive
           ? 0x241504
@@ -1208,6 +1216,7 @@ export class PixiSeatsLayer {
       }),
     });
     txt.anchor.set(0.5);
+    if (txt.width > chipW - 10) txt.width = chipW - 10;
     txt.position.set(chipX, chipY);
     visual.historyLayer.addChild(bg, txt);
   }
@@ -1321,6 +1330,7 @@ interface CardFlight {
   age: number;
   duration: number;
   outgoing: boolean;
+  press?: number;
   onLand?: () => void;
   landed: boolean;
 }
@@ -1465,6 +1475,7 @@ export class PixiTrickLayer {
     day: boolean,
     motion: boolean,
     isContinuousMove: boolean,
+    counterBurn: boolean,
     handOriginLookup: (cardId: number) => { x: number; y: number } | null,
     onImpact: (x: number, y: number, color: number) => void
   ) {
@@ -1479,7 +1490,8 @@ export class PixiTrickLayer {
     }
     this.phaseGroup.visible = false;
     if (!last || view.phase !== 'PLAYING') {
-      this.clearLive(motion, null);
+      const winner = this.lastOwnerOffset >= 0 ? metrics.seatPos[this.lastOwnerOffset] : null;
+      this.clearLive(motion && view.phase === 'PLAYING', winner ?? null);
       this.ownerGroup.visible = false;
       this.cardsBox = null;
       this.plaqueBox = null;
@@ -1524,6 +1536,7 @@ export class PixiTrickLayer {
       this.lastOwnerOffset = ownerOffset;
       const seatPos = metrics.seatPos[ownerOffset]!;
 
+      const feel = landing(last.cards, last.isBurn);
       let impactTriggered = false;
       const fireImpact = () => {
         if (impactTriggered) return;
@@ -1573,10 +1586,11 @@ export class PixiTrickLayer {
             toW: cardW,
             toH: cardH,
             tilt: Math.sign(fx - tx) * (last.isBurn ? 0.19 : 0.09) + (c - (rowCols - 1) * 0.5) * 0.02,
-            lift: Math.min(38, cardH * (last.isGouji && !last.isBurn ? 0.365 : 0.32)),
-            delay: i * 0.016,
+            lift: Math.min(38, cardH * feel.arc),
+            delay: feel.spread * i / Math.max(1, count - 1),
+            press: feel.press,
             age: 0,
-            duration: last.isBurn ? 0.44 : 0.34,
+            duration: feel.duration,
             outgoing: false,
             onLand: i === 0 ? fireImpact : undefined,
             landed: false,
@@ -1589,7 +1603,7 @@ export class PixiTrickLayer {
 
       if (motion && isContinuousMove && last.isBurn) {
         this.burnAge = 0;
-        this.burnCounter = ownerOffset !== 0 && view.turnSubState.kind === 'GOUJI_OPPONENT';
+        this.burnCounter = counterBurn;
         this.spawnBurnEmbers(cx, cy - 8);
       }
     } else {
@@ -1630,8 +1644,7 @@ export class PixiTrickLayer {
 
     this.ownerGroup.visible = true;
     const who = last.seat === view.viewerSeat ? '我' : tableName(ownerSeat);
-    const firstCard = last.cards[0];
-    const basePattern = firstCard ? `${RANK_DISPLAY[firstCard.rank]}×${last.cards.length}` : '';
+    const basePattern = trickCardLabel(last.cards);
     const label = basePattern ? `${who} · ${basePattern}` : who;
     const sealChar = last.isBurn ? '烧' : last.isGouji ? '够' : '';
     this.ownerText.text = label;
@@ -1640,7 +1653,9 @@ export class PixiTrickLayer {
     const av = pillH - 6;
     const showArrow = last.seat !== view.viewerSeat;
     const sealExtra = sealChar ? 20 : 0;
+    this.ownerText.scale.x = 1;
     const textW = Math.min(148, this.ownerText.width);
+    if (this.ownerText.width > textW) this.ownerText.width = textW;
     const pillW = av + textW + sealExtra + (showArrow ? 34 : 22);
     this.ownerBg.clear();
     drawChamferedPlaque(
@@ -1879,20 +1894,20 @@ export class PixiTrickLayer {
 
     for (let i = this.flights.length - 1; i >= 0; i--) {
       const f = this.flights[i]!;
-      if (f.delay > 0) {
+      if (motion && f.delay > 0) {
         f.delay -= safeDt;
         f.sprite.alpha = 0;
         f.shadow.alpha = 0;
         continue;
       }
       f.age += safeDt;
-      const raw = Math.min(1, f.age / f.duration);
+      const raw = motion ? Math.min(1, f.age / f.duration) : 1;
       const ease = 1 - Math.pow(1 - raw, 3.2);
-      const arc = Math.sin(raw * Math.PI) * f.lift;
+      const arc = Math.sin(Math.min(1, raw / 0.82) * Math.PI) * f.lift;
       const x = f.fromX + (f.toX - f.fromX) * ease;
       const y = f.fromY + (f.toY - f.fromY) * ease - arc;
       // Subtle decisive table-landing micro-settle in the final 18% of flight
-      const settle = !f.outgoing && raw > 0.82 ? 1 - Math.sin(((raw - 0.82) / 0.18) * Math.PI) * 0.032 : 1;
+      const settle = !f.outgoing && raw > 0.82 ? 1 - Math.sin(((raw - 0.82) / 0.18) * Math.PI) * (f.press ?? 0.032) : 1;
       const sc = (f.fromScale + (f.toScale - f.fromScale) * ease) * settle;
 
       f.sprite.position.set(x, y);
@@ -1907,9 +1922,9 @@ export class PixiTrickLayer {
         f.shadow.alpha = f.sprite.alpha * 0.9;
       }
 
-      if (raw >= 0.82 && !f.landed) {
+      if (raw >= LANDING_CONTACT && !f.landed) {
         f.landed = true;
-        f.onLand?.();
+        if (motion) f.onLand?.();
       }
       if (raw >= 1) {
         if (f.outgoing) {
@@ -1930,7 +1945,7 @@ export class PixiTrickLayer {
     }
 
     if (this.burnAge < this.burnDuration) {
-      this.burnAge += safeDt;
+      this.burnAge = motion ? this.burnAge + safeDt : this.burnDuration;
       const p = Math.min(1, this.burnAge / this.burnDuration);
       const sweep = Math.min(1, p / 0.34);
       const ease = 1 - Math.pow(1 - sweep, 3);
@@ -1954,7 +1969,7 @@ export class PixiTrickLayer {
 
     for (let i = this.embers.length - 1; i >= 0; i--) {
       const e = this.embers[i]!;
-      e.age += safeDt;
+      e.age = motion ? e.age + safeDt : e.life;
       e.x += e.vx * safeDt;
       e.y += e.vy * safeDt;
       e.sp.position.set(e.x, e.y);
@@ -1981,7 +1996,10 @@ interface HandCardNode {
   targetY: number;
   curX: number;
   curY: number;
+  liftVelocity: number;
   curLift: number;
+  baseLift: number;
+  hoverLift: number;
   targetLift: number;
   cardW: number;
   cardH: number;
@@ -2014,7 +2032,6 @@ export class PixiHandLayer {
   private dealTimer = 0;
   private lastDealMatchId: string | null = null;
   private hoveredId: number | null = null;
-  private previewIds = new Set<number>();
   private boxesDirty = true;
   private day = true;
   private lastViewportKey = '';
@@ -2035,7 +2052,7 @@ export class PixiHandLayer {
     if (this.dealTimer > 0 || this.dealPackets.length > 0) return true;
     for (const n of this.orderedNodes) {
       if (
-        n.dealing ||
+        n.dealing || Math.abs(n.liftVelocity) > 4 ||
         Math.abs(n.curX - n.targetX) > 0.25 ||
         Math.abs(n.curY - n.targetY) > 0.25 ||
         Math.abs(n.curLift - n.targetLift) > 0.2
@@ -2047,11 +2064,12 @@ export class PixiHandLayer {
   }
 
   setHovered(id: number | null) {
+    if (id === this.hoveredId) return;
+    const previous = this.hoveredId === null ? undefined : this.nodes.get(this.hoveredId);
+    if (previous) previous.targetLift = previous.baseLift;
     this.hoveredId = id;
-  }
-
-  setPreviewIds(ids: Iterable<number>) {
-    this.previewIds = new Set(ids);
+    const next = id === null ? undefined : this.nodes.get(id);
+    if (next) next.targetLift = next.baseLift + next.hoverLift;
   }
 
   private ensureLiveBoxes() {
@@ -2306,7 +2324,10 @@ export class PixiHandLayer {
               targetY: cy,
               curX: cx,
               curY: cy,
+              liftVelocity: 0,
               curLift: 0,
+              baseLift: 0,
+              hoverLift: 0,
               targetLift: 0,
               cardW,
               cardH,
@@ -2342,25 +2363,22 @@ export class PixiHandLayer {
           node.sprite.alpha = 1;
 
           const selected = selectedSet.has(card.id);
-          const previewed = this.previewIds.has(card.id);
-          const hovered = this.hoveredId === card.id;
           const followBoost = following && playable && !locked ? 4.5 : 0;
-          node.targetLift = selected
-            ? metrics.lift + (followBoost > 0 ? 2 : 0)
-            : previewed
-              ? metrics.lift * 0.62 + followBoost
-              : hovered && !locked
-                ? metrics.lift * 0.42 + followBoost
-                : followBoost;
-          if (!motion) node.curLift = node.targetLift;
+          node.baseLift = selected ? metrics.lift + (followBoost > 0 ? 2 : 0) : followBoost;
+          node.hoverLift = motion && !selected && !locked ? metrics.lift * 0.42 : 0;
+          node.targetLift = node.baseLift + (this.hoveredId === card.id ? node.hoverLift : 0);
+          if (!motion || resized) {
+            node.curLift = node.targetLift;
+            node.liftVelocity = 0;
+          }
 
           const cardRadius = Math.max(3, Math.round(cardW * (15 / 210)));
           node.selectionRing.clear();
-          if (selected || previewed) {
+          if (selected) {
             node.selectionRing
               .roundRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH, cardRadius)
-              .fill({ color: 0xfbf0d1, alpha: selected ? 0.16 : 0.10 })
-              .stroke({ width: selected ? 2.2 : 1.6, color: selected ? 0xf2ca7e : 0xd5a253, alpha: 0.96 });
+              .fill({ color: 0xfbf0d1, alpha: 0.16 })
+              .stroke({ width: 2.2, color: 0xf2ca7e, alpha: 0.96 });
           }
 
           node.followGlint.clear();
@@ -2441,6 +2459,7 @@ export class PixiHandLayer {
       n.curX = n.targetX;
       n.curY = n.targetY;
       n.curLift = n.targetLift;
+      n.liftVelocity = 0;
       n.container.position.set(n.curX, n.curY - n.curLift);
       n.container.alpha = 1;
       n.container.rotation = 0;
@@ -2451,6 +2470,7 @@ export class PixiHandLayer {
 
   update(dt: number, motion: boolean) {
     const safeDt = Math.min(dt, 0.06);
+    if (!motion && this.isDealing) this.cancelDeal();
     if (this.dealTimer > 0) {
       this.dealTimer = Math.max(0, this.dealTimer - safeDt);
     }
@@ -2477,7 +2497,6 @@ export class PixiHandLayer {
     }
 
     const posLerp = motion ? 1 - Math.exp(-16 * safeDt) : 1;
-    const liftLerp = motion ? 1 - Math.exp(-22 * safeDt) : 1;
 
     for (const n of this.orderedNodes) {
       if (n.dealing && motion) {
@@ -2493,7 +2512,8 @@ export class PixiHandLayer {
           n.targetX + (1 - ease) * n.cardW * 0.34,
           n.targetY - n.curLift - (1 - ease) * n.cardH * 0.20
         );
-        n.container.rotation = (1 - ease) * 0.12;
+        n.container.rotation = (0.16 - (n.order % 3) * 0.045) * (1 - ease)
+          - Math.sin(t * Math.PI) * 0.027;
         n.container.scale.set(0.88 + 0.12 * ease);
         n.container.alpha = Math.min(1, t * 4);
         if (t >= 1) {
@@ -2512,10 +2532,14 @@ export class PixiHandLayer {
       const prevLift = n.curLift;
       n.curX += (n.targetX - n.curX) * posLerp;
       n.curY += (n.targetY - n.curY) * posLerp;
-      n.curLift += (n.targetLift - n.curLift) * liftLerp;
+      if (motion && (n.curLift !== n.targetLift || n.liftVelocity)) {
+        const next = springLift(n.curLift, n.liftVelocity, n.targetLift, safeDt);
+        n.curLift = next.lift;
+        n.liftVelocity = next.velocity;
+      }
       if (Math.abs(n.curX - n.targetX) < 0.1) n.curX = n.targetX;
       if (Math.abs(n.curY - n.targetY) < 0.1) n.curY = n.targetY;
-      if (Math.abs(n.curLift - n.targetLift) < 0.1) n.curLift = n.targetLift;
+
       if (n.curX !== prevX || n.curY !== prevY || n.curLift !== prevLift) {
         this.boxesDirty = true;
       }
@@ -2528,19 +2552,13 @@ export class PixiHandLayer {
   }
 }
 
-export function getHandSelectionMeta(view: PlayerTableView, selectedIds: readonly number[]) {
+export function getHandSelectionMeta(view: PlayerTableView) {
   const columns = groupCards(view.myHand);
   const responses = quickFollows(view, columns);
   const opening = view.turnSubState.actor === view.viewerSeat && view.turnSubState.mustPlayFour;
   const mayForfeit = canForfeitPoint(view, view.viewerSeat);
-  const selectedSet = new Set(selectedIds);
-  const needed = view.currentTrick.lastPlay?.totalCount;
-  const following =
-    !!needed && (view.allowedActions.includes('PLAY_CARDS') || view.allowedActions.includes('BURN_PLAY'));
-  const firstGouji = columns
-    .map(col => (following ? responses.get(col.rank) : col.cards))
-    .find(cards => cards && goujiLabel(cards, view.rules));
-  return { columns, responses, opening, mayForfeit, selectedSet, firstGouji };
+  const firstGouji = quickGouji(view, columns, responses);
+  return { columns, responses, opening, mayForfeit, firstGouji };
 }
 
 export function rankDisplaySummary(view: PlayerTableView, selectedIds: readonly number[]): string {

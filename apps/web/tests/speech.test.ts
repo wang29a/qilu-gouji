@@ -101,3 +101,10 @@ it('优先按机器人稳定 playerId 识别角色语音与性格，不受昵称
     cooldown: 3,
   });
 });
+
+it('同时产生多个声音事件时先说结果，避免反烧或走科掩盖上一手结论', () => {
+  const view = { seats: [{ isBot: true, nickname: '李清照' }] } as PlayerTableView;
+  const start = { type: 'BURN_STARTED', burner: 0, target: 3 } as const;
+  expect(reaction(view, [start, { type: 'BURN_SUCCEEDED', burner: 0, target: 3 }], 20, false)?.key).toBe('1-success');
+  expect(reaction(view, [start, { type: 'PLAYER_FINISHED_RANK', seat: 0, rank: 1 }], 21, false)?.key).toBe('1-head');
+});

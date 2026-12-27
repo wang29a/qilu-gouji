@@ -104,9 +104,19 @@ function initialState(params: CreateMatchParams, hands: Card[][]): GameState {
 
 // Practice starts after buying threes and paying tribute. No redeal or live room data.
 export function restoreDecision(game: ReplayView, index: number): GameState {
+  if (game.steps[index]?.seat !== game.viewer) throw Error('这一步无法重打');
+  for (const decision of replayDecisions(game)) {
+    if (decision.index === index) return decision.state;
+  }
+  throw Error('无法还原此回合');
+}
+
+// Reconstruct once in recorded order. Each state is the position BEFORE the
+// viewer acted. applyAction copies it, so analysing a branch cannot move the cursor.
+export function* replayDecisions(game: ReplayView) {
   const first = game.steps[0];
-  if (!game.rules || !game.settlement || game.partial || !first?.lead || game.players.length !== 6 ||
-      game.steps[index]?.seat !== game.viewer) throw Error('这一步无法重打');
+  if (!game.rules || !game.settlement || game.partial || !first?.lead || game.players.length !== 6)
+    throw Error('这一步无法重打');
   let state = initialState({
     matchId: game.summary.matchId, roundNumber: game.summary.round, seed: 0,
     rules: game.rules, firstLeadSeat: first.seat,
@@ -118,12 +128,13 @@ export function restoreDecision(game: ReplayView, index: number): GameState {
   state.buyThreeRecords = game.buyThree;
   state.tributeRecords = game.tributes;
   for (const p of state.seats) p.exemptBieSan = !!game.players[p.seat].exemptBieSan;
-  for (const step of game.steps.slice(0, index)) {
-    if (state.turnSubState.actor !== step.seat || (state.turnSubState.kind === 'LEAD') !== step.lead)
+  for (const [index, step] of game.steps.entries()) {
+    if (state.phase !== 'PLAYING' || state.turnSubState.actor !== step.seat || (state.turnSubState.kind === 'LEAD') !== step.lead)
       throw Error('牌谱与当前规则不兼容');
     const action: GameAction = step.kind === 'PLAY_CARDS'
       ? { type: step.kind, cardIds: step.cards.map(c => c.id), asBurn: state.turnSubState.kind === 'BURN_WINDOW' }
       : { type: step.kind };
+    if (step.seat === game.viewer) yield { index, state, action };
     // Older Qingdao records counted attached jokers towards the threshold
     // for twos. Preserve the recorded response order only for that past play.
     const threshold = game.rules.goujiThreshold;
@@ -131,14 +142,13 @@ export function restoreDecision(game: ReplayView, index: number): GameState {
         step.events.some(e => e.type === 'CARDS_PLAYED' && e.isGouji)) {
       const parsed = parsePlay(step.cards, game.rules);
       if (parsed?.baseRank === '2' && !parsed.isGouji && parsed.totalCount >= threshold.pureTwosMinCount) {
-        state.rules = { ...game.rules, goujiThreshold: { ...threshold, pureTwosMinCount: parsed.twoCount } };
+        state = { ...state, rules: { ...game.rules, goujiThreshold: { ...threshold, pureTwosMinCount: parsed.twoCount } } };
       }
     }
     state = applyAction(state, step.seat, action).state;
     state.rules = game.rules;
   }
-  if (state.phase !== 'PLAYING' || state.turnSubState.actor !== game.viewer) throw Error('无法还原此回合');
-  return state;
+  if (!state.settlement) throw Error('牌谱缺少结算步骤');
 }
 
 export function createMatchState(params: CreateMatchParams): {

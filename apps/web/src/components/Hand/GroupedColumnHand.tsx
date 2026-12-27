@@ -4,15 +4,15 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 import { useMotion } from '../ThemeSwitch.js';
 import { saveHandCardCenters, type CardPoint } from '../Table/handMotionOrigin.js';
-import { goujiLabel, idleSelectionPrompt, selectionLabel } from '../Table/tableLabels.js';
-import { quickFollows } from './quickFollow.js';
+import { goujiLabel, handPrompt, idleSelectionPrompt, selectionLabel } from '../Table/tableLabels.js';
+import { quickFollows, quickGouji } from './quickFollow.js';
 import { arrangeHand, groupCards, RankCards } from './HandRows.js';
 
 const portraitQuery = '(orientation: portrait) and (max-width: 760px)';
 
 export function GroupedColumnHand({ view, large = false }: { view: PlayerTableView; large?: boolean }) {
   const { myHand: hand, rules } = view;
-  const { selectedCardIds, toggleCardSelection, setSelectedCardIds, clearSelection } =
+  const { actionState, selectedCardIds, toggleCardSelection, setSelectedCardIds, clearSelection } =
     useGameStore();
 
   const opening = view.turnSubState.actor === view.viewerSeat && view.turnSubState.mustPlayFour;
@@ -139,6 +139,7 @@ export function GroupedColumnHand({ view, large = false }: { view: PlayerTableVi
   const needed = view.currentTrick.lastPlay?.totalCount;
   const idlePrompt = idleSelectionPrompt(view);
   const selected = hand.filter(c => selectedSet.has(c.id));
+  const tribute = view.phase !== 'PLAYING' && handPrompt(view, selected);
   const forfeiting = mayForfeit && selected.some(c => c.rank === '4');
   const selectionHint = view.phase === 'PLAYING' && selectionLabel(selected, view);
   const selection = columns.flatMap(({ rank, cards }) => {
@@ -192,9 +193,7 @@ export function GroupedColumnHand({ view, large = false }: { view: PlayerTableVi
     }
   };
 
-  const following = !!needed && (view.allowedActions.includes('PLAY_CARDS') || view.allowedActions.includes('BURN_PLAY'));
-  const firstGouji = columns.map(col => following ? responses.get(col.rank) : col.cards)
-    .find(cards => cards && goujiLabel(cards, rules));
+  const firstGouji = useMemo(() => quickGouji(view, columns, responses), [view, columns, responses]);
 
   const renderColumn = (col: typeof columns[number]) => {
     const returning = view.phase === 'RETURNING_TRIB';
@@ -236,11 +235,13 @@ export function GroupedColumnHand({ view, large = false }: { view: PlayerTableVi
   const { rows, rackStyle } = arrangeHand(columns, hand.length, portrait, large);
 
   return (
-    <div className="hand-panel flex flex-col gap-2">
+    <div className="hand-panel flex flex-col gap-2" inert={actionState !== 'ready' || view.soloPause?.paused}>
       <div className="hand-toolbar flex items-center justify-between px-2 text-xs text-slate-300">
         <div className="mr-2 flex min-w-0 items-center gap-2">
           {large && <span className="rack-count">手牌 <b>{hand.length}</b> 张</span>}
-          {opening ? (
+          {tribute ? (
+            <span className="truncate font-semibold">{tribute}</span>
+          ) : opening ? (
             idlePrompt && <span className="truncate text-amber-200">{idlePrompt}</span>
           ) : forfeiting ? (
             selectionHint && <strong className="selected-gouji" data-cost="true">{selectionHint}</strong>

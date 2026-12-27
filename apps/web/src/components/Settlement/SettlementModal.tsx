@@ -15,7 +15,7 @@ interface SettlementModalProps {
 type ReviewTrigger = 'moment' | 'decision' | 'replay';
 
 export function SettlementModal({ view }: SettlementModalProps) {
-  const { startNextRound, leaveRoom, saveExit, connected } = useGameStore();
+  const { startNextRound, leaveRoom, saveExit, connected, actionState } = useGameStore();
   const review = useRoundReview(view.matchId, !!view.settlement);
   const room = useGameStore(s => s.roomSnapshot);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -67,6 +67,11 @@ export function SettlementModal({ view }: SettlementModalProps) {
   const series = view.series;
   const complete = series?.result != null;
   const roundWon = s.winningTeam === myTeam;
+  const canContinue = connected && actionState !== 'syncing';
+  const rankSums = [0, 0];
+  for (const rank of s.rankings) rankSums[rank.team] += rank.finishRank;
+  const myDue = s.nextTributes.reduce((n, t) => n + (t.fromSeat === view.viewerSeat ? t.count : 0), 0);
+  const myReceipts = s.nextTributes.reduce((n, t) => n + (t.toSeat === view.viewerSeat ? t.count : 0), 0);
   const net = series ? series.netA * (myTeam === 0 ? 1 : -1) : 0;
   const headline = settlementHeadline(view);
   const connectedHumans = room?.seats.filter(p => p.playerId !== null && !p.isBot && p.connected) ?? [];
@@ -108,6 +113,10 @@ export function SettlementModal({ view }: SettlementModalProps) {
                 {headline.seriesLine && (
                   <p className="mt-0.5 text-xs font-semibold">{headline.seriesLine}</p>
                 )}
+                {s.rankings.length === 6 && <p className="mt-1 text-xs">名次和小者胜 · 我方 {rankSums[myTeam]}，对方 {rankSums[1 - myTeam]}</p>}
+                {!complete && (myDue > 0 || myReceipts > 0) && (
+                  <p className="mt-0.5 text-xs">下局贡牌 · 我{[myDue > 0 && `应交 ${myDue} 张`, myReceipts > 0 && `应收 ${myReceipts} 张`].filter(Boolean).join('、')}</p>
+                )}
               </div>
             </div>
           </div>
@@ -120,9 +129,10 @@ export function SettlementModal({ view }: SettlementModalProps) {
               {([0, 1] as const).map(team => <div key={team} data-mine={team === myTeam}>
                 <span>{team === 0 ? '甲' : '乙'}联邦{team === myTeam && ' · 我方'}</span>
                 <strong>{series.mode === 'points6' ? series.points[team] + ' 分' : series.wins[team] + ' 胜'}</strong>
-                <span>{series.mode === 'points6' ? series.wins[team] + ' 胜' : series.points[team] + ' 分'}</span>
+                <span>{series.mode === 'points6' ? series.wins[team] + ' 胜' : '累计 ' + series.points[team] + ' 分'}</span>
               </div>)}
             </div>
+            <small>积分另按名次{view.rules.kaiDian.enabled && '、开点'}{view.rules.shaoPai.enabled && '、烧牌'}{view.rules.menPai.enabled && '、被闷'}计算</small>
             {view.rules.tribute.enabled && <div>我方累计净贡 {net > 0 ? '+' : ''}{net} 张
               <small>{complete ? '按应贡统计 · 新比赛清零' : '按应贡统计，未扣抗贡'}</small>
             </div>}
@@ -170,7 +180,7 @@ export function SettlementModal({ view }: SettlementModalProps) {
                 const seat = view.seats[r.seat];
                 const facts = [view.rules.kaiDian.enabled && (r.openedPoint ? '已开点' : seat.forfeitedPoint ? '弃点' : '未开点'),
                   r.shaoCount > 0 && '烧成×' + r.shaoCount, r.wasBurnedCount > 0 && '被烧×' + r.wasBurnedCount, r.wasMened && '被闷'];
-                return <div className="result-seat" key={r.seat} data-me={r.seat === view.viewerSeat}>
+                return <div className="result-seat" style={{ "--place": r.finishRank } as React.CSSProperties} key={r.seat} data-me={r.seat === view.viewerSeat}>
                   <Avatar id={room?.seats[r.seat]?.avatar ?? r.seat}/>
                   <div><b title={seat.nickname}>{r.seat === view.viewerSeat ? '我 · ' : ''}{tableName(seat)}</b>
                     <small>{facts.filter(Boolean).join(' · ')}</small></div>
@@ -200,7 +210,7 @@ export function SettlementModal({ view }: SettlementModalProps) {
           <button ref={replayRef} type="button" onClick={() => openFrom('replay', () => review.show())} className="secondary">本局复盘</button>
           <button
             type="button"
-            disabled={!connected}
+            disabled={!canContinue}
             onClick={view.canSave ? saveExit : leaveRoom}
             className="secondary"
           >
@@ -208,11 +218,11 @@ export function SettlementModal({ view }: SettlementModalProps) {
           </button>
           <button
             type="button"
-            disabled={!connected || myReady}
+            disabled={!canContinue || myReady}
             onClick={startNextRound}
             className="gold"
           >
-            {nextButtonText}
+            {canContinue ? nextButtonText : connected ? '同步中' : '重连中'}
           </button>
         </div>
       </div>

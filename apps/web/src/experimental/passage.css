@@ -1,0 +1,73 @@
+/* Keep seats, hit areas and dialog scroll limits fixed during the entrance. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-edition=renew][data-simple=false] {
+    & .lobby-home .hall-title { animation: ql-title 520ms cubic-bezier(.18,.8,.25,1) both; }
+    & .lobby-home .solo-desk, & .waiting-room .wait-heading {
+      animation: ql-arrive 320ms ease-out both;
+    }
+    & .waiting-room .seating-plan { animation: ql-arrive 360ms ease-out both; }
+    & .waiting-room .ready-dial { animation: ql-scroll 510ms cubic-bezier(.14,.71,.28,1) both; }
+    & .waiting-seat .seat-member:has(.seat-portrait) {
+      animation: ql-seat 330ms cubic-bezier(.22,.84,.32,1) both;
+    }
+    & .waiting-seat [data-ready=true] svg:last-of-type {
+      animation: ql-stamp 330ms ease-out both;
+      color: var(--club-ally);
+    }
+    & .round-report .report-title { animation: ql-scroll 420ms cubic-bezier(.18,.8,.25,1) both; }
+    & .round-report .seal-glyph { display:inline-block; animation: ql-stamp 340ms 150ms both; }
+    & .round-report .result-seat {
+      animation: ql-seat 285ms ease-out backwards;
+      animation-delay: calc(110ms + var(--place) * 62ms);
+    }
+    & .round-report .result-seat strong[data-first=true] {
+      animation: ql-gild 920ms 280ms both;
+    }
+    & .round-report .score-teams > div { position:relative; }
+    & .round-report .score-teams > div::after {
+      content:'';
+      position:absolute;
+      right:8%;
+      top:24%;
+      width:11px;
+      height:11px;
+      border-radius:50%;
+      border:1px solid #93551e;
+      background:radial-gradient(circle,#763e15 0 18%,#f6cc6d 20% 51%,#b57126 55% 66%,#ffe294 68%);
+      box-shadow:0 2px #7f4d20,0 5px 5px #381c1533;
+      pointer-events:none;
+      animation: ql-coin 570ms 390ms both;
+    }
+    & .round-report .score-teams > div + div::after { animation-delay:480ms; right:auto; left:8%; }
+    & .round-report .score-teams strong { animation: ql-gild 680ms 720ms both; }
+  }
+}
+@keyframes ql-title {
+  from { opacity:.36; translate:0 5px; filter:blur(2px); }
+  to { opacity:1; translate:0 0; filter:blur(0); }
+}
+@keyframes ql-arrive { from { opacity:.48; } to { opacity:1; } }
+@keyframes ql-scroll {
+  from { clip-path:inset(0 48%); opacity:.4; }
+  to { clip-path:inset(-12% -5%); opacity:1; }
+}
+@keyframes ql-seat {
+  0% { opacity:.15; translate:0 -9px; }
+  68% { opacity:1; translate:0 1.4px; }
+  100% { translate:0 0; }
+}
+@keyframes ql-stamp {
+  0% { opacity:0; scale:1.8; rotate:-12deg; }
+  52% { opacity:1; scale:.89; rotate:3deg; }
+  100% { scale:1; rotate:0deg; }
+}
+@keyframes ql-gild {
+  0%,100% { text-shadow:0 0 transparent; }
+  46% { text-shadow:0 0 9px #eeb139bb; }
+}
+@keyframes ql-coin {
+  0% { opacity:0; transform:translateY(45px) rotateX(75deg); }
+  30% { opacity:1; transform:translateY(-11px) rotateX(190deg); }
+  70% { opacity:1; transform:translateY(0) rotateX(360deg); }
+  100% { opacity:0; transform:translateY(0) scale(.75); }
+}

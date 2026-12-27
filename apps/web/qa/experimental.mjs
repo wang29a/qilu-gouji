@@ -34,6 +34,12 @@ function finalizeVideoFile(basePathNoExt, b64, mime) {
 const button = (p, name) => p.getByRole('button', { name, exact: true }).last();
 const click = (p, name) => button(p, name).click();
 
+function checkSeatRoles(seats, scene) {
+  // Read the actual Pixi text. Hand size is still needed for play and layout.
+  assert.deepEqual(seats.map(s => s.roleText), ['自己', '敌方', '联邦', '对头', '联邦', '敌方'],
+    `${scene} 六席应只标明关系，不显示剩牌数`);
+}
+
 async function waitExpReady(p) {
   await p.waitForFunction(() => window.__expTable?.ready === true, { timeout: 12000 });
   await p.evaluate(() => document.fonts.ready);
@@ -420,6 +426,35 @@ async function verifyGesturesAndControls(context, url) {
   const afterUndo = await p.evaluate(() => window.qaStore.getState().selectedCardIds.length);
   assert.equal(afterUndo, 0, `点击撤回选牌后未恢复空选: ${afterUndo}`);
 
+  // A selection cleared by dragging used to keep a second, stale preview lift.
+  await p.evaluate(ids => window.qaStore.getState().setSelectedCardIds(ids), target8);
+  await p.waitForTimeout(450);
+  const raised = await p.evaluate(() => window.__expTable.visibleCardPoints().filter(c => c.row === 0));
+  await p.mouse.move(raised[0].x, raised[0].y);
+  await p.mouse.down();
+  await p.mouse.move(raised[7].x, raised[7].y);
+  await p.waitForTimeout(140);
+  await p.mouse.up();
+  await p.mouse.move(1, 1);
+  await p.waitForFunction(() => !window.qaStore.getState().selectedCardIds.length &&
+    window.__expTable.liftedCardPoints().every(c => c.lift < 0.5), null, { timeout: 2500 });
+
+  // A system-cancelled touch should not commit a partial selection or consume undo.
+  const cdp = await ctx.newCDPSession(p);
+  const touch = (type, point) => cdp.send('Input.dispatchTouchEvent', {
+    type, touchPoints: point ? [{ x: point.x, y: point.y }] : [],
+  });
+  await touch('touchStart', start);
+  await touch('touchMove', back7);
+  await p.waitForFunction(() => window.qaStore.getState().selectedCardIds.length > 1, null, { timeout: 2000 });
+  await touch('touchCancel');
+  await cdp.detach();
+  await p.waitForFunction(() => !window.qaStore.getState().selectedCardIds.length, null, { timeout: 2000 });
+  await p.locator('[aria-label="撤回选牌"]').click();
+  const restored = await p.evaluate(() => window.qaStore.getState().selectedCardIds);
+  assert.deepEqual(restored, target8, '触控被取消后应能撤回上一次完整滑动');
+  await p.evaluate(() => window.qaStore.getState().clearSelection());
+
   // 重发牌 button starts deal animation & tapping canvas cancels it immediately
   await p.locator('[aria-label="重发牌"]').click();
   await p.waitForTimeout(100);
@@ -460,6 +495,14 @@ async function measureIdleDrawCalls(context, url, reduced) {
       }
     }
   });
+  if (reduced) await p.addInitScript(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    const gate = new Promise(resolve => { window.releaseSnow = resolve; });
+    HTMLImageElement.prototype.decode = async function () {
+      await decode.call(this);
+      if (this.src.endsWith('/snow.webp')) await gate;
+    };
+  });
   await p.goto(url + 'experimental.html?table&decks=6&nodeal=1');
   await waitExpReady(p);
   // Let initial paint + pointer settle past the 1.2s active window
@@ -475,6 +518,13 @@ async function measureIdleDrawCalls(context, url, reduced) {
     calls: window.__glStats.calls,
     renders: window.__expTable.renderCount,
   }));
+  if (reduced) {
+    await p.evaluate(() => { document.documentElement.dataset.scene = 'snow'; });
+    await p.waitForFunction(count => window.__expTable.renderCount > count, after.renders);
+    const waiting = await p.evaluate(() => window.__expTable.renderCount);
+    await p.evaluate(() => window.releaseSnow());
+    await p.waitForFunction(count => window.__expTable.renderCount > count, waiting, { timeout: 4000 });
+  }
   await ctx.close();
 
   const rendered = after.renders - before.renders;
@@ -1029,12 +1079,14 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   await click(dual, '准备开局');
   await waitExpReady(dual);
   assert.equal(await dual.evaluate(() => window.__expTable.webglLost()), false, '首页焕新牌桌 WebGL 异常');
+  checkSeatRoles(await dual.evaluate(() => window.__expTable.inspectLayoutBoxes().seats), '首页焕新开局');
   await dual.locator('.exp-formal-link', { hasText: '经典桌' }).click();
   await dual.waitForSelector('.hand-rack [data-card]');
   assert.equal(await dual.evaluate(() => document.documentElement.dataset.edition), 'classic', '局内热切经典桌失败');
   await dual.locator('.edition-table-btn', { hasText: '焕新桌' }).click();
   await waitExpReady(dual);
   assert.equal(await dual.evaluate(() => document.documentElement.dataset.edition), 'renew', '局内热切回焕新桌失败');
+  checkSeatRoles(await dual.evaluate(() => window.__expTable.inspectLayoutBoxes().seats), '经典切回焕新');
   await playSoloRound(dual);
   await dual.locator('.round-report .report-body').waitFor();
   const renewReportAvatarClip = await dual.evaluate(() => {
@@ -1097,12 +1149,14 @@ export async function experimental({ context, url, screenshot, save, dir }) {
             dx: document.body.scrollWidth - innerWidth,
             dy: document.body.scrollHeight - innerHeight,
             trickShadowOvershoot: layoutBoxes.trickShadowOvershoot,
+            seats: layoutBoxes.seats,
             prefRight: prefRect ? prefRect.right : 0,
             bounds,
           };
         });
         assert.equal(info.scene, theme);
         assert.equal(info.handCount, expectedCount);
+        checkSeatRoles(info.seats, `${decks}副 ${theme} ${width}x${height}`);
         assert.equal(info.webglLost, false);
         assert.ok(info.dx <= 1 && info.dy <= 1, `${decks}副 ${theme} ${width}x${height} DOM溢出 dx=${info.dx} dy=${info.dy}`);
         assert.ok(
@@ -1122,7 +1176,7 @@ export async function experimental({ context, url, screenshot, save, dir }) {
           info.bounds.minExposedWidth >= 13,
           `${decks}副 ${theme} ${width}x${height} 最小露边过窄 minExposedWidth=${info.bounds.minExposedWidth}`
         );
-        viewportAudit.push({ decks, theme, viewport: `${width}x${height}`, ...info.bounds });
+        viewportAudit.push({ decks, theme, viewport: `${width}x${height}`, roles: info.seats.map(s => s.roleText), ...info.bounds });
 
         if (decks === 4 && (width === 1366 || width === 390)) {
           if (theme === 'minghu' && width === 1366) {
@@ -1211,6 +1265,32 @@ export async function experimental({ context, url, screenshot, save, dir }) {
     }
   }
 
+  // Narrow view hides the top turn guide. Keep the count and selected ranks
+  // visible beside undo and clear, including after switching hint candidates.
+  await p.setViewportSize({ width: 320, height: 568 });
+  await p.goto(url + 'experimental.html?table&nodeal=1');
+  await waitExpReady(p);
+  const prompt = p.locator('.hand-decision');
+  assert.equal(await prompt.innerText(), '跟 3 张，或过');
+  await click(p, '提示');
+  const firstHint = await p.evaluate(() => window.qaStore.getState().selectedCardIds);
+  assert.equal(firstHint.length, 3);
+  assert.ok(await prompt.evaluate(el => el.scrollWidth <= el.clientWidth && el.textContent.includes('×3')));
+  await screenshot(p, 'turn-hint-320');
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('z');
+  assert.deepEqual(await p.evaluate(() => window.qaStore.getState().selectedCardIds), firstHint);
+  await p.keyboard.press('h');
+  await click(p, '撤回选牌');
+  assert.deepEqual(await p.evaluate(() => window.qaStore.getState().selectedCardIds), firstHint);
+  await click(p, '清空');
+  await click(p, '选够级牌');
+  const pickedGouji = await p.evaluate(() => window.qaStore.getState().selectedCardIds);
+  assert.equal(pickedGouji.length, 3);
+  await click(p, '清空');
+  await p.keyboard.press('g');
+  assert.deepEqual(await p.evaluate(() => window.qaStore.getState().selectedCardIds), pickedGouji);
+
   // Real pointer tap + drag-slide + Escape + play + surface/simple toggle on mobile viewport
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto(url + 'experimental.html?table&nodeal=1');
@@ -1253,6 +1333,7 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   await click(p, '出牌');
   await p.waitForFunction(() => window.qaStore.getState().seq === 5);
   assert.equal(await p.evaluate(() => window.__expTable.handCount), 29);
+  checkSeatRoles(await p.evaluate(() => window.__expTable.inspectLayoutBoxes().seats), '出牌后');
 
   // Surface & simple toggle check
   await p.getByRole('button', { name: '场景与动效' }).click();
@@ -1429,6 +1510,7 @@ export async function experimental({ context, url, screenshot, save, dir }) {
     };
   });
   assert.ok(specAudit.watchTop > 0, '观战底栏未渲染');
+  checkSeatRoles(specAudit.boxes.seats, '走科后观战');
   assert.ok(specAudit.dx <= 1 && specAudit.dy <= 1, `观战模式溢出 dx=${specAudit.dx} dy=${specAudit.dy}`);
   for (let i = 0; i < specAudit.boxes.seats.length; i++) {
     const si = specAudit.boxes.seats[i];

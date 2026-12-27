@@ -1,6 +1,7 @@
 import {
   canOpenPoint,
   canForfeitPoint,
+  capacity,
   chooseBotAction,
   isGuaranteedTopPlay,
   isLegalViewerPlay,
@@ -166,17 +167,20 @@ export function analyzeMasterDecision(
   const action = daily
     ? chooseDailyAlignedAction(state, seat, view, daily, priorMoves)
     : chooseBotAction(state, seat, 'master');
+  const sub = state.turnSubState;
+  const me = view.seats[seat]!;
+  const prior = sub.kind === 'LEAD' ? undefined : view.seats[sub.lastPlay.seat];
+  const exposedAlly = sub.kind === 'NORMAL_CLOCKWISE' && view.luanChanActive &&
+    view.rules.bieSan.enabled && view.rules.menPai.enabled && view.rules.menPai.condition === 'last_three' &&
+    prior?.team === me.team && prior.finishRank == null && !prior.exemptBieSan && prior.handCount === 1 &&
+    sub.queue.some(s => view.seats[s].team !== me.team && capacity(state, s) >= sub.lastPlay.totalCount);
 
   if (action.type === 'PASS') {
-    const last = view.currentTrick.lastPlay;
-    const allyLead = last && view.seats[last.seat]!.team === view.seats[seat]!.team;
-    const reason = daily
-      ? dailyReasonFor(daily.goal, action, false, view)
-      : allyLead
-        ? '顺手让联邦保牌权或接风，不必拆大牌硬抢。'
-        : view.turnSubState.kind === 'BURN_WINDOW'
-          ? '当前挂王或手牌余力不足，盲目烧牌易烧漏。'
-          : '暂避锋芒，保留王与 2 留待关键回合发力。';
+    let reason = '过牌保留现有牌型，等下一次接牌机会。';
+    if (daily) reason = dailyReasonFor(daily.goal, action, false, view);
+    else if (exposedAlly) reason = '队友只剩最后一张 3。过牌让他争取直接走科，也要承担后手敌家抓闷的风险。';
+    else if (prior?.team === me.team) reason = '顺手让联邦保牌权或接风，不必拆大牌硬抢。';
+    else if (sub.kind === 'BURN_WINDOW') reason = '起烧还要考虑后续挂王，过牌可以避免烧漏。';
     return { action, label: '过牌', reason, isIronPlay: false, cardIds: [] };
   }
 
@@ -199,7 +203,6 @@ export function analyzeMasterDecision(
   const cardsText = describeCards(cards);
   const isIronPlay = isGuaranteedTopPlay(view, cards);
   const parsed = parsePlay(cards, view.rules);
-  const me = view.seats[seat]!;
   const prefix = view.turnSubState.mustPlayFour
     ? '发 4 开点'
     : action.asBurn
@@ -224,6 +227,17 @@ export function analyzeMasterDecision(
     reason = '已拿到开点机会，顺手发 4 解除憋点风险。';
   } else if (canForfeitPoint(view, seat) && parsed?.baseRank === '4') {
     reason = '主动发完手中的 4，本局弃点，之后不能再开点或烧牌。';
+  } else if (exposedAlly) {
+    reason = '队友只剩最后一张 3。先接过这一手，即使后手敌家再压，也闷不到他。';
+  } else if (sub.kind === 'LEAD' && view.luanChanActive && parsed?.twoCount && !parsed.isPureTwo &&
+      view.seats.every(p => p.team === me.team || capacity(state, p.seat) < cards.length)) {
+    reason = '贴 2 凑成 ' + cards.length + ' 张，敌家都凑不够这个张数，牌权能留在联邦。';
+  } else if (sub.kind === 'LEAD' && view.luanChanActive && cards.every(c => c.weight >= 5 && c.weight <= 10) &&
+      view.seats.some(p => p.team === me.team && p.seat !== seat && capacity(state, p.seat) === cards.length)) {
+    reason = '领出低牌，张数恰好匹配队友当前能打的余牌数，给他一次顺势接牌的机会。';
+  } else if (view.luanChanActive && prior && prior.team !== me.team && prior.finishRank == null &&
+      prior.handCount <= 4 && cards.some(c => c.weight >= 15)) {
+    reason = '敌家只剩 ' + prior.handCount + ' 张。现在用大牌截住他，争取先把领牌权拿回来。';
   } else if (isIronPlay && cards.length === view.myHand.length - 1 && view.myHand.some(c => c.rank === '3' && !idSet.has(c.id))) {
     reason = '这手铁牌无人能压，手里只留一张 3，准备走科。';
   } else if (isIronPlay) {

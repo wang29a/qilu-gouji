@@ -363,3 +363,57 @@ it('能让联邦先走时，不抢四张 8 把自己逼到小王和单 3', () =>
   expect(chooseBotAction(reply, 0, 'master')).toEqual({ type: 'PASS' });
   expect(finish(reply).finishOrder.slice(2,4)).toEqual([2,0]);
 });
+
+it('四人乱缠，接联邦的单 5 用 9 挡闷，留大王给下一轮', () => {
+  const s = position([['5','3'], ['A','7','A','3'], ['BJ','9','3'], ['10','3'], [], []], [4,5], 0);
+  const played = applyAction(s, 0, { type: 'PLAY_CARDS', cardIds: [s.seats[0].hand[0]!.id] }).state;
+  const reply = applyAction(played, 1, { type: 'PASS' }).state;
+  const past = finish(applyAction(reply, 2, { type: 'PASS' }).state);
+  expect(past.seats[0].wasMenedBy).toBe(3);
+  expect(past.settlement!.winningTeam).toBe(1);
+
+  const cover = chooseBotAction(reply, 2, 'master');
+  expect(cover).toEqual({ type: 'PLAY_CARDS', cardIds: [s.seats[2].hand[1]!.id] });
+  const saved = finish(applyAction(reply, 2, cover).state);
+  expect(saved.seats[0].wasMenedBy).toBeNull();
+  expect(saved.settlement!.winningTeam).toBe(0);
+  // No knowledge of where the 10 and aces actually sit.
+  const other = structuredClone(reply);
+  [other.seats[1].hand[0], other.seats[3].hand[0]] = [reply.seats[3].hand[0]!, reply.seats[1].hand[0]!];
+  expect(chooseBotAction(other, 2, 'master')).toEqual(cover);
+});
+
+it('乱缠对手最多能跟两张，贴一张 2 把对 8 变成三张', () => {
+  const s = position([['2','8','8','J','5','3'], ['9','3'], ['6','3'], ['6','6','3'], [], []], [5,4], 0);
+  const a = chooseBotAction(s, 0, 'master');
+  expect(a.type).toBe('PLAY_CARDS');
+  if (a.type !== 'PLAY_CARDS') return;
+  expect(s.seats[0].hand.filter(c => a.cardIds.includes(c.id)).map(c => c.rank)).toEqual(['2','8','8']);
+  expect(finish(applyAction(s, 0, a).state).seats[0].finishRank).toBe(3);
+});
+
+it('贴 2 关闭时，不为凑张数生成非法出牌', () => {
+  const s = position([['2','8','8','J','5','3'], ['9','3'], ['6','3'], ['6','6','3'], [], []], [5,4], 0);
+  s.rules = { ...s.rules, wildcard: { ...s.rules.wildcard, twoAsWildcard: false } };
+  expect(() => step(s)).not.toThrow();
+});
+
+it('单 8 给短牌队友接，比较拆三张 8 和整组抢先走对联邦的影响', () => {
+  const s = position([['2','8','8','8','Q','3'], ['Q','Q','3'], ['Q','3'], ['BJ','7','3'], [], []], [5,4], 0);
+  const full = applyAction(s, 0, { type: 'PLAY_CARDS', cardIds: s.seats[0].hand.slice(1,4).map(c => c.id) }).state;
+  expect(finish(full).settlement!.winningTeam).toBe(1);
+  const a = chooseBotAction(s, 0, 'master');
+  expect(a).toEqual({ type: 'PLAY_CARDS', cardIds: [s.seats[0].hand[1]!.id] });
+  expect(finish(applyAction(s, 0, a).state).settlement!.winningTeam).toBe(0);
+});
+
+it('敌家只余 9 和 3，比较打掉最后一张 2 和放过的名次代价', () => {
+  const s = position([['Q','9','3'], ['2','9','3'], ['2','2','3'], ['BJ','9','9','3'], [], []], [5,4], 0);
+  const played = applyAction(s, 0, { type: 'PLAY_CARDS', cardIds: [s.seats[0].hand[0]!.id] }).state;
+  const claim = chooseBotAction(played, 1, 'master');
+  expect(claim).toEqual({ type: 'PLAY_CARDS', cardIds: [s.seats[1].hand[0]!.id] });
+  const pass = finish(applyAction(played, 1, { type: 'PASS' }).state);
+  const cut = finish(applyAction(played, 1, claim).state);
+  expect(pass.seats[3].finishRank).toBe(4);
+  expect(cut.seats[3].finishRank).toBe(3);
+});

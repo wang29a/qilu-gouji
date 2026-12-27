@@ -37,6 +37,7 @@ function Gameplay({ rules }: { rules: RuleConfig }) {
       </Chapter>
       <Chapter title="领牌与跟牌">
         <p>领牌时可出一张，也可出多张同点数的牌。其他人顺时针跟牌，<b>张数相同、点数更大</b>才能压，也可以过。无人再压，最后出牌的人领下一轮。</p>
+        <p><b>自动过牌</b>　公开牌面已封顶，或按剩余张数确定无法跟牌且不能让牌时，系统自动过牌。仍有选择的玩家照常决定。</p>
         <p><b>牌序</b>　{ranks.join(' < ')}，花色不分大小。</p>
         {rules.wildcard.twoAsWildcard && <p><b>贴 2</b>　2 可以补足张数，按所贴的点数比大小。比如两张 8 加一张 2，当三张 8 出。</p>}
         <p><b>挂王</b>　总张数要相同，底牌必须同点且比上家大。对方只挂小王，必须用大王压。{rules.wildcard.doubleBeatsSingleBigJoker ? '对方挂一张大王，只能用两张大王压。挂两张大王就封顶。' : '只要带大王，就没人能压。'}</p>

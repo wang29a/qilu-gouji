@@ -2,7 +2,7 @@ import type { BotSkills } from './skills.js';
 import type { Card, GameAction, SeatIndex } from '@gouji/shared';
 import { canOpenPoint, canYieldToTeam, isPureGouji } from '../gouji.js';
 import { groupHandByRank, parsePlay } from '../pattern.js';
-import { allyCanReceive, changeWidth, supportReply } from './partnership.js';
+import { allyCanReceive, changeWidth, rescueOptions, supportReply } from './partnership.js';
 import { jieFengRecipient } from '../router.js';
 import { isSafe } from './memory.js';
 import { cappedByBigJokers, finishLine } from './finish.js';
@@ -120,6 +120,9 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
   const protectWind = teamwork && target.finishRank !== null && sub.kind === 'NORMAL_CLOCKWISE' &&
     sub.queue.some(s => state.seats[s].team !== player.team && capacity(state, s) >= sub.lastPlay.totalCount);
   if (target.team === player.team && !protectWind) {
+    if (skills.teamEndgame && replies && !player.burningActive) {
+      replies.push(...rescueOptions(state, seat, beating));
+    }
     const support = teamwork && supportReply(state, seat, beating, countCards);
     if (support) {
       // With three seats left, spending the last stopper to cover a 3
@@ -254,6 +257,16 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
     }
   }
   if (best) return play(best);
+  // The last stopper may be worthless if an enemy goes out first. Only
+  // reopen a tactical pass, preserving the original ranked replies.
+  if (skills.teamEndgame && replies && !replies.length && beating.length && state.luanChanActive &&
+      sub.kind === 'NORMAL_CLOCKWISE' && !player.burningActive && target.team !== player.team &&
+      state.seats.filter(p => p.finishRank === null).length >= 3 &&
+      capacity(state, recipient ?? target.seat) <= 3) {
+    const controls = beating.filter(cards => cards.some(c => c.weight >= 15));
+    const stopper = controls.find(cards => isSafe(state, seat, cards)) ?? controls[0];
+    if (stopper) replies.push(stopper);
+  }
   if (canYieldToTeam(state) &&
       (denyPoint || urgent || close || (teamwork && allyCanReceive(state, seat, sub.lastPlay.totalCount)))) {
     return { type: 'YIELD_TO_TEAM' };

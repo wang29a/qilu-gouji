@@ -1,4 +1,4 @@
-import { AudioLines, Mic2, Music2, UsersRound } from 'lucide-react';
+import { AudioLines, Layers, MessageCircle, Mic2, Music2, UsersRound } from 'lucide-react';
 import { useState } from 'react';
 import { soundEngine, type MusicTrack } from '../../audio/soundEngine.js';
 import type { SpeechOptions } from '../../audio/speech.js';
@@ -8,9 +8,13 @@ export function savedTrack(): MusicTrack {
 }
 
 export function savedSpeech(): SpeechOptions {
+  const calls = localStorage.getItem('gouji_calls_off') !== '1';
+  const voices = localStorage.getItem('gouji_voices_off') !== '1';
+  const passesOff = localStorage.getItem('gouji_passes_off');
   return {
-    calls: localStorage.getItem('gouji_calls_off') !== '1',
-    voices: localStorage.getItem('gouji_voices_off') !== '1',
+    calls, voices,
+    passes: passesOff === null ? calls || voices : passesOff !== '1',
+    effects: localStorage.getItem('gouji_effects_off') !== '1',
     ace: localStorage.getItem('gouji_ace') === '帽' ? '帽' : '尖',
   };
 }
@@ -27,7 +31,9 @@ export function SoundSettings({ musicOff, onMusic }: { musicOff: boolean; onMusi
   function update(change: Partial<SpeechOptions>) {
     const next = { ...speech, ...change };
     localStorage.setItem('gouji_calls_off', next.calls ? '0' : '1');
+    localStorage.setItem('gouji_passes_off', next.passes ? '0' : '1');
     localStorage.setItem('gouji_voices_off', next.voices ? '0' : '1');
+    localStorage.setItem('gouji_effects_off', next.effects ? '0' : '1');
     localStorage.setItem('gouji_ace', next.ace);
     setSpeech(next);
     soundEngine.setSpeech(next);
@@ -35,7 +41,9 @@ export function SoundSettings({ musicOff, onMusic }: { musicOff: boolean; onMusi
 
   const options = [
     { label: '出牌报读', Icon: Mic2, active: speech.calls, toggle: () => update({ calls: !speech.calls }) },
+    { label: '过牌报读', Icon: MessageCircle, active: speech.passes, toggle: () => update({ passes: !speech.passes }) },
     { label: '牌友台词', Icon: UsersRound, active: speech.voices, toggle: () => update({ voices: !speech.voices }) },
+    { label: '桌面音效', Icon: Layers, active: speech.effects, toggle: () => update({ effects: !speech.effects }) },
     { label: '背景音乐', Icon: Music2, active: !musicOff, toggle: () => {
       localStorage.setItem('gouji_music_off', musicOff ? '0' : '1');
       onMusic(!musicOff);

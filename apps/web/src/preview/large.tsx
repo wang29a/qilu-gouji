@@ -52,10 +52,11 @@ function play(action: GameAction) {
     const result = applyAction(state, state.turnSubState.actor, action);
     state = result.state;
     seq++;
-    soundEngine.playEvents(result.events, counter);
     sync(action.type);
-    showBanners(turnBanners(result.events,useGameStore.getState().tableView!));
-    soundEngine.speakTurn(useGameStore.getState().tableView!, seq, result.events, counter);
+    const view = useGameStore.getState().tableView!;
+    soundEngine.playEvents(result.events, counter, view);
+    showBanners(turnBanners(result.events, view));
+    soundEngine.speakTurn(view, seq, result.events, counter);
   } catch (e) {
     window.clearTimeout(toast);
     useGameStore.setState({ errorMsg: (e as Error).message });

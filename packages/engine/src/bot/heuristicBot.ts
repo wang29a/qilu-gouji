@@ -24,6 +24,8 @@ export function botPauseMs(state: GameState, previousAction?: GameAction['type']
   if (kind === 'GOUJI_OPPONENT') {
     return duelLength(state.currentTrickHistory) > 1 ? 2600 : 3100;
   }
+  // After a pass the table hasn't changed. Keep full thinking time for burns.
+  if (kind === 'NORMAL_CLOCKWISE' && previousAction === 'PASS') return 500;
   return previousAction === 'PASS' || previousAction === 'YIELD_TO_TEAM' ? 1300 : 2100;
 }
 
@@ -39,7 +41,8 @@ export function chooseWithSkills(state: GameState, seat: SeatIndex, skills: BotS
   const replies: Card[][] | undefined = skills.lookAhead ? [] : undefined;
   const action = chooseTacticalAction(state, seat, skills, replies);
   if (!replies || state.phase !== 'PLAYING') return action;
-  return planEndgame(state, seat, action, replies, (s, actor) => chooseTacticalAction(s, actor, BOT_SKILLS.expert));
+  return planEndgame(state, seat, action, replies, skills.teamEndgame,
+    (s, actor) => chooseTacticalAction(s, actor, BOT_SKILLS.expert));
 }
 
 function chooseTacticalAction(state: GameState, seat: SeatIndex, skills: BotSkills, replies?: Card[][]): GameAction {

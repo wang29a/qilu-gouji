@@ -36,10 +36,25 @@ function sendSaves(playerId: string) {
   sendToPlayer(playerId, { type: 'lobby:saves', saves: db.listSolo(playerId) });
 }
 
-function broadcastLobby() {
-  const rooms = roomManager.listRooms();
+// Keep seat changes on the socket that explicitly opened this preview.
+// Private room ids and positions never enter the public list.
+const previewing = new WeakMap<WebSocket, string>();
+function sendPreview(socket: WebSocket, roomId: string) {
+  const preview = roomManager.preview(roomId);
+  if (preview) previewing.set(socket, roomId);
+  else previewing.delete(socket);
+  sendWs(socket, { type: 'lobby:preview', roomId, preview });
+}
+
+function broadcastLobby(roomId: string, seatsOnly = false) {
+  const rooms = seatsOnly ? null : roomManager.listRooms();
   for (const [playerId, socket] of playerSockets) {
-    if (!roomManager.getPlayerRoom(playerId)) sendWs(socket, { type: 'lobby:rooms', rooms });
+    if (roomManager.getPlayerRoom(playerId)) {
+      previewing.delete(socket);
+      continue;
+    }
+    if (rooms) sendWs(socket, { type: 'lobby:rooms', rooms });
+    if (previewing.get(socket) === roomId) sendPreview(socket, roomId);
   }
 }
 
@@ -182,12 +197,14 @@ wss.on('connection', (ws) => {
         }
 
         case 'lobby:preview':
-          sendWs(ws, { type: 'lobby:preview', roomId: msg.roomId, preview: roomManager.preview(msg.roomId) });
+          if (msg.roomId === null) previewing.delete(ws);
+          else sendPreview(ws, msg.roomId);
           break;
         case 'room:answer_swap': {
           const room = roomManager.getPlayerRoom(identity.playerId);
           if (!room) throw Error('不在房间中');
           room.answerSwap(identity.playerId, msg.id, msg.accept);
+          if (msg.accept) broadcastLobby(room.roomId, true);
           break;
         }
         case 'lobby:join_room': {
@@ -215,15 +232,23 @@ wss.on('connection', (ws) => {
           const room = roomManager.getPlayerRoom(identity.playerId);
           if (!room) throw new Error('不在房间中');
           room.swapSeat(identity.playerId, msg.targetSeat);
+          broadcastLobby(room.roomId, true);
           break;
         }
 
+        case 'room:release_bot': {
+          const room = roomManager.getPlayerRoom(identity.playerId);
+          if (!room) throw Error('不在房间中');
+          room.releaseBot(identity.playerId, msg.targetSeat, msg.botId);
+          broadcastLobby(room.roomId);
+          break;
+        }
         case 'room:fill_bots': {
           const room = roomManager.getPlayerRoom(identity.playerId);
           if (!room) throw new Error('不在房间中');
           if (room.hostId !== identity.playerId) throw Error('只有房主可以补位');
           room.fillBots();
-          broadcastLobby();
+          broadcastLobby(room.roomId);
           break;
         }
 
@@ -231,7 +256,7 @@ wss.on('connection', (ws) => {
           const room = roomManager.getPlayerRoom(identity.playerId);
           if (!room) throw new Error('不在房间中');
           room.setReady(identity.playerId, msg.ready);
-          broadcastLobby();
+          broadcastLobby(room.roomId);
           break;
         }
 

@@ -10,6 +10,108 @@ async function enter(page, url, nickname) {
   await page.waitForSelector('.club-panel');
 }
 
+export async function publicLobby({ context, url, screenshot, save }) {
+  const host = await (await context(1366, 768)).newPage();
+  const visitor = await (await context(390, 844)).newPage();
+  const friend = await (await context(320, 568)).newPage();
+  await friend.addInitScript(() => {
+    localStorage.setItem('gouji_scene', 'taishan');
+    localStorage.setItem('gouji_edition', 'renew');
+    localStorage.setItem('gouji_paper', 'scene');
+  });
+  await enter(host, url, '明湖周末赛的房主甲');
+  await enter(visitor, url, '牌友乙');
+  await enter(friend, url, '牌友丙');
+  await click(host, '创建房间');
+  await host.fill('#roomName', '明湖周末赛');
+  await click(host, '创建房间');
+  await button(visitor, '选座').waitFor();
+  await screenshot(visitor, 'public-lobby-390');
+  await click(visitor, '选座');
+  await visitor.getByText('1 号 · 房主').waitFor();
+  await visitor.waitForTimeout(250);
+  await screenshot(visitor, 'public-seats-390');
+  await click(visitor, '关闭邀请');
+  await click(visitor, '加入');
+  await visitor.locator('[data-pos="0"][aria-label*="2 号座"]').waitFor();
+  const id = await host.locator('.wait-invite b').innerText();
+  await click(friend, '房号加入');
+  const field = friend.getByLabel('房号或邀请链接');
+  await field.fill('zzzzzz');
+  assert.ok(await button(friend, '查看').isDisabled());
+  await field.fill(id.toUpperCase());
+  await button(friend, '坐 3 号位').waitFor();
+  await host.locator('.waiting-seat[data-pos="2"]').click();
+  await friend.getByText('3 号 · 房主').waitFor();
+  await host.locator('.waiting-seat[aria-label*="1 号座"]').click();
+  await friend.getByText('1 号 · 房主').waitFor();
+  await click(host, 'AI 补位 (4)');
+  await friend.getByText('座位已满', { exact: false }).waitFor();
+  assert.equal(await button(visitor, '给牌友腾座').count(), 0);
+  await click(host, '给牌友腾座');
+  await host.waitForTimeout(250);
+  await screenshot(host, 'release-seat-1366');
+  await click(host, '腾出 3 号位');
+  await host.getByText('3 号 · 空位').waitFor();
+  await click(host, '返回候场');
+  await button(friend, '坐 3 号位').waitFor();
+  await screenshot(friend, 'reopened-seat-320');
+  await click(friend, '坐 3 号位');
+  await friend.locator('[data-pos="0"][aria-label*="3 号座 甲联邦"]').waitFor();
+  await host.locator('.waiting-seat[data-pos="2"]').click();
+  await button(friend, '拒绝').waitFor();
+  await friend.locator('.wait-footer .seat-seconds').waitFor();
+  assert.ok(await friend.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+    document.querySelector('.swap-details b').getBoundingClientRect().right <= innerWidth), '长昵称挤出了换座目标');
+  const rejectBounds = await button(friend, '拒绝').boundingBox();
+  assert.ok(rejectBounds && rejectBounds.y + rejectBounds.height <= 568, '换座按钮超出小屏');
+  await screenshot(friend, 'swap-request-320');
+  await click(friend, '拒绝');
+  await button(host, '准备开局').waitFor();
+  await click(visitor, '准备开局');
+  await click(friend, '准备开局');
+  await host.getByText('等你准备', { exact: false }).waitFor();
+  await screenshot(host, 'ready-1366');
+  const layouts = [];
+  for (const [width, height] of [[320, 568], [568, 320], [390, 844], [844, 390]]) {
+    await host.setViewportSize({ width, height });
+    await host.waitForTimeout(200);
+    const dimensions = await host.evaluate(() => ({
+      width: innerWidth, height: innerHeight, seats: document.querySelectorAll('.waiting-seat').length,
+      overflow: document.documentElement.scrollWidth - innerWidth,
+      actionsBottom: Math.ceil(document.querySelector('.wait-actions').getBoundingClientRect().bottom),
+    }));
+    layouts.push(dimensions);
+    await screenshot(host, 'full-waiting-' + width);
+    assert.equal(dimensions.seats, 6);
+    assert.ok(dimensions.actionsBottom <= height, '候场操作越出首屏 ' + JSON.stringify(dimensions));
+    assert.ok(dimensions.overflow <= 1, '候场横向溢出 ' + JSON.stringify(dimensions));
+  }
+  save('waiting-layouts', layouts);
+  await host.locator('.waiting-seat[data-pos="2"]').click();
+  await button(friend, '拒绝').waitFor();
+  const requested = Date.now();
+  assert.ok(await button(friend, '取消准备').isHidden(), '确认换座时不应混入准备操作');
+  await screenshot(friend, 'ready-swap-320');
+  await button(host, '撤回').waitFor({ state: 'hidden', timeout: 35_000 });
+  const elapsed = Date.now() - requested;
+  assert.ok(elapsed >= 28_000, '换座过早失效 ' + elapsed);
+  await friend.locator('[data-pos="0"][aria-label*="3 号座 甲联邦"][aria-label*="已准备"]').waitFor();
+  await button(host, '准备开局').waitFor();
+  save('swap-timeout', { elapsed });
+  await click(friend, '离开');
+  await friend.locator('.room-list .public-room').waitFor();
+  await click(friend, '选座');
+  await button(friend, '坐 3 号位').waitFor();
+  await click(host, '离开');
+  await friend.getByText('2 号 · 房主').waitFor();
+  await click(visitor, '离开');
+  await friend.getByText('房间不存在或已开局').waitFor();
+  await click(friend, '关闭邀请');
+  await friend.getByText('暂无公开房间').waitFor();
+  return '三会话验证公开桌选座、直接加入、满桌腾座、拒绝换座、房主交接和散桌，换座申请 ' + elapsed + ' ms 超时';
+}
+
 export async function multiplayer({ context, url, screenshot, save }) {
   const host = await (await context(1366, 768)).newPage();
   const guest = await context(390, 844);
@@ -39,10 +141,35 @@ export async function multiplayer({ context, url, screenshot, save }) {
   await click(host, '私人邀请');
   await click(host, '创建房间');
   const invite = url + '#room=p_' + await host.locator('.wait-invite b').innerText();
+  assert.equal(await p.locator('.public-room').count(), 0, '私人桌出现在大厅');
   await p.goto(invite);
+  await p.locator('.join-seats').waitFor();
+  await p.waitForTimeout(250);
+  await screenshot(p, 'private-seats-390');
   await click(p, '坐 2 号位');
   await seat(p, 2);
+  assert.equal(new URL(p.url()).hash, '');
+  await p.waitForTimeout(250);
   await screenshot(p, 'waiting');
+  const privateLayouts = [];
+  for (const [width, height] of [[390, 844], [320, 568]]) {
+    await p.setViewportSize({ width, height });
+    await p.waitForTimeout(200);
+    const layout = await p.evaluate(() => {
+      const bottom = selector => Math.ceil(document.querySelector(selector).getBoundingClientRect().bottom);
+      return {
+        width: innerWidth, height: innerHeight, footerBottom: bottom('.wait-footer'),
+        overflow: document.documentElement.scrollWidth - innerWidth,
+        buttonOnSameLine: document.querySelector('.wait-invite button').getBoundingClientRect().top < bottom('.wait-invite b'),
+      };
+    });
+    privateLayouts.push(layout);
+    if (width === 320) await screenshot(p, 'private-waiting-320');
+    assert.ok(layout.overflow <= 1 && layout.footerBottom <= height && layout.buttonOnSameLine,
+      '私人房号挤出了候场操作 ' + JSON.stringify(layout));
+  }
+  save('private-layouts', privateLayouts);
+  await p.setViewportSize({ width: 390, height: 844 });
   for (const [from, to] of [[host, p], [p, host]]) {
     await from.locator('.waiting-seat[data-pos="1"]').click();
     await click(to, '同意换座');
@@ -51,6 +178,8 @@ export async function multiplayer({ context, url, screenshot, save }) {
   }
   await p.close();
   await footer('掉线留座');
+  await host.locator('.waiting-seat .seat-seconds').waitFor();
+  await screenshot(host, 'reserved-seat-1366');
   await host.waitForTimeout(3000);
   p = await guest.newPage();
   await p.goto(url);
@@ -73,6 +202,43 @@ export async function multiplayer({ context, url, screenshot, save }) {
   await p.waitForTimeout(1800);
   await screenshot(p, 'online-table');
   return '两端均收到手牌，第二次断线后 ' + releasedMs + ' ms 释放座位';
+}
+
+export async function soundSettings({ context, url, screenshot }) {
+  const ctx = await context(1366, 768);
+  const p = await ctx.newPage();
+  const toggle = name => p.getByRole('switch', { name, exact: true });
+  const state = async name => (await toggle(name).getAttribute('aria-checked')) === 'true';
+  for (const [entry, width, height] of [['large', 1366, 768], ['experimental', 320, 568], ['experimental', 568, 320]]) {
+    await p.setViewportSize({ width, height });
+    await p.goto(url + entry + '.html?table&nodeal=1');
+    await click(p, '声音设置');
+    await p.locator('#audio-settings:popover-open').waitFor();
+    const defaults = width === 1366;
+    assert.equal(await state('过牌报读'), defaults);
+    assert.equal(await state('桌面音效'), defaults);
+    assert.equal(await state('出牌报读'), true);
+    assert.equal(await state('牌友台词'), true);
+    if (defaults) {
+      await toggle('过牌报读').click();
+      assert.equal(await state('桌面音效'), true);
+      await toggle('桌面音效').click();
+    } else {
+      await toggle('桌面音效').click();
+      assert.equal(await state('过牌报读'), false);
+    }
+    await p.waitForTimeout(260);
+    await screenshot(p, 'sound-' + width);
+    assert.ok(await p.locator('#audio-settings').evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth &&
+        el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
+    }), '声音面板溢出 ' + width);
+    if (!defaults) await toggle('桌面音效').click();
+    await p.keyboard.press('Escape');
+    await p.locator('#audio-settings:popover-open').waitFor({ state: 'detached' });
+  }
+  await ctx.close();
 }
 
 export async function layouts({ context, url, screenshot, save }) {
@@ -283,7 +449,8 @@ export async function layouts({ context, url, screenshot, save }) {
     }
   }
   assert.deepEqual(rows.filter(row => !row.ok).map(r => r.name), [], '布局异常，见 layouts.json');
-  return rows.length + ' 组窗口检查，普通跟牌、少选、多选、过牌，四条特殊牌例及临水/漆案、素笺/随景切换均已核对';
+  await soundSettings({ context, url, screenshot });
+  return rows.length + ' 组窗口检查，普通跟牌、少选、多选、过牌，四条特殊牌例及临水/漆案、素笺/随景切换、两版声音设置与跨页保留均已核对';
 }
 
 // Exercise the UI against an isolated server. No state is injected into a live match.
@@ -304,6 +471,57 @@ async function playRound(p) {
     }
     throw Error('单人局超时，最后可见内容 ' + document.body.innerText.slice(-200));
   });
+}
+
+// Let the move reach the real local server but lose the first connection's
+// replies. Observe the new snapshot without resubmitting the move.
+async function lostReply({ context, url, screenshot, save }) {
+  const p = await (await context(390, 844)).newPage();
+  await p.addInitScript(() => {
+    const probe = window.moveProbe = { sockets: 0, sends: 0, from: -1, resumed: -1 };
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args);
+        this.index = ++probe.sockets;
+        this.addEventListener('message', event => {
+          const msg = JSON.parse(event.data);
+          if (this.index === 1 && probe.sends > 0) event.stopImmediatePropagation();
+          if (this.index > 1 && msg.type === 'game:view_sync') probe.resumed = msg.seq;
+        });
+      }
+      send(data) {
+        const msg = JSON.parse(data);
+        if (msg.type === 'game:action') {
+          probe.sends++;
+          probe.from = msg.expectedSeq;
+        }
+        super.send(data);
+      }
+    };
+  });
+  await enter(p, url, '断线验收');
+  await click(p, '快速开局');
+  await p.waitForSelector('.play-actions[data-deciding=true]');
+  const pass = button(p, '过');
+  const submit = p.locator('.play-actions :is(.gold,.burn-command)');
+  if (await pass.isVisible()) await pass.click();
+  else {
+    if (!await submit.isEnabled()) await click(p, '提示');
+    await submit.click();
+  }
+  await p.getByText('已发送，等待确认').waitFor();
+  assert.ok(!await p.locator('.hand-toolbar').isVisible(), '等待确认时不应继续显示过期的跟牌提示');
+  await p.keyboard.press('p');
+  await screenshot(p, 'turn-confirmation');
+  await p.waitForFunction(() => window.moveProbe.resumed > window.moveProbe.from, null, { timeout: 12000 });
+  await p.locator('.table-confirmation').waitFor({ state: 'hidden' });
+  await p.waitForSelector('.hand-rack [data-card]');
+  await screenshot(p, 'turn-resumed');
+  const data = await p.evaluate(() => window.moveProbe);
+  save('turn-recovery', data);
+  assert.equal(data.sends, 1, '重连时重复提交');
+  assert.equal(data.sockets, 2, '恢复一手牌只需重连一次');
+  await p.close();
 }
 
 export async function review({ context, url, screenshot, save }) {
@@ -327,6 +545,8 @@ export async function review({ context, url, screenshot, save }) {
   }
   await playRound(p);
   await body.waitFor();
+  await p.getByText(/名次和小者胜/).waitFor();
+  await screenshot(p, 'round-outcome');
   await decision.waitFor();
   const step = Number((await p.locator('.report-decision').innerText()).match(/第\s*(\d+)\s*步/)?.[1]);
   assert.ok(step > 0, '战报没有可核对的步数');
@@ -364,8 +584,44 @@ export async function review({ context, url, screenshot, save }) {
     rows.push({ exit, step, selected, before, after, focused, label, ok });
     save('review', rows);
   }
+  await click(p, '本局复盘');
+  await click(p, '联邦分析');
+  const select = p.getByLabel('选择分析回合', { exact:true });
+  await select.waitFor({ timeout: 30000 });
+  const count = await select.locator('option').count();
+  assert.ok(count > 1, '完整对局应有多手可供分析');
+  assert.equal(await p.locator('.alliance-place').count(), 6);
+  assert.match(await p.locator('.alliance-actual').innerText(), /实战本方[胜负]/);
+  const sides = p.locator('.alliance-line');
+  const members = i => sides.nth(i).locator('.alliance-place span').allTextContents();
+  assert.deepEqual(await members(0), await members(1));
+  const fits = () => p.locator('.alliance-scroll').evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+  assert.ok(await fits(), '320px 联邦分析溢出');
+  await screenshot(p, 'analysis-320');
+  await click(p, '下一手');
+  assert.equal(await select.inputValue(), '1');
+  await click(p, '上一手');
+  const turn = Number((await select.locator('option:checked').innerText()).match(/第\s*(\d+)\s*步/)?.[1]);
+  assert.ok(turn > 0);
+  await p.locator('.alliance-detail summary').click();
+  assert.ok(await p.locator('.alliance-move').count() >= 2);
+  assert.ok(await fits(), '出牌记录溢出');
+  await p.setViewportSize({ width:1280, height:800 });
+  await p.locator('.alliance-scroll').evaluate(el => { el.scrollTop = 0; });
+  await screenshot(p, 'analysis-wide');
+  await p.setViewportSize({ width:320, height:568 });
+  await click(p, '从这手重打');
+  assert.equal(Number(await p.locator('.practice-nav select').inputValue()), turn - 1);
+  await click(p, '返回分析');
+  assert.equal(await select.inputValue(), '0');
+  await click(p, '回看此步');
+  assert.equal(Number(await p.locator('.review-scrub input').inputValue()), turn);
+  await screenshot(p, 'analysis-return');
+  await click(p, '关闭复盘');
+  save('alliance', { count, turn });
   await again();
   assert.deepEqual(lateAssets, [], '进入对局后仍有延迟加载的静态资源: ' + lateAssets.join(', '));
   assert.deepEqual(rows.filter(r => !r.ok), []);
-  return '战报第 ' + step + ' 步重打，返回、关闭、Esc 和普通复盘的滚动位置及焦点均正确，下一局收到手牌，进局后零延迟加载静态资源';
+  await lostReply({ context, url, screenshot, save });
+  return '战报第 ' + step + ' 步重打，返回、关闭、Esc 和普通复盘的滚动位置及焦点均正确。联邦分析对照 ' + count + ' 手，第 ' + turn + ' 步重打和回看正确。下一局收到手牌，进局后零延迟加载静态资源。丢回执后恢复成功，未重复提交';
 }

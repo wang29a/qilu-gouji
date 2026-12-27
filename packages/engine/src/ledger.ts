@@ -1,14 +1,15 @@
 import type { Card, PlayerTableView, Rank, SeatIndex } from '@gouji/shared';
 import { createDeckForMode } from './deck.js';
-import { canForfeitPoint } from './gouji.js';
+import { canForfeitPoint, canYieldToTeam } from './gouji.js';
 import {
   canBeat,
   findBeatingPlays,
   parsePlay,
   passesPostPlayChecks,
   validateBieSanPlay,
+  type ParsedPlay,
 } from './pattern.js';
-import { opponentOf, reachesLuanChan } from './state.js';
+import { capacity, opponentOf, reachesLuanChan, type GameState } from './state.js';
 
 export interface RankLedgerEntry {
   rank: Rank;
@@ -191,9 +192,26 @@ export function isGuaranteedTopPlay(view: PlayerTableView, selectedCards: Card[]
   });
   if (!threat) return true;
 
-  // Build unseen pool from strictly public face-up playedRanks + viewer hand
-  const playedLeft: Partial<Record<Rank, number>> = { ...(view.playedRanks ?? {}) };
-  const mineIds = new Set(view.myHand.map((c) => c.id));
+  return noUnseenReply(view, play, view.myHand);
+}
+
+// Room timing is public. Never subtract even the leader's private cards here.
+// A short opponent can still yield to a partner, and a burn window is a real choice.
+export function isPublicForcedPass(state: GameState): boolean {
+  const sub = state.turnSubState;
+  if (state.phase !== 'PLAYING' || sub.kind === 'LEAD' || sub.kind === 'BURN_WINDOW') return false;
+  if (capacity(state, sub.actor) < sub.lastPlay.totalCount && !canYieldToTeam(state)) return true;
+  const play = parsePlay(sub.lastPlay.cards, state.rules);
+  return play !== null && noUnseenReply(state, play);
+}
+
+function noUnseenReply(
+  { rules, playedRanks }: Pick<PlayerTableView, 'rules' | 'playedRanks'>,
+  play: ParsedPlay,
+  knownHand: readonly Card[] = [],
+): boolean {
+  const playedLeft = { ...playedRanks };
+  const mineIds = new Set(knownHand.map((c) => c.id));
   const unseen = createDeckForMode(rules).filter(({ rank, id }) => {
     if (mineIds.has(id)) return false;
     const count = playedLeft[rank] ?? 0;

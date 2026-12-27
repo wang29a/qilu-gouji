@@ -1,5 +1,5 @@
 import { SERIES_NAMES, type PlayerTableView, type RoomSnapshot } from '@gouji/shared';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { soundEngine } from '../audio/soundEngine.js';
 import { ActionBar } from '../components/ActionBar/ActionBar.js';
 import { SettlementModal } from '../components/Settlement/SettlementModal.js';
@@ -7,7 +7,7 @@ import { LatencyBadge } from '../components/Table/LatencyBadge.js';
 import { RuleInspectorDrawer, type DrawerTab } from '../components/Table/RuleInspectorDrawer.js';
 import { SoundSettings } from '../components/Table/SoundSettings.js';
 import { SpectatorBar } from '../components/Table/SpectatorBar.js';
-import { goujiLabel, tableName, turnCue } from '../components/Table/tableLabels.js';
+import { goujiLabel, handPrompt, tableName, turnCue } from '../components/Table/tableLabels.js';
 import { useTableShortcuts } from '../components/Table/useTableShortcuts.js';
 import { ThemeSwitch, useLedger } from '../components/ThemeSwitch.js';
 import { useGameStore } from '../store/useGameStore.js';
@@ -100,6 +100,7 @@ export default function RenewTableShell({
   onSwitchClassic,
 }: RenewTableShellProps) {
   const connected = useGameStore(s => s.connected);
+  const ready = useGameStore(s => s.connected && s.actionState === 'ready');
   const muted = useGameStore(s => s.muted);
   const selectedCardIds = useGameStore(s => s.selectedCardIds);
   const setSelectedCardIds = useGameStore(s => s.setSelectedCardIds);
@@ -113,7 +114,7 @@ export default function RenewTableShell({
 
   const undoStackRef = useRef<number[][]>([]);
   const [undoCount, setUndoCount] = useState(0);
-  const turnKey = `${tableView.matchId}:${tableView.phase}:${tableView.myHand.length}`;
+  const turnKey = `${tableView.matchId}:${tableView.phase}:${tableView.viewerSeat}:${tableView.turnSubState.actor === tableView.viewerSeat}:${tableView.myHand.map(c => c.id).join(',')}`;
   useEffect(() => {
     undoStackRef.current = [];
     setUndoCount(0);
@@ -142,6 +143,7 @@ export default function RenewTableShell({
     reading,
     onToggleLedger: ledgerEnabled ? () => setDrawerTab((cur) => (cur === 'ledger' ? null : 'ledger')) : undefined,
     onUndo: handleUndo,
+    onPushUndo: pushUndo,
   });
 
   const isStoryDemo = standaloneExp && typeof location !== 'undefined' && new URLSearchParams(location.search).has('story');
@@ -159,22 +161,24 @@ export default function RenewTableShell({
   const paused = tableView.soloPause?.paused;
   const opening = tableView.turnSubState.actor === tableView.viewerSeat && tableView.turnSubState.mustPlayFour;
   useEffect(() => {
-    if (!selectedCardIds.length || opening) return;
+    if (!selectedCardIds.length || opening || !ready || paused || reading) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented || e.repeat) return;
       if (document.querySelector('dialog[open], :popover-open')) return;
+      pushUndo(selectedCardIds);
       clearSelection();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedCardIds.length, opening, clearSelection]);
+  }, [selectedCardIds, opening, clearSelection, pushUndo, ready, paused, reading]);
 
   const series = tableView.series;
   const scoring = series && (series.mode !== 'free' || tableView.roundNumber > 1);
   const finished = !!tableView.seats[tableView.viewerSeat].finishRank;
 
-  const meta = !finished ? getHandSelectionMeta(tableView, selectedCardIds) : null;
-  const selectedCards = meta ? tableView.myHand.filter(c => meta.selectedSet.has(c.id)) : [];
+  const meta = useMemo(() => finished ? null : getHandSelectionMeta(tableView), [tableView, finished]);
+  const selectedSet = new Set(selectedCardIds);
+  const selectedCards = tableView.myHand.filter(c => selectedSet.has(c.id));
   const forfeiting = !!meta?.mayForfeit && selectedCards.some(c => c.rank === '4');
   const showGoujiQuick =
     tableView.phase === 'PLAYING' &&
@@ -184,7 +188,8 @@ export default function RenewTableShell({
     (tableView.allowedActions.includes('PLAY_CARDS') || tableView.allowedActions.includes('BURN_PLAY'));
   const showUndoQuick = !opening && undoCount > 0;
   const showClearQuick = !opening && selectedCardIds.length > 0;
-  const hasHandQuickTools = showGoujiQuick || showUndoQuick || showClearQuick;
+  const prompt = !finished && handPrompt(tableView, selectedCards);
+  const hasHandQuickTools = !paused && (showGoujiQuick || showUndoQuick || showClearQuick || prompt);
   const lastTrickPlay = tableView.currentTrick.lastPlay ?? tableView.currentTrick.uncontestedBurn;
   const lastTrickOwner = tableView.phase === 'PLAYING' && lastTrickPlay ? tableView.seats[lastTrickPlay.seat] : undefined;
   const lastTrickReason = lastTrickPlay?.isGouji && goujiLabel(lastTrickPlay.cards, tableView.rules);
@@ -337,9 +342,10 @@ export default function RenewTableShell({
         </div>
       ) : (
         <div className="table-controls exp-controls" data-has-sel={selectedCardIds.length > 0}>
-          <ActionBar view={tableView} />
+          <ActionBar view={tableView} onPushUndo={pushUndo} />
           {hasHandQuickTools && (
-            <div className="hand-toolbar exp-hand-toolbar flex items-center justify-end text-xs">
+            <div className="hand-toolbar exp-hand-toolbar flex items-center justify-end text-xs" inert={!ready}>
+              {prompt && <span className="hand-decision" title={prompt} data-risk={forfeiting}>{prompt}</span>}
               <div className="flex shrink-0 items-center gap-2">
                 {showGoujiQuick && (
                   <button

@@ -162,7 +162,7 @@ export async function loadSceneTexture(scene: SceneId): Promise<Texture> {
     const tex = bakeGradedScene(img, scene);
     sceneTextures.set(scene, tex);
     return tex;
-  });
+  }).finally(() => scenePromises.delete(scene));
   scenePromises.set(scene, task);
   return task;
 }

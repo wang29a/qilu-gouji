@@ -1,5 +1,17 @@
 import { canForfeitPoint, canOpenPoint, isPureGouji, parsePlay } from '@gouji/engine';
-import type { Card, PlayerTableView, PublicSeatState, RuleConfig } from '@gouji/shared';
+import { ALL_RANKS_ASC, RANK_DISPLAY, type Card, type PlayerTableView, type PublicSeatState, type Rank, type RuleConfig } from '@gouji/shared';
+
+// The engine may sort a joker or a 2 ahead of the actual base rank.
+export function trickCardLabel(cards: readonly Card[]): string {
+  const counts = new Map<Rank, number>();
+  for (const { rank } of cards) counts.set(rank, (counts.get(rank) ?? 0) + 1);
+  const parts: string[] = [];
+  for (const rank of ALL_RANKS_ASC) {
+    const n = counts.get(rank);
+    if (n) parts.push(RANK_DISPLAY[rank] + (n > 1 || counts.size === 1 ? '×' + n : ''));
+  }
+  return parts.join('+');
+}
 
 export function burnActionLabel(view: PlayerTableView) {
   const { actor, kind } = view.turnSubState;
@@ -84,8 +96,32 @@ export function idleSelectionPrompt(view: PlayerTableView): string | null {
     return needed ? `可${label} · 选 ${needed} 张` : `可${label}`;
   }
   if (view.turnSubState.mustHangJoker && allowed.has('PLAY_CARDS')) return '领牌需挂王';
+  if (allowed.has('PLAY_CARDS') && view.turnSubState.kind === 'LEAD') return '你领牌';
+  if (allowed.has('YIELD_TO_TEAM') && needed > 0) return `应战 ${needed} 张，可让牌`;
   if (allowed.has('PLAY_CARDS') && view.turnSubState.kind !== 'LEAD' && needed > 0) {
     return allowed.has('PASS') ? `跟 ${needed} 张，或过` : `跟 ${needed} 张`;
   }
   return null;
+}
+
+// Show the decision in the existing hand toolbar, including on phones where
+// the header has no space for the turn guide. Never infer a hidden hand.
+export function handPrompt(view: PlayerTableView, cards: Card[]) {
+  if (view.soloPause?.paused) return null;
+  if (view.allowedActions.includes('SUBMIT_TRIBUTE') || view.allowedActions.includes('RETURN_TRIBUTE')) {
+    const giving = view.allowedActions.includes('SUBMIT_TRIBUTE');
+    const count = view.pendingTributes.reduce((n, t) => n + (giving
+      ? t.fromSeat === view.viewerSeat ? t.count - t.submittedCount : 0
+      : t.toSeat === view.viewerSeat ? t.count - t.returnedCount : 0), 0);
+    return `${giving ? '进贡' : '还贡'} ${cards.length}/${count} 张`;
+  }
+  if (view.phase !== 'PLAYING') return null;
+  if (!cards.length || (view.turnSubState.mustPlayFour && view.turnSubState.actor === view.viewerSeat)) {
+    return idleSelectionPrompt(view);
+  }
+  const label = selectionLabel(cards, view);
+  if (label && label !== '够级') return label;
+  const ranks = trickCardLabel(cards);
+  const summary = ranks.length > 10 ? `已选 ${cards.length} 张` : ranks;
+  return label ? `${summary} · ${label}` : summary;
 }

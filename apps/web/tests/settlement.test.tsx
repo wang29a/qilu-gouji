@@ -42,6 +42,28 @@ function makeSettlementView(winningTeam: 0 | 1, series: PlayerTableView['series'
   };
 }
 
+it('结算按本人的联邦顺序展示名次和，贡牌分别统计应交应收，全场结束不预告下场进贡', () => {
+  const view = makeSettlementView(1, {
+    mode: 'best3', wins: [0, 1], points: [1, -1], streak: 1, lastWinner: 1, netA: 0, result: null,
+  });
+  view.viewerSeat = 1;
+  const result = view.settlement!;
+  result.rankings = [2, 1, 3, 4, 6, 5].map((finishRank, seat) => ({
+    ...result.rankings[seat % 2], seat, finishRank,
+  })) as typeof result.rankings;
+  result.nextTributes = [
+    { fromSeat: 1, toSeat: 4, count: 2, reason: 'DIAN' },
+    { fromSeat: 4, toSeat: 1, count: 1, reason: 'MEN' },
+    { fromSeat: 2, toSeat: 5, count: 1, reason: 'DIAN' },
+  ];
+  const page = renderToStaticMarkup(<SettlementModal view={view} />);
+  expect(page).toContain('名次和小者胜 · 我方 10，对方 11');
+  expect(page).toContain('下局贡牌 · 我应交 2 张、应收 1 张');
+  expect(page).toContain('累计 -1 分');
+  view.series!.result = 1;
+  expect(renderToStaticMarkup(<SettlementModal view={view} />)).not.toContain('下局贡牌');
+});
+
 it('战报奖杯配色严格跟随本局胜负，不与全场赛果冲突', () => {
   // 1. 一局胜，全场负
   const winRoundLoseSeries = renderToStaticMarkup(<SettlementModal view={makeSettlementView(0, {

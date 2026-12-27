@@ -34,14 +34,15 @@ export class ReplayRecorder {
     if (state.phase === 'PLAYING') this.opening(state).antiTribute = seats;
   }
 
-  record(before: GameState, seat: SeatIndex, action: GameAction, events: PublicGameEvent[]) {
+  record(before: GameState, seat: SeatIndex, action: GameAction, events: PublicGameEvent[], forcedPass = false) {
     if (before.phase !== 'PLAYING' || action.type === 'SUBMIT_TRIBUTE' || action.type === 'RETURN_TRIBUTE') return;
     const game = this.opening(before);
     const actor = before.seats[seat];
     game.steps.push({
       seat, kind: action.type, events, lead: before.turnSubState.kind === 'LEAD',
       cards: action.type === 'PLAY_CARDS' ? actor.hand.filter(c => action.cardIds.includes(c.id)) : [],
-      auto: this.owners.some(owner => owner.seat === seat) && (actor.isBot || actor.trustee || !actor.connected),
+      ...(forcedPass && { forcedPass: true as const }),
+      auto: !forcedPass && this.owners.some(owner => owner.seat === seat) && (actor.isBot || actor.trustee || !actor.connected),
     });
   }
 

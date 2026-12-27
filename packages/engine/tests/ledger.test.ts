@@ -15,6 +15,7 @@ import {
   createMatchState,
   initTributePhase,
   isGuaranteedTopPlay,
+  isPublicForcedPass,
   projectStateForSeat,
   summarizeTableSituation,
 } from '../src/index.js';
@@ -169,5 +170,59 @@ describe('公开牌记、铁牌判定与暗还贡隐私遮罩', () => {
     const summary = summarizeTableSituation(bystanderView);
     expect(summary.myTeamActive).toBe(3);
     expect(summary.enemyTeamActive).toBe(3);
+  });
+});
+
+describe('公开信息自动过牌', () => {
+  function follow(ranks: string[], double = false, yieldAllowed = false) {
+    const rules = mergeRuleConfig(PRESET_SHANDONG_BIESAN, {
+      wildcard: { doubleBeatsSingleBigJoker: double }, endgame: { allowYield: yieldAllowed },
+    });
+    const { state } = createMatchState({ matchId: 'public-pass', rules, seats, seed: 0 });
+    const deck = createDeckForMode(rules);
+    const cards = ranks.map(rank => deck.splice(deck.findIndex(c => c.rank === rank), 1)[0]!);
+    state.seats[0].hand = [...cards, ...deck.filter(c => c.rank === '3').slice(0, 1)];
+    return applyAction(state, 0, { type: 'PLAY_CARDS', cardIds: cards.map(c => c.id) }).state;
+  }
+
+  it('按封顶、双大压单大和已经打出的王判断，不按实际分牌判断', () => {
+    expect(isPublicForcedPass(follow(['K', 'BJ']))).toBe(true);
+    expect(isPublicForcedPass(follow(['BJ'], true))).toBe(true);
+    const state = follow(['K', 'BJ'], true);
+    expect(isPublicForcedPass(state)).toBe(false);
+    state.playedRanks.BJ = 3;
+    expect(isPublicForcedPass(state)).toBe(true);
+    const small = follow(['SJ']);
+    small.seats[3].hand = small.seats[3].hand.filter(c => c.rank !== 'BJ');
+    expect(isPublicForcedPass(small)).toBe(false);
+    small.playedRanks.BJ = 4;
+    expect(isPublicForcedPass(small)).toBe(true);
+  });
+
+  it('剩余张数须扣除憋三，免憋者仍能跟，领牌不可自动过', () => {
+    const state = follow(['6', '6']);
+    state.seats[1].hand = state.seats[1].hand.slice(0, 2);
+    expect(isPublicForcedPass(state)).toBe(true);
+    state.seats[1].exemptBieSan = true;
+    expect(isPublicForcedPass(state)).toBe(false);
+    state.turnSubState = { kind: 'LEAD', actor: 1, mustHangJoker: false };
+    expect(isPublicForcedPass(state)).toBe(false);
+  });
+
+  it('短手对头仍能主动让牌，问烧不跳过，无人烧再回对头可以自动过', () => {
+    const state = follow(['K', 'K'], false, true);
+    state.seats[3].hand = state.seats[3].hand.slice(0, 1);
+    expect(isPublicForcedPass(state)).toBe(true);
+    state.seats[1].openedPoint = true;
+    const deck = createDeckForMode(state.rules);
+    state.seats[1].hand = ['A','A','3'].map(rank => deck.splice(deck.findIndex(c => c.rank === rank), 1)[0]!);
+    expect(isPublicForcedPass(state)).toBe(false);
+    const burn = applyAction(state, 3, { type: 'YIELD_TO_TEAM' }).state;
+    expect(burn.turnSubState.kind).toBe('BURN_WINDOW');
+    expect(isPublicForcedPass(burn)).toBe(false);
+    const back = applyAction(burn, 1, { type: 'PASS' }).state;
+    expect(back.turnSubState.kind).toBe('GOUJI_OPPONENT');
+    expect(isPublicForcedPass(back)).toBe(true);
+    expect(applyAction(back, 3, { type: 'PASS' }).state.turnSubState.actor).toBe(0);
   });
 });

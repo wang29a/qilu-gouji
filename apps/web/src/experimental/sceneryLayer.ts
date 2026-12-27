@@ -1,3 +1,4 @@
+import { Landscape } from './landscape.js';
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import {
   getEdgeVignetteTexture,
@@ -98,7 +99,11 @@ export class PixiSceneryLayer {
   private smoothPy = 0;
   private motion = true;
 
-  constructor() {
+  private readonly landscape = new Landscape();
+  private intro = 0;
+  private endgame = false;
+
+  constructor(private readonly lite = false) {
     this.bgA.anchor.set(0.5);
     this.bgB.anchor.set(0.5);
     this.bgB.alpha = 0;
@@ -110,6 +115,7 @@ export class PixiSceneryLayer {
       this.waterLayer,
       this.mistLayer,
       this.skyLightLayer,
+      this.landscape.root,
       this.moteLayer,
       this.handStageWash,
       this.edgeVignette,
@@ -125,36 +131,54 @@ export class PixiSceneryLayer {
     );
   }
 
-  setScene(next: SceneId) {
-    const changed = next !== this.scene;
-    this.scene = next;
-    const syncTex = getSceneTextureSync(next);
-    if (syncTex) {
-      this.applyTexture(syncTex, changed);
-    } else {
-      void loadSceneTexture(next).then(tex => {
-        if (this.scene === next) {
-          this.applyTexture(tex, true);
-          this.rebuildAtmosphere();
-        }
-      });
-    }
-    this.fitSprite(this.bgA, true);
-    this.fitSprite(this.bgB, false);
-    this.rebuildAtmosphere();
-    this.drawVignette();
+  private requestedScene?: SceneId;
+
+  setScene(next: SceneId, requestRender: () => void) {
+    if (this.requestedScene === next) return;
+    this.requestedScene = next;
+    // Keep the previous landscape intact while the image decodes. A later
+    // switch (including A → B → A) may have already installed this texture.
+    const install = (tex: Texture) => {
+      if (this.root.destroyed || this.requestedScene !== next || this.bgA.texture === tex) return;
+      const changed = next !== this.scene;
+      this.scene = next;
+      this.applyTexture(tex, changed);
+      this.rebuildAtmosphere();
+      this.drawVignette();
+      requestRender();
+    };
+    const cached = getSceneTextureSync(next);
+    if (cached) install(cached);
+    else void loadSceneTexture(next).then(install, error => {
+      if (!this.root.destroyed && this.requestedScene === next) {
+        console.warn('山水背景未能加载，保留当前场景', error);
+      }
+    });
   }
 
   setMotion(enabled: boolean) {
     this.motion = enabled;
+    this.landscape.root.visible = enabled && !this.lite;
+    if (!enabled) {
+      this.crossfade = 1;
+      this.bgB.alpha = 0;
+      this.intro = 0;
+      this.root.scale.set(1);
+      this.root.position.set(0);
+    }
   }
 
-  setCombatFocus(active: boolean) {
-    this.targetCombatDim = active ? 0.20 : 0;
+  startDeal() {
+    if (!this.lite && this.motion) this.intro = 0.84;
+  }
+
+  setCombatFocus(active: boolean, endgame = false) {
+    this.endgame = endgame;
+    this.targetCombatDim = active ? 0.20 : endgame ? 0.085 : 0;
   }
 
   setTurnCalm(isMyTurn: boolean) {
-    this.targetCalmFactor = isMyTurn ? 0.56 : 1;
+    this.targetCalmFactor = this.endgame ? 0.34 : isMyTurn ? 0.56 : 1;
   }
 
   setPointerNormalized(nx: number, ny: number) {
@@ -174,6 +198,7 @@ export class PixiSceneryLayer {
   private applyTexture(tex: Texture, animate: boolean) {
     if (!animate || this.bgA.texture === Texture.EMPTY || !this.motion) {
       this.bgA.texture = tex;
+      this.landscape.set(this.scene, tex, this.lite);
       this.bgB.alpha = 0;
       this.crossfade = 1;
       this.fitSprite(this.bgA, true);
@@ -182,6 +207,7 @@ export class PixiSceneryLayer {
     this.bgB.texture = this.bgA.texture;
     this.bgB.alpha = 1;
     this.bgA.texture = tex;
+    this.landscape.set(this.scene, tex, this.lite);
     this.crossfade = 0;
     this.fitSprite(this.bgA, true);
     this.fitSprite(this.bgB, false);
@@ -457,7 +483,7 @@ export class PixiSceneryLayer {
     });
 
     // 4. Painterly batched seasonal motes (soft blossom petals / lantern gold dust / snow / autumn leaves)
-    const moteCount = 10;
+    const moteCount = this.lite ? 5 : this.scene === 'snow' ? 26 : 10;
     for (let i = 0; i < moteCount; i++) {
       const sp = new Sprite(petalTex);
       sp.anchor.set(0.5);
@@ -490,7 +516,7 @@ export class PixiSceneryLayer {
         x,
         y,
         vx: isNight ? (i % 2 ? 5 : -4) : this.scene === 'snow' ? 6 + (i % 4) * 2 : 9 + (i % 5) * 3.2,
-        vy: isNight ? -(7 + (i % 4) * 3.2) : 8 + (i % 4) * 3.2,
+        vy: this.scene === 'snow' ? (i % 4 + 1) * 7.5 : isNight ? -(7 + (i % 4) * 3.2) : 8 + (i % 4) * 3.2,
         phase: i * 1.7,
         baseAlpha,
       });
@@ -521,6 +547,16 @@ export class PixiSceneryLayer {
     this.time += dt * (0.72 + 0.28 * this.calmFactor);
     const t = this.time;
     const amp = this.calmFactor;
+    if (this.intro > 0) {
+      this.intro = Math.max(0, this.intro - dt);
+      const zoom = 0.035 * (this.intro / 0.84) ** 3;
+      this.root.scale.set(1+zoom);
+      this.root.position.set(-zoom*this.width/2, -zoom*this.height/2);
+    }
+    const gust = (0.5 + 0.5*Math.sin(t*0.41)) ** 4;
+    const haze = 0.5 + 0.5*Math.sin(t*0.056);
+    this.skyLightLayer.alpha = 0.76 + haze*0.24;
+    this.mistLayer.alpha = 0.64 + (1-haze)*0.36;
 
     // Gentle pointer + breathing parallax anchored around portrait/landscape focal base
     const pLerp = 1 - Math.exp(-4.5 * dt);
@@ -529,6 +565,7 @@ export class PixiSceneryLayer {
     this.bgA.x = this.bgBaseX - this.smoothPx * 3.8 + Math.sin(t * 0.22) * 1.3 * amp;
     this.bgA.y = this.bgBaseY - this.smoothPy * 2.4 + Math.cos(t * 0.18) * 0.9 * amp;
 
+    if (!this.lite) this.landscape.update(this.bgA,t,gust,this.crossfade*(0.46+0.54*amp));
     for (const orb of this.glowOrbs) {
       const wave = orb.flicker
         ? Math.sin(t * orb.speed + orb.phase) * 0.16 + Math.sin(t * (orb.speed * 2.4) + orb.phase) * 0.07
@@ -557,8 +594,8 @@ export class PixiSceneryLayer {
     const w = this.width;
     const h = this.height;
     for (const m of this.motes) {
-      m.x += (m.vx + Math.sin(t * 1.1 + m.phase) * 6) * dt;
-      m.y += m.vy * dt;
+      m.x += (m.vx * (1 + 1.45*gust) + Math.sin(t * 1.1 + m.phase) * 6) * dt * amp;
+      m.y += m.vy * dt * (0.5+0.5*amp);
       if (m.x > w + 14) m.x = -14;
       if (m.x < -14) m.x = w + 14;
       if (m.y > h + 14) m.y = -14;

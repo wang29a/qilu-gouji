@@ -10,6 +10,8 @@ export class WsClient {
   private onStatus: StatusHandler;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private actionTimer: ReturnType<typeof setTimeout> | null = null;
+  private awaitingAction?: { matchId: string; seq: number };
   private awaitingPong = false;
   private closedManually = false;
   private handleOnline = () => {
@@ -40,25 +42,34 @@ export class WsClient {
       return;
     }
 
-    this.ws = new WebSocket(this.url);
-    this.ws.onopen = () => {
+    const socket = this.ws = new WebSocket(this.url);
+    socket.onopen = () => {
+      if (socket !== this.ws || this.closedManually) return;
       this.awaitingPong = false;
       this.onStatus(true);
       this.startPing();
     };
 
-    this.ws.onmessage = (ev) => {
+    socket.onmessage = (ev) => {
+      if (socket !== this.ws || this.closedManually) return;
       try {
         const data = JSON.parse(ev.data as string) as S2CMessage;
         this.awaitingPong = false;
+        const pending = this.awaitingAction;
+        if (pending && (data.type === 'error' || data.type === 'room:left' ||
+            (data.type === 'game:view_sync' && (pending.matchId !== data.view.matchId || pending.seq < data.seq)))) {
+          this.clearActionTimer();
+        }
         this.onMessage(data);
       } catch {
         // Ignore malformed
       }
     };
 
-    this.ws.onclose = (ev) => {
+    socket.onclose = (ev) => {
+      if (socket !== this.ws) return;
       if (ev.code === 4001) this.closedManually = true;
+      this.clearActionTimer();
       this.awaitingPong = false;
       this.onStatus(false);
       this.stopPing();
@@ -69,9 +80,32 @@ export class WsClient {
   }
 
   send(msg: C2SMessage) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(msg));
+    const socket = this.ws;
+    if (!socket || socket.readyState !== WebSocket.OPEN || this.closedManually) return false;
+    socket.send(JSON.stringify(msg));
+    if (msg.type === 'game:action') {
+      // Don't wait a full heartbeat for a lost move. Re-auth retrieves the
+      // authoritative hand whether the move was accepted or never arrived.
+      // Never retry a play, pass, or tribute automatically.
+      this.clearActionTimer();
+      this.awaitingAction = { matchId: msg.matchId, seq: msg.expectedSeq };
+      this.actionTimer = setTimeout(() => {
+        if (this.ws !== socket || this.closedManually) return;
+        this.clearActionTimer();
+        this.ws = null;
+        this.stopPing();
+        this.onStatus(false);
+        socket.close();
+        this.connect();
+      }, 5000);
     }
+    return true;
+  }
+
+  private clearActionTimer() {
+    if (this.actionTimer !== null) clearTimeout(this.actionTimer);
+    this.actionTimer = null;
+    this.awaitingAction = undefined;
   }
 
   pingNow() {
@@ -80,6 +114,7 @@ export class WsClient {
 
   disconnect() {
     this.closedManually = true;
+    this.clearActionTimer();
     this.awaitingPong = false;
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', this.handleOnline);

@@ -36,54 +36,82 @@ export function InviteLink({ room }: { room: RoomSnapshot }) {
   </div>;
 }
 
-export function JoinByCode() {
-  const { connected, preview, inspectRoom, joinRoom, errorMsg } = useGameStore();
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState('');
-  const id = code(text);
-  const result = preview?.roomId === id ? preview.preview : undefined;
+// Each row faces its opposite, each column forms one alliance.
+const sides = [[0, 2, 4], [3, 5, 1]] as const;
+type Seat = typeof sides[number][number];
+
+export function SeatPairs({ render }: { render: (seat: Seat) => React.ReactNode }) {
+  return <div className="join-seats">{sides.map((seats, team) => <div key={team}>
+    <strong>{team ? '乙联邦' : '甲联邦'}</strong>
+    {seats.map(seat => <div className="seat-choice" key={seat}>{render(seat)}</div>)}
+  </div>)}</div>;
+}
+
+export function JoinByCode({ invite, onChange }: {
+  invite?: string;
+  onChange: (value?: string) => void;
+}) {
+  const { connected, enteringRoom } = useGameStore();
   useEffect(() => {
     function fromLink() {
-      if (!location.hash.startsWith('#room=')) return;
-      const room = code(location.hash);
-      setOpen(true);
-      setText(room ? room.slice(2) : location.hash);
-      if (room && connected) inspectRoom(room);
+      if (location.hash.startsWith('#room=')) onChange(location.hash);
     }
     fromLink();
     window.addEventListener('hashchange', fromLink);
     return () => window.removeEventListener('hashchange', fromLink);
-  }, [connected, inspectRoom]);
+  }, [onChange]);
   function close() {
-    if (location.hash.startsWith('#room=')) history.replaceState(history.state, '', location.pathname);
-    setOpen(false);
+    if (location.hash.startsWith('#room=')) history.replaceState(history.state, '', location.pathname + location.search);
+    onChange();
   }
   return <>
-    <button className="secondary" onClick={() => {setOpen(true);setText('');}}><DoorOpen size={16}/>房号加入</button>
-    {open && <Dialog label="房号加入" onClose={close}>
-      <section className="join-panel p-5">
-        <header><h2>加入牌桌</h2><button aria-label="关闭邀请" onClick={close}><X size={20}/></button></header>
-        <form onSubmit={e => {e.preventDefault(); if (id) inspectRoom(id);}}>
-          <input aria-label="房号或邀请链接" placeholder="房号或邀请链接" value={text}
-            onChange={e=>setText(e.target.value)} autoCapitalize="none"/>
-          <button className="secondary" disabled={!id || !connected}>查看</button>
-        </form>
-        {text && !id && <small>请输入完整房号或邀请链接</small>}
-        {result === null && <p>房间不存在或已开局</p>}
-        {result && <>
+    <button className="secondary" disabled={!connected || enteringRoom} onClick={() => onChange('')}>
+      <DoorOpen size={16}/>房号加入
+    </button>
+    {invite !== undefined && <JoinPanel key={invite} initial={invite} close={close}/>}
+  </>;
+}
+
+function JoinPanel({ initial, close }: { initial: string; close: () => void }) {
+  const { connected, preview, inspectRoom, joinRoom, enteringRoom, errorMsg } = useGameStore();
+  const [text, setText] = useState(() => code(initial).slice(2) || initial);
+  const id = code(text);
+  const [requested, setRequested] = useState('');
+  const result = requested === id && preview?.roomId === id ? preview.preview : undefined;
+  useEffect(() => {
+    if (!connected || !id) {
+      setRequested('');
+      return;
+    }
+    inspectRoom(id);
+    setRequested(id);
+    return () => inspectRoom(null);
+  }, [connected, id, inspectRoom]);
+
+  return <Dialog label="房号加入" onClose={close}>
+    <section className="join-panel p-5">
+      <header><h2>加入牌桌</h2><button aria-label="关闭邀请" onClick={close}><X size={20}/></button></header>
+      <form onSubmit={e => { e.preventDefault(); if (id && connected && !enteringRoom) inspectRoom(id); }}>
+        <input aria-label="房号或邀请链接" placeholder="房号或邀请链接" value={text} disabled={enteringRoom}
+          onChange={e => setText(e.target.value)} autoCapitalize="none" autoComplete="off" spellCheck={false}/>
+        <button className="secondary" disabled={!id || !connected || enteringRoom}>{result === undefined ? '查看' : '刷新'}</button>
+      </form>
+      {!connected ? <p role="status">连接恢复后自动更新座位</p> : !id ?
+        <small>{text ? '请输入完整房号或邀请链接' : '公开桌 6 位，私人桌 16 位，也可直接粘贴邀请链接'}</small>
+        : result === null ? <p role="status">房间不存在或已开局</p>
+        : !result ? <p role="status">正在查看座位…</p> : <>
           <h3>{result.name} · {result.privateRoom ? '私人桌' : '公开桌'}</h3>
           <p>{result.rules.name} · {SERIES_NAMES[result.seriesMode]}</p>
           <small>{deckLabel(result.rules)} · {BOT_LEVEL_NAMES[result.botLevel]} AI · {result.botTurnSeconds} 秒</small>
-          <details><summary>本桌规则</summary><RoomOptions rules={result.rules} compact/></details>
-          <div className="join-seats">{[0,1].map(team=><div key={team}>
-            <strong>{team ? '乙联邦' : '甲联邦'}</strong>
-            {result.available.filter(s => s%2===team).map(seat=>
-              <button key={seat} className="secondary" disabled={!connected} onClick={()=>joinRoom(id,seat)}>坐 {seat+1} 号位</button>)}
-            {!result.available.some(s => s%2===team) && <small>已满</small>}
-          </div>)}</div>
+          <details key={id}><summary>本桌规则</summary><RoomOptions rules={result.rules} compact/></details>
+          <p className="seat-guide" role="status">{enteringRoom ? '正在入座…' : result.available.length
+            ? '同列是队友，左右相对是对头' : '座位已满，空位会自动更新'}</p>
+          <SeatPairs render={seat => result.available.includes(seat)
+            ? <button type="button" className="secondary" disabled={enteringRoom} onClick={() => joinRoom(id, seat)}>坐 {seat+1} 号位</button>
+            : <span data-host={seat === result.hostSeat}>{seat+1} 号 · {seat === result.hostSeat ? '房主' :
+              result.botSeats?.includes(seat) ? 'AI' : '已入座'}</span>}/>
         </>}
-        {errorMsg && <p role="alert">{errorMsg}</p>}
-      </section>
-    </Dialog>}
-  </>;
+      {requested === id && id && errorMsg && <p role="alert">{errorMsg}</p>}
+    </section>
+  </Dialog>;
 }

@@ -5,6 +5,8 @@ import { BOT_LEVEL_NAMES, type ReplayView } from '@gouji/shared';
 import { Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyzeMasterDecision } from './advisor.js';
+import { AllianceReview } from './AllianceReview.js';
+import { matchesDecision, type MatchAnalysis } from './matchAnalysis.js';
 import { PracticeBoard } from './PracticeBoard.js';
 import { Avatar } from '../Avatar.js';
 import { SpectatorHand } from '../Hand/HandRows.js';
@@ -12,13 +14,16 @@ import { describeCards, describeStep, frame, highlight, relation } from './revie
 
 export function ReplayBoard({ game, initial = 0, blind, initialPractice, onExitPractice, practiceBackLabel }: { game: ReplayView; initial?: number; blind?: boolean; initialPractice?: number; onExitPractice?: () => void; practiceBackLabel?: string }) {
   const { summary, steps, viewer, players, partial } = game;
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysis, setAnalysis] = useState<MatchAnalysis>();
+  const [position, setPosition] = useState(0);
   const [book, setBook] = useState(false);
   const [index, setIndex] = useState(initial);
   const [practice, setPractice] = useState<number | undefined>(() => {
-    if (initialPractice != null && game.rules && game.settlement && !partial && steps[initialPractice]?.seat === viewer) {
+    if (initialPractice != null && game.rules && game.settlement && !partial && steps[initialPractice]?.seat === viewer && !steps[initialPractice].forcedPass) {
       return initialPractice;
     }
-    const first = steps.findIndex(s => s.seat === viewer);
+    const first = steps.findIndex(s => s.seat === viewer && !s.forcedPass);
     return blind && game.rules && game.settlement && !partial && first >= 0 ? first : undefined;
   });
   const [playing, setPlaying] = useState(false);
@@ -34,20 +39,12 @@ export function ReplayBoard({ game, initial = 0, blind, initialPractice, onExitP
   const current = steps[index - 1];
   const { hands, ranks, opened, forfeited, lastPlay } = useMemo(() => frame(game, index), [game, index]);
   const masterReview = useMemo(() => {
-    if (blind || partial || !game.rules || !current || current.seat !== viewer || current.auto) return null;
+    if (blind || partial || !game.rules || !current || current.seat !== viewer || current.auto || current.forcedPass) return null;
     try {
       const state = restoreDecision(game, index - 1);
       const advice = analyzeMasterDecision(state, viewer);
       if (!advice) return null;
-      const actualIds = current.cards.map(c => c.id).sort((a, b) => a - b);
-      const masterIds = [...advice.cardIds].sort((a, b) => a - b);
-      const sameAction =
-        (current.kind === 'PASS' && advice.action.type === 'PASS') ||
-        (current.kind === 'YIELD_TO_TEAM' && advice.action.type === 'YIELD_TO_TEAM') ||
-        (current.kind === 'PLAY_CARDS' &&
-          advice.action.type === 'PLAY_CARDS' &&
-          actualIds.length === masterIds.length &&
-          actualIds.every((id, i) => id === masterIds[i]));
+      const sameAction = matchesDecision(current, advice.action, state.seats[viewer].hand);
       return { advice, sameAction };
     } catch {
       return null;
@@ -57,7 +54,7 @@ export function ReplayBoard({ game, initial = 0, blind, initialPractice, onExitP
   function jump(n: number) { setPlaying(false); setIndex(n); }
   function adjacent(direction: 1 | -1) {
     let next = index + direction;
-    while (skip && next > 0 && next < end && steps[next - 1].kind === 'PASS' && !notes[next - 1]) next += direction;
+    while (next > 0 && next < end && (skip || (playing && steps[next - 1].forcedPass)) && steps[next - 1].kind === 'PASS' && !notes[next - 1]) next += direction;
     return Math.min(end, Math.max(0, next));
   }
   const next = adjacent(1);
@@ -80,13 +77,16 @@ export function ReplayBoard({ game, initial = 0, blind, initialPractice, onExitP
     const resize = new ResizeObserver(center);
     resize.observe(box);
     return () => resize.disconnect();
-  }, [index, filter, showLog, practice]);
-  if (practice != null) return <PracticeBoard game={game} start={practice} backLabel={practiceBackLabel} back={() => onExitPractice ? onExitPractice() : setPractice(undefined)} />;
+  }, [index, filter, showLog, practice, analyzing]);
+  if (practice != null) return <PracticeBoard game={game} start={practice} backLabel={analyzing ? '返回分析' : practiceBackLabel} back={() => onExitPractice ? onExitPractice() : setPractice(undefined)} />;
   if (blind) return <section className="practice">
     <p>本局没有可盲打的出牌回合。</p>
     {onExitPractice && <button type="button" className="primary" onClick={onExitPractice}>{practiceBackLabel ?? '返回列表'}</button>}
   </section>;
-  const mine = steps.flatMap((s,i) => s.seat === viewer ? [i] : []);
+  if (analyzing) return <AllianceReview game={game} names={names} report={analysis} save={setAnalysis}
+    position={position} select={setPosition} back={() => setAnalyzing(false)}
+    jump={step => { jump(step + 1); setAnalyzing(false); }} practice={setPractice} />;
+  const mine = steps.flatMap((s,i) => s.seat === viewer && !s.forcedPass ? [i] : []);
   const decision = mine.find(i => i >= index-1) ?? mine.at(-1);
   const order = [0,3,2,4,1,5].map(n => (viewer + n) % 6);
   const rows = steps.flatMap((s,i) => {
@@ -108,9 +108,13 @@ export function ReplayBoard({ game, initial = 0, blind, initialPractice, onExitP
     <div className="review-meta">
       <strong>{summary.room} {summary.round ? '· 第 ' + summary.round + ' 局' : ''}</strong>
       <span>{summary.rules} {summary.level && BOT_LEVEL_NAMES[summary.level] + ' AI'}</span>
-      {game.settlement && !partial && decision != null && (game.rules && summary.level ?
-        <button className="primary" onClick={() => { setPlaying(false); setPractice(decision); }}>换一手</button>
-        : <small>旧局未保存完整规则</small>)}
+      {game.settlement && !partial && decision != null && <div className="review-actions">
+        {game.rules && mine.some(i => !steps[i].auto) &&
+          <button onClick={() => { setPlaying(false); setAnalyzing(true); }}>联邦分析</button>}
+        {game.rules && summary.level ?
+          <button className="primary" onClick={() => { setPlaying(false); setPractice(decision); }}>换一手</button>
+          : <small>旧局未保存完整规则</small>}
+      </div>}
       <b>{summary.winner == null ? '未完局' : summary.winner === viewer % 2 ? '本方胜' : '本方负'}</b>
     </div>
     {partial && <div className="review-warning">旧局仅显示已出的牌，暂以 1 号位为我。</div>}

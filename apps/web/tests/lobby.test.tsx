@@ -1,4 +1,4 @@
-import { DEFAULT_BOT_LEVEL, RULE_PRESETS, type RoomSnapshot, type SeatIndex } from '@gouji/shared';
+import { DEFAULT_BOT_LEVEL, RULE_PRESETS, type RoomSnapshot, type RoomSummary, type SeatIndex } from '@gouji/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ClubHeader } from '../src/components/Lobby/ClubHeader.js';
@@ -7,13 +7,15 @@ import { WaitingRoom } from '../src/components/Lobby/WaitingRoom.js';
 import { ThemeProvider } from '../src/components/ThemeSwitch.js';
 
 const store = {
-  playerId: 'me', nickname: '春晓', avatar: 1, connected: true, rooms: [],
+  playerId: 'me', nickname: '春晓', avatar: 1, connected: true, rooms: [] as RoomSummary[],
   saves: [{ roomId: 'recent', series: { mode: 'free' }, round: 3 },
           { roomId: 'older', series: { mode: 'free' }, round: 2 }],
 };
 vi.mock('../src/store/useGameStore.js', () => ({ useGameStore: () => store }));
 
 beforeEach(() => {
+  store.rooms = [];
+  store.connected = true;
   vi.stubGlobal('location', { origin: 'http://localhost' });
   vi.stubGlobal('localStorage', { getItem: () => null });
 });
@@ -42,6 +44,22 @@ it('大厅只展示最近一局，有存档时突出继续比赛并保留空桌�
   }
 });
 
+it('可入座的牌桌按真人数优先展示，满桌与已开局折叠，不修改服务器顺序', () => {
+  const room = (name: string, humanCount: number, occupiedCount: number, status: RoomSummary['status'] = 'WAITING'): RoomSummary => ({
+    roomId: name, name, humanCount, occupiedCount, status, presetName: '测试', seriesMode: 'free',
+    deckMode: RULE_PRESETS[0]!.deckMode, botLevel: DEFAULT_BOT_LEVEL, botTurnSeconds: 5,
+  });
+  store.rooms = [room('旧桌', 1, 6, 'PLAYING'), room('三缺三', 3, 3), room('满桌', 6, 6), room('五缺一', 5, 5)];
+  const html = renderToStaticMarkup(<LobbyPage reading={false} onOptions={vi.fn()} />);
+  expect(html).toContain('2 桌可入座');
+  expect(html.indexOf('五缺一')).toBeLessThan(html.indexOf('三缺三'));
+  expect(html.indexOf('三缺三')).toBeLessThan(html.indexOf('旧桌'));
+  expect(html.match(/>选座</g)).toHaveLength(2);
+  expect(html.match(/>加入</g)).toHaveLength(2);
+  expect(html).toContain('<details class="other-tables">');
+  expect(store.rooms[0]!.name).toBe('旧桌');
+});
+
 it('从第五座看相对座次，区分直接换座、真人申请和掉线留座', () => {
   const html = renderToStaticMarkup(<WaitingRoom room={makeRoom()} />);
   const seats = html.match(/<button[^>]+data-pos="\d"[^>]*>/g)!;
@@ -60,6 +78,7 @@ it('从第五座看相对座次，区分直接换座、真人申请和掉线留�
   expect(html).toContain('掉线留座 1');
   expect(html).toContain('还差 2 人准备');
   expect(html).toContain('AI 补位 (2)');
+  expect(html).toContain('给牌友腾座');
 });
 
 it('访客收到换座请求时可以接受或拒绝，不能补位或准备', () => {
@@ -71,7 +90,21 @@ it('访客收到换座请求时可以接受或拒绝，不能补位或准备', (
   expect(html).toContain('同意换座');
   expect(html).toContain('拒绝');
   expect(html).not.toContain('AI 补位');
+  expect(html).not.toContain('给牌友腾座');
+  expect(html).toContain('2 号位 · 乙联邦');
+  expect(html).not.toContain('点击换座');
   expect(html).toMatch(/<button[^>]*disabled[^>]*>准备开局/);
+});
+
+it('掉线时不允许操作上次看到的座位、准备或换座申请', () => {
+  store.connected = false;
+  const room = makeRoom();
+  room.swap = { from: 1, to: 4, id: 'pending' };
+  const html = renderToStaticMarkup(<WaitingRoom room={room} />);
+  expect(html).toContain('正在重连');
+  const seatAndActionButtons = html.slice(html.indexOf('class="seating-plan"')).match(/<button[^>]*>/g)!;
+  expect(seatAndActionButtons).toHaveLength(9);
+  for (const tag of seatAndActionButtons) expect(tag).toContain('disabled');
 });
 
 it('桌心亮标随相对座次旋转，只点亮真实已准备的位置', () => {

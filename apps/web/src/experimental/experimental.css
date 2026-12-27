@@ -1,3 +1,4 @@
+@import './passage.css';
 /* ============================================================================
    PixiJS Experimental Table · 「齐鲁三品木筹与铜格联签」 Unified Button & HUD System
    - Unbroken 8-sided 45° chamfered border ring (::before / ::after dual polygon)
@@ -918,6 +919,10 @@
 
 .exp-shell :is(.wait-heading, .wait-invite, .wait-footer) {
   font-family: var(--exp-serif);
+}
+
+@media (orientation:landscape) and (max-height:560px) and (min-width:561px) {
+  .game-shell.exp-shell .waiting-room .wait-heading > button.secondary { position:absolute; }
 }
 
 /* Scroll Modals, Settlement & Replay: Square Song Book-Leaf Borders & Serif Hierarchy */

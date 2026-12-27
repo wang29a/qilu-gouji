@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { build, preview } from 'vite';
-import { layouts, multiplayer, review } from './flows.mjs';
+import { layouts, multiplayer, publicLobby, review } from './flows.mjs';
 import { motion } from './motion.mjs';
 import { experimental } from './experimental.mjs';
 
@@ -162,6 +162,7 @@ async function main() {
   const channel = existsSync(chromium.executablePath()) ? undefined : 'chrome';
   browser = await chromium.launch(executablePath ? { executablePath } : { channel });
   await Promise.all([
+    check('三会话公开桌选座、腾座和准备', () => game(publicLobby)),
     check('双会话换座、掉线、重连、超时释放及开局', () => game(multiplayer)),
     check('双主题布局及特殊牌例', () => game(layouts)),
     check('单人战报、重打、复盘及下一局', () => game(review)),

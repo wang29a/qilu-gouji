@@ -3,6 +3,7 @@ import {
   chooseBotAction,
   createMatchState,
   botPauseMs,
+  isPublicForcedPass,
   projectStateForSeat,
   teamOf,
   type GameState,
@@ -25,6 +26,11 @@ import { randomUUID } from 'node:crypto';
 import type { AppDb } from '../db/schema.js';
 
 export type SendToPlayerFn = (playerId: string, msg: S2CMessage) => void;
+export const SWAP_TIMEOUT_MS = 30_000;
+
+function emptySeat(seat: SeatIndex): RoomSeatMember {
+  return { seat, team: teamOf(seat), playerId: null, nickname: null, isBot: false, ready: false, connected: false };
+}
 
 interface SoloCheckpoint {
   room: RoomSnapshot;
@@ -47,6 +53,7 @@ export class GameRoom {
   public seats: RoomSeatMember[];
 
   private swap?: RoomSnapshot['swap'];
+  private swapTimer?: ReturnType<typeof setTimeout>;
   private matchState: GameState | null = null;
   private replay?: ReplayRecorder;
   private roundNumber = 0;
@@ -60,6 +67,7 @@ export class GameRoom {
   private decisionDeadlineMs: number | null = null;
   private pause: { since: number; remaining: number } | null = null;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingPass = false;
   private humanTimer: ReturnType<typeof setTimeout> | null = null;
   private signalCooldowns = new Map<SeatIndex, number>();
 
@@ -80,21 +88,14 @@ export class GameRoom {
     this.name = name;
     this.hostId = hostId;
     this.rules = rules;
-    this.seats = [0, 1, 2, 3, 4, 5].map((s) => ({
-      seat: s as SeatIndex,
-      team: teamOf(s as SeatIndex),
-      playerId: null,
-      nickname: null,
-      isBot: false,
-      ready: false,
-      connected: false,
-    }));
+    this.seats = ([0, 1, 2, 3, 4, 5] as const).map(emptySeat);
   }
 
   public getSnapshot(): RoomSnapshot {
     return {
       roomId: this.roomId,
       privateRoom: this.privateRoom, swap: this.swap,
+      ...(this.status === 'WAITING' && { serverTimeMs: Date.now() }),
       name: this.name,
       hostId: this.hostId,
       status: this.status,
@@ -123,6 +124,7 @@ export class GameRoom {
     const existing = this.findPlayerSeat(playerId);
     if (existing !== null) {
       const reconnected = !this.seats[existing].connected;
+      delete this.seats[existing].reservedUntilMs;
       this.seats[existing].connected = true;
       this.seats[existing].nickname = nickname;
       this.seats[existing].avatar = avatar;
@@ -133,7 +135,7 @@ export class GameRoom {
           const remaining = this.offlineRemaining;
           this.offlineRemaining = null;
           this.scheduleNextTurnIfNeeded(undefined, remaining);
-        } else if (reconnected && this.getActiveActorSeat() === existing && this.botTimer) {
+        } else if (reconnected && !this.pendingPass && this.getActiveActorSeat() === existing && this.botTimer) {
           this.scheduleNextTurnIfNeeded();
         }
       }
@@ -184,12 +186,9 @@ export class GameRoom {
         playerId: bot.playerId, nickname: bot.nickname, isBot: true,
         connected: true, trustee: false,
       });
-      if (this.getActiveActorSeat() === seat) this.scheduleNextTurnIfNeeded();
+      if (!this.pendingPass && this.getActiveActorSeat() === seat) this.scheduleNextTurnIfNeeded();
     } else {
-      this.seats[seat] = {
-        seat, team: teamOf(seat), playerId: null, nickname: null,
-        isBot: false, ready: false, connected: false,
-      };
+      this.seats[seat] = emptySeat(seat);
     }
 
     if (this.hostId === playerId) {
@@ -202,11 +201,14 @@ export class GameRoom {
     if (this.matchState?.phase === 'ROUND_END') this.checkNextRoundReady();
   }
 
-  public markDisconnected(playerId: string): void {
+  public markDisconnected(playerId: string, reservedUntilMs?: number): void {
     const seat = this.findPlayerSeat(playerId);
     if (seat === null) return;
     this.cancelSwap(seat);
-    if (this.status === 'WAITING') this.seats[seat].ready = false;
+    if (this.status === 'WAITING') {
+      this.seats[seat].ready = false;
+      this.seats[seat].reservedUntilMs = reservedUntilMs;
+    }
     this.seats[seat].connected = false;
     this.broadcastRoomSnapshot();
     if (this.matchState) {
@@ -230,13 +232,22 @@ export class GameRoom {
     const currentSeat = this.findPlayerSeat(playerId);
     if (currentSeat === null) throw new Error('你不在房间中');
     if (currentSeat === targetSeat) return;
+    if (this.swap && (this.swap.from === currentSeat || this.swap.to === currentSeat)) {
+      throw Error('请先处理换座申请');
+    }
 
     const target = this.seats[targetSeat];
     if (target.playerId && !target.isBot) {
       if (!target.connected) throw Error('该牌友掉线，座位保留中');
       if (this.swap) throw Error('还有换座申请未处理');
       this.seats[currentSeat].ready = false;
-      this.swap = { id: randomUUID(), from: currentSeat, to: targetSeat };
+      const id = randomUUID();
+      this.swap = { id, from: currentSeat, to: targetSeat, expiresAtMs: Date.now() + SWAP_TIMEOUT_MS };
+      this.swapTimer = setTimeout(() => {
+        if (this.swap?.id !== id) return;
+        this.clearSwap();
+        this.broadcastRoomSnapshot();
+      }, SWAP_TIMEOUT_MS);
       this.broadcastRoomSnapshot();
       return;
     }
@@ -244,21 +255,27 @@ export class GameRoom {
   }
 
   private cancelSwap(seat: SeatIndex) {
-    if (this.swap?.from === seat || this.swap?.to === seat) this.swap = undefined;
+    if (this.swap?.from === seat || this.swap?.to === seat) this.clearSwap();
+  }
+
+  private clearSwap() {
+    clearTimeout(this.swapTimer);
+    this.swapTimer = undefined;
+    this.swap = undefined;
   }
 
   answerSwap(player: string, id: string, accept: boolean) {
     const swap = this.swap;
     const seat = this.findPlayerSeat(player);
-    if (this.status !== 'WAITING' || !swap || swap.id !== id) throw Error('换座申请已失效');
+    if (this.status !== 'WAITING' || !swap || swap.id !== id ||
+        (swap.expiresAtMs !== undefined && Date.now() >= swap.expiresAtMs)) throw Error('换座申请已失效');
     if (seat !== swap.to && (seat !== swap.from || accept)) throw Error('不能代替牌友确认');
-    this.swap = undefined;
+    this.clearSwap();
     if (accept) this.exchange(swap.from, swap.to);
     else this.broadcastRoomSnapshot();
   }
 
   private exchange(from: SeatIndex, to: SeatIndex) {
-    this.cancelSwap(from);
     const a = this.seats[from], b = this.seats[to];
     this.seats[from] = { ...b, seat: from, team: teamOf(from), ready: b.isBot };
     this.seats[to] = { ...a, seat: to, team: teamOf(to), ready: false };
@@ -279,6 +296,15 @@ export class GameRoom {
       seat, team: teamOf(seat), playerId: `bot_${this.roomId}_${profile}`,
       nickname, avatar, isBot: true, ready: true, connected: true,
     };
+  }
+
+  public releaseBot(playerId: string, targetSeat: SeatIndex, botId: string): void {
+    if (this.status !== 'WAITING') throw Error('对局已开始，不能腾座');
+    if (this.hostId !== playerId) throw Error('只有房主可以腾座');
+    const target = this.seats[targetSeat];
+    if (!target.isBot || target.playerId !== botId) throw Error('该座位已变动，请重新选座');
+    this.seats[targetSeat] = emptySeat(targetSeat);
+    this.broadcastRoomSnapshot();
   }
 
   public fillBots(): void {
@@ -459,7 +485,7 @@ export class GameRoom {
     if (seat === null) return;
     if (this.matchState.seats[seat].trustee === enabled) return;
     this.matchState.seats[seat].trustee = enabled;
-    if (this.getActiveActorSeat() === seat) this.scheduleNextTurnIfNeeded();
+    if (!this.pendingPass && this.getActiveActorSeat() === seat) this.scheduleNextTurnIfNeeded();
     this.broadcastViews();
     if (!this.shouldCheckpoint()) this.checkpoint();
   }
@@ -476,11 +502,13 @@ export class GameRoom {
     const seat = this.findPlayerSeat(playerId);
     if (seat === null) throw new Error('你不在该牌局中');
 
+    if (this.pendingPass) throw new Error('正在自动过牌');
     this.executeSeatAction(seat, action);
     if (this.speed !== 'finish' && this.matchState && !this.shouldCheckpoint()) this.checkpoint();
   }
 
   public dispose(): void {
+    this.clearSwap();
     this.clearTimers();
     if (this.matchState && !this.getHumanCount()) this.replay?.close(this.matchState);
   }
@@ -497,7 +525,7 @@ export class GameRoom {
     this.clearTimers();
     this.pause = null;
     this.decisionDeadlineMs = null;
-    this.swap = undefined;
+    this.clearSwap();
     this.status = 'PLAYING';
     this.speed = 1;
     this.roundNumber += 1;
@@ -538,10 +566,10 @@ export class GameRoom {
     this.broadcastViews();
   }
 
-  private executeSeatAction(seat: SeatIndex, action: GameAction): void {
+  private executeSeatAction(seat: SeatIndex, action: GameAction, forced = false): void {
     if (!this.matchState) return;
     // Keep the existing deadline if validation rejects this action.
-    const { state: nextState, events } = applyAction(this.matchState, seat, action);
+    const result = applyAction(this.matchState, seat, action);
     // Tribute submissions may arrive in parallel. Another seat submitting
     // does not grant the player currently on the clock a fresh timer.
     const advancesTurn = seat === this.getActiveActorSeat();
@@ -549,7 +577,20 @@ export class GameRoom {
       this.clearTimers();
       this.decisionDeadlineMs = null;
     }
-    this.replay?.record(this.matchState, seat, action, events);
+    this.replay?.record(this.matchState, seat, action, result.events, forced);
+    // One live update for consecutive forced passes, one replay step per seat.
+    // Let the normal router award the trick, open points, offer burns or pass the lead.
+    let nextState = result.state;
+    const events = result.events.filter(e => !forced || e.type !== 'PLAYER_PASSED');
+    if (action.type === 'PASS' || action.type === 'YIELD_TO_TEAM') {
+      while (isPublicForcedPass(nextState)) {
+        const actor = nextState.turnSubState.actor;
+        const pass = applyAction(nextState, actor, { type: 'PASS' });
+        this.replay?.record(nextState, actor, { type: 'PASS' }, pass.events, true);
+        events.push(...pass.events.filter(e => e.type !== 'PLAYER_PASSED'));
+        nextState = pass.state;
+      }
+    }
     this.matchState = nextState;
     if (nextState.phase === 'ROUND_END') this.replay?.close(nextState);
     this.seq += 1;
@@ -610,6 +651,7 @@ export class GameRoom {
 
   private scheduleNextTurnIfNeeded(previousAction?: GameAction['type'], remainingMs?: number): void {
     this.clearTimers();
+    this.pendingPass = !!this.matchState && isPublicForcedPass(this.matchState);
     if (this.paused || !this.matchState || this.matchState.phase === 'ROUND_END') {
       this.deadlineMs = null;
       return;
@@ -625,6 +667,15 @@ export class GameRoom {
     const isAuto = seatState.isBot || seatState.trustee || !seatState.connected;
     const now = Date.now();
     const { phase, turnSubState } = this.matchState;
+    if (this.pendingPass) {
+      // Keep the just-played cards visible for the call and landing animation.
+      // Nobody is on the clock, even when restoring a pre-upgrade save.
+      this.decisionDeadlineMs = null;
+      const delay = this.speed === 'finish' ? 0 : Math.min(remainingMs ?? Infinity, Math.round(950 / this.speed));
+      this.deadlineMs = now + delay;
+      this.botTimer = setTimeout(() => this.executeSeatAction(actor, { type: 'PASS' }, true), delay);
+      return;
+    }
     const seconds = phase === 'TRIBUTING' || phase === 'RETURNING_TRIB' ? this.rules.timers.tributeSeconds
       : turnSubState.kind === 'BURN_WINDOW' ? this.rules.timers.burnDecisionSeconds : this.rules.timers.turnSeconds;
     if (!seatState.isBot) this.decisionDeadlineMs ??= now + seconds * 1000;
@@ -716,6 +767,10 @@ export class GameRoom {
     const playerId = this.seats[seat].playerId;
     if (!playerId) return;
     const view = projectStateForSeat(this.matchState, seat, this.humanTimer ? this.deadlineMs : null);
+    if (this.pendingPass) {
+      view.turnSubState.actor = null;
+      view.allowedActions = [];
+    }
     view.series = this.series;
     if (this.canSave && seat === this.matchState.soloViewerSeat) view.canSave = true;
     if (seat === this.matchState.soloViewerSeat && view.phase !== 'ROUND_END') {
@@ -727,6 +782,7 @@ export class GameRoom {
     this.sendToPlayer(playerId, {
       type: 'game:view_sync',
       seq: this.seq,
+      serverTimeMs: Date.now(),
       view,
     });
   }

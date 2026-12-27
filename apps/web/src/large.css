@@ -921,6 +921,38 @@
 .table-tools .event-line:empty,
 .table-layout .hand-toolbar > div:empty { visibility: hidden; }
 
+.table-confirmation, .exp-controls .hand-decision {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 9px;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--hud-ink);
+  background: var(--hud-bg-strong);
+  border-left: 2px solid var(--hud-border);
+  box-shadow: 0 1px 3px #24190924;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.exp-controls .hand-decision[data-risk=true] { border-color: #c34a2f; }
+/* Hold the rack in place while a delayed move or reconnect is being confirmed. */
+.table-controls:has(.table-confirmation) .hand-toolbar { visibility: hidden; }
+.game-shell:has(.table-confirmation) .table-tools .turn-guide { visibility: hidden; }
+.exp-controls .exp-hand-toolbar > div:empty { display: none !important; }
+@media (orientation: portrait) and (max-width: 760px) {
+  .exp-controls .hand-decision { margin-right: auto; padding-inline: 6px; font-size: 11px; }
+}
+@media (max-width: 450px) and (orientation: portrait) {
+  .exp-controls[data-has-sel=true] .exp-hand-toolbar .exp-gouji-btn { display: none !important; }
+}
+@media (max-width: 760px) and (orientation: landscape) {
+  .exp-controls .hand-decision { padding-inline: 4px; font-size: 10.5px; }
+  .exp-controls[data-has-sel=true] .exp-hand-toolbar .exp-gouji-btn { display: none !important; }
+}
 #audio-settings {
   position: fixed;
   inset: clamp(40px, 7dvh, 64px) max(12px, var(--edge)) auto auto;
@@ -953,6 +985,11 @@
 #audio-settings > div { margin-top: 4px; padding: 7px 6px 1px 10px; border-top: 1px solid #829f9b66; }
 #audio-settings > div button { min-width: 46px; white-space: nowrap; background: #85a6a42e; }
 #audio-settings > div button:first-child { margin-left: auto; }
+@media (max-height: 380px) {
+  #audio-settings > button, #audio-settings > div { min-height: 32px; }
+  #audio-settings > div { padding-top: 3px; margin-top: 2px; }
+  #audio-settings > div button { padding-block: 4px; }
+}
 
 @media (orientation: landscape), (min-width: 761px) {
   .table-side .played-zone, .table-side .seat-history { align-items: start; }

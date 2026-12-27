@@ -6,7 +6,7 @@ import { Dialog } from '../Dialog.js';
 import {
   SERIES_MODES, SERIES_NAMES, type SeriesMode,
   BOT_LEVELS, BOT_LEVEL_NAMES, BOT_TURN_SECONDS, BotTurnSecondsSchema, DEFAULT_BOT_LEVEL,
-  RULE_PRESETS, deckSpec, mergeRuleConfig, type BotLevel, type BotTurnSeconds, type RuleConfig, type RuleConfigOverrides,
+  RULE_PRESETS, deckSpec, mergeRuleConfig, type BotLevel, type BotTurnSeconds, type RuleConfig, type RuleConfigOverrides, type RoomSummary,
 } from '@gouji/shared';
 import { ProfileForm } from './ProfileForm.js';
 import { CardFan } from './CardFan.js';
@@ -16,9 +16,10 @@ import { useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 
 export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions: (draft: RuleConfig) => void }) {
-  const { connected, playerId, rooms, refreshRooms, createRoom, joinRoom, saves, resume, deleteSave } =
+  const { connected, enteringRoom, playerId, rooms, refreshRooms, createRoom, joinRoom, saves, resume, deleteSave } =
     useGameStore();
 
+  const [invite, setInvite] = useState<string>();
   const [review, setReview] = useState<'history' | 'career'>();
   const [book, setBook] = useState(false);
   const [setup, setSetup] = useState<'solo' | 'room'>();
@@ -55,6 +56,11 @@ export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions:
     setSetup(undefined);
   };
 
+  const busy = !connected || enteringRoom;
+  const canJoin = (r: RoomSummary) => r.status === 'WAITING' && r.occupiedCount < 6;
+  const openTables = rooms.filter(canJoin).sort((a, b) => b.humanCount - a.humanCount);
+  const otherTables = rooms.filter(r => !canJoin(r));
+
   if (!playerId) return <main className="entry"><ProfileForm /></main>;
 
   return (
@@ -67,15 +73,15 @@ export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions:
         <div className="start-game">
           {latest ? (
             <>
-              <button type="button" disabled={!connected} className="ink-start brush" onClick={() => resume(latest.roomId)}>
+              <button type="button" disabled={busy} className="ink-start brush" onClick={() => resume(latest.roomId)}>
                 继续比赛
               </button>
-              <button type="button" className="resume-game" disabled={!connected} onClick={() => handleCreate(true)}>
+              <button type="button" className="resume-game" disabled={busy} onClick={() => handleCreate(true)}>
                 快速开局
               </button>
             </>
           ) : (
-            <button type="button" disabled={!connected} className="ink-start brush" onClick={() => handleCreate(true)}>
+            <button type="button" disabled={busy} className="ink-start brush" onClick={() => handleCreate(true)}>
               快速开局
             </button>
           )}
@@ -101,8 +107,8 @@ export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions:
             <div><strong>{SERIES_NAMES[save.series.mode]} · 第 {save.round} 局</strong>
               <small>{save.preset} · {BOT_LEVEL_NAMES[save.level]} · {new Date(save.savedAt).toLocaleString('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</small>
             </div>
-            <button type="button" disabled={!connected} className="secondary" onClick={() => resume(save.roomId)}>继续比赛</button>
-            <button type="button" disabled={!connected} aria-label="删除存档" onClick={() => {
+            <button type="button" disabled={busy} className="secondary" onClick={() => resume(save.roomId)}>继续比赛</button>
+            <button type="button" disabled={busy} aria-label="删除存档" onClick={() => {
               if (window.confirm('删除这份单人存档？已完成的对局复盘会保留。')) deleteSave(save.roomId);
             }}><Trash2 size={16}/></button>
           </div>)}
@@ -110,10 +116,10 @@ export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions:
       </Dialog>}
 
       <div className="room-tools">
-        <button type="button" disabled={!connected} onClick={() => setSetup('room')} className="room-create">
+        <button type="button" disabled={busy} onClick={() => setSetup('room')} className="room-create">
           <Plus size={18} />创建房间
         </button>
-        <JoinByCode />
+        <JoinByCode invite={invite} onChange={setInvite} />
       </div>
       <div className="hall-links">
         <DailyChallenge />
@@ -125,36 +131,41 @@ export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions:
       </div>
 
       <div className="room-index">
-        <h2>公开牌桌{rooms.length > 0 && ' · ' + rooms.length}</h2>
-        <button type="button" onClick={refreshRooms} aria-label="刷新公开牌桌" title="刷新">
+        <h2>公开牌桌{connected && openTables.length > 0 && ` · ${openTables.length} 桌可入座`}</h2>
+        <button type="button" disabled={busy} onClick={refreshRooms} aria-label="刷新公开牌桌" title="刷新">
           <RefreshCw size={15} />
         </button>
       </div>
-      <div className="room-list" aria-label="公开房间" role="region">
-        {rooms.length === 0 ? (
-          <div className="empty-room col-span-full">
-            <CardFan />
-            <div className="empty-room-copy">
-              <p>暂无公开房间</p>
-              <button type="button" className="empty-room-action" disabled={!connected} onClick={() => setSetup('room')}>
-                创建一桌等牌友
-              </button>
-            </div>
-          </div>
-        ) : (
-          rooms.map(r => (
-            <div key={r.roomId} className="public-room">
-              <div className="min-w-0">
-                <h3 className="truncate font-bold" title={r.name}>{r.name}</h3>
-                <p>{r.presetName} · {SERIES_NAMES[r.seriesMode ?? 'free']} · {BOT_LEVEL_NAMES[r.botLevel]} AI · {r.botTurnSeconds} 秒</p>
+      <div className="room-list" aria-label="公开房间" role="region" aria-busy={!!enteringRoom}>
+        {!connected ? <p className="empty-room" role="status">连接中，稍后更新牌桌</p> : <>
+          {openTables.length === 0 && (
+            <div className="empty-room col-span-full">
+              <CardFan />
+              <div className="empty-room-copy">
+                <p>{rooms.length ? '暂无可入座的牌桌' : '暂无公开房间'}</p>
+                <button type="button" className="empty-room-action" disabled={busy} onClick={() => setSetup('room')}>
+                  创建一桌等牌友
+                </button>
               </div>
-              <span><Users size={15}/>{r.occupiedCount}/6 <small>真人 {r.humanCount}</small></span>
-              {r.status === 'WAITING' && r.occupiedCount < 6 ? (
-                <button type="button" disabled={!connected} onClick={() => joinRoom(r.roomId)} className="room-create">加入</button>
-              ) : <strong>{r.status === 'WAITING' ? '已满员' : '对局中'}</strong>}
             </div>
-          ))
-        )}
+          )}
+          {openTables.map(r => (
+            <PublicTable key={r.roomId} room={r}>
+              <div className="public-actions">
+                <button type="button" disabled={busy} onClick={() => setInvite(r.roomId)}>选座</button>
+                <button type="button" disabled={busy} onClick={() => joinRoom(r.roomId)} className="room-create">加入</button>
+              </div>
+            </PublicTable>
+          ))}
+          {otherTables.length > 0 && <details className="other-tables">
+            <summary>已满或对局中 · {otherTables.length} 桌</summary>
+            {otherTables.map(r => (
+              <PublicTable key={r.roomId} room={r}>
+                <strong>{r.status === 'WAITING' ? '已满员' : '对局中'}</strong>
+              </PublicTable>
+            ))}
+          </details>}
+        </>}
       </div>
 
       {/* Create Room Modal */}
@@ -267,11 +278,11 @@ export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions:
               >
                 返回
               </button>
-              {setup === 'room' && <button type="button" className="secondary" disabled={!connected} onClick={() => handleCreate(true)}>单人开局</button>}
+              {setup === 'room' && <button type="button" className="secondary" disabled={busy} onClick={() => handleCreate(true)}>单人开局</button>}
               <button
                 type="button"
                 onClick={() => handleCreate(setup === 'solo')}
-                className="gold" disabled={!connected}
+                className="gold" disabled={busy}
               >
                 {setup === 'solo' ? '单人开局' : '创建房间'}
               </button>
@@ -281,6 +292,19 @@ export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions:
       )}
     </main>
   );
+}
+
+function PublicTable({ room, children }: { room: RoomSummary; children: React.ReactNode }) {
+  return <div className="public-room">
+    <div className="min-w-0">
+      <h3 className="truncate font-bold" title={room.name}>{room.name}</h3>
+      <p>{room.presetName} · {SERIES_NAMES[room.seriesMode ?? 'free']} · {BOT_LEVEL_NAMES[room.botLevel]} AI · {room.botTurnSeconds} 秒</p>
+    </div>
+    <span><Users size={15}/>真人 {room.humanCount}
+      {room.occupiedCount < 6 && <b>空位 {6 - room.occupiedCount}</b>}
+    </span>
+    {children}
+  </div>;
 }
 
 function Choices<T extends boolean | string | number>({ label, value, choices, choose }: {

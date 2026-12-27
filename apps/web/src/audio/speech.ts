@@ -4,6 +4,8 @@ import { ALL_RANKS_ASC, type Card, type PlayerTableView, type PublicGameEvent, t
 export interface SpeechOptions {
   calls: boolean;
   voices: boolean;
+  passes?: boolean;
+  effects?: boolean;
   ace: '尖' | '帽';
 }
 
@@ -58,16 +60,18 @@ export function reaction(view: PlayerTableView, events: readonly PublicGameEvent
   const men = events.find(e => e.type === 'MEN_EXECUTED');
   if (men && preferred(men.bySeat, 'trap')) return line(men.bySeat, 'trap');
   if (men) return line(men.victim, 'trapped') ?? line(men.bySeat, 'trap');
-  const burn = events.find(e => e.type === 'BURN_SUCCEEDED' || e.type === 'BURN_FAILED' || e.type === 'BURN_STARTED');
-  if (burn) return line(burn.burner, burn.type === 'BURN_SUCCEEDED' ? 'success' : burn.type === 'BURN_FAILED' ? 'fail' : 'burn');
+  const burn = events.find(e => e.type === 'BURN_SUCCEEDED' || e.type === 'BURN_FAILED');
+  if (burn) return line(burn.burner, burn.type === 'BURN_SUCCEEDED' ? 'success' : 'fail');
   const finish = events.find(e => e.type === 'PLAYER_FINISHED_RANK');
   if (finish?.rank === 1) return line(finish.seat, 'head');
   const open = events.find(e => e.type === 'POINT_OPENED');
   if (open) return line(open.seat, 'open');
-  const duel = events.find(e => e.type === 'GOUJI_TRIGGERED');
-  if (duel) return line(duel.attacker, counter ? 'counter' : 'duel', 8);
   const wind = events.find(e => e.type === 'JIE_FENG');
   if (wind) return line(wind.seat, 'wind', 8);
+  const start = events.find(e => e.type === 'BURN_STARTED');
+  if (start) return line(start.burner, 'burn');
+  const duel = events.find(e => e.type === 'GOUJI_TRIGGERED');
+  if (duel) return line(duel.attacker, counter ? 'counter' : 'duel', 8);
   const play = events.find(e => e.type === 'CARDS_PLAYED');
   if (play && seq === 1) return line(play.seat, 'lead');
 }

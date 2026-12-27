@@ -12,6 +12,7 @@ export interface ReplayStep {
   events: PublicGameEvent[];
   lead: boolean;
   auto?: boolean;
+  forcedPass?: true;
 }
 
 export interface ReplaySummary {

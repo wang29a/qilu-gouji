@@ -138,3 +138,51 @@ export function allyCanReceive(state: GameState, seat: SeatIndex, count: number)
   return state.seats.some(s => s.team === state.seats[seat].team && s.seat !== seat &&
     capacity(state, s.seat) >= count && (capacity(state, s.seat) === count || canOpenPoint(state, s.seat)));
 }
+
+// Extra candidates for the master's paired rollouts only. In a scramble a
+// teammate down to their reserved 3 can be trapped by the next enemy.
+// Compare a cheap cover and a stopper with passing, but never move the
+// exposed 3 to our own seat. The queue here is public clockwise order.
+export function rescueOptions(state: GameState, seat: SeatIndex, beating: Card[][]): Card[][] {
+  const { rules, turnSubState: sub } = state;
+  if (!state.luanChanActive || sub.kind !== 'NORMAL_CLOCKWISE' || !beating.length ||
+      !rules.bieSan.enabled || !rules.menPai.enabled || rules.menPai.condition !== 'last_three') return [];
+  const me = state.seats[seat], ally = state.seats[sub.lastPlay.seat];
+  const width = sub.lastPlay.totalCount;
+  if (ally.team !== me.team || ally.hand.length !== 1 || ally.exemptBieSan || ally.finishRank !== null ||
+      !sub.queue.some(s => state.seats[s].team !== me.team && capacity(state, s) >= width) ||
+      isSafe(state, seat, sub.lastPlay.cards)) return [];
+  const safe = beating.find(cards => isSafe(state, seat, cards));
+  if (!me.exemptBieSan && me.hand.length === width + 1) return safe ? [safe] : [];
+  return safe ? [beating[0]!, safe] : [beating[0]!, beating[beating.length - 1]!];
+}
+
+// Ordinary lead generation keeps ranks intact. Also try changing the
+// width to give a short partner a chance, or to shut every enemy out.
+export function teamLeads(state: GameState, seat: SeatIndex, groups: Card[][]): Card[][] {
+  const me = state.seats[seat];
+  const order = getClockwiseActiveSeatsAfter(state, seat);
+  const enemies = order.filter(s => state.seats[s].team !== me.team);
+  const maxEnemy = Math.max(...enemies.map(s => capacity(state, s)));
+  const twos = state.rules.wildcard.twoAsWildcard ? me.hand.filter(c => c.rank === '2') : [];
+  const ordinary = groups.filter(g => g[0]!.weight >= 5 && g[0]!.weight <= 14);
+  const options: Card[][] = [];
+  const widen = (g: Card[], n: number) => [...g, ...twos.slice(0, n - g.length)];
+  // Prefer spending fewer twos. Keep triples, pairs and kickers available
+  // separately in the original options; the simulations decide the cost.
+  const lock = ordinary.filter(g => g.length <= maxEnemy && g.length + twos.length > maxEnemy)
+    .sort((a,b) => b.length - a.length)[0];
+  if (lock) options.push(widen(lock, maxEnemy + 1));
+  for (const partner of order) {
+    if (state.seats[partner].team !== me.team) continue;
+    const n = capacity(state, partner);
+    if (n < 1 || n > 4 || struggled(state, partner, n)) continue;
+    if (enemies.some(s => capacity(state, s) === n && order.indexOf(s) < order.indexOf(partner))) continue;
+    const feed = ordinary.find(g => g[0]!.weight <= 10 && g.length === n) ??
+      ordinary.find(g => g[0]!.weight <= 10 && g.length + twos.length >= n);
+    if (!feed) continue;
+    options.push(feed.length > n ? feed.slice(0, n) : widen(feed, n));
+    break;
+  }
+  return options;
+}

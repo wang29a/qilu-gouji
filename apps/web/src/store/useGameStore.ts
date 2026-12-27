@@ -32,14 +32,16 @@ interface BannerItem {
 
 interface GameStoreState {
   connected: boolean;
+  actionState: 'ready' | 'sending' | 'syncing';
   latencyMs: number | null;
   playerId: string | null;
   nickname: string;
   avatar: number;
   token: string | null;
   rooms: RoomSummary[];
+  enteringRoom: boolean;
   preview?: { roomId: string; preview: RoomPreview | null };
-  inspectRoom: (roomId: string) => void;
+  inspectRoom: (roomId: string | null) => void;
   answerSwap: (id: string, accept: boolean) => void;
   saves: SoloSummary[];
   roomSnapshot: RoomSnapshot | null;
@@ -64,6 +66,7 @@ interface GameStoreState {
   leaveRoom: () => void;
   swapSeat: (targetSeat: SeatIndex) => void;
   fillBots: () => void;
+  releaseBot: (targetSeat: SeatIndex, botId: string) => void;
   setReady: (ready: boolean) => void;
   startNextRound: () => void;
   sendGameAction: (action: GameAction) => void;
@@ -80,11 +83,32 @@ interface GameStoreState {
 
 let wsClient: WsClient | null = null;
 let bannerSeq = 1;
-let pendingActionKey: string | null = null;
 
 function clearedRoom() {
-  pendingActionKey = null;
-  return { preview: undefined, roomSnapshot: null, tableView: null, dealMatchId: null, selectedCardIds: [], banners: [], seatSignal: null, seq: 0 };
+  return { actionState: 'ready' as const, enteringRoom: false, preview: undefined, roomSnapshot: null, tableView: null, dealMatchId: null, selectedCardIds: [], banners: [], seatSignal: null, seq: 0 };
+}
+
+// The waiting room also uses server deadlines. Anchor both kinds of countdown
+// to receipt of the snapshot, including when a player joins halfway through.
+function timedRoom(room: RoomSnapshot, latencyMs: number | null): RoomSnapshot {
+  if (room.serverTimeMs === undefined) return room;
+  const skew = Date.now() - room.serverTimeMs - Math.round((latencyMs ?? 0) / 2);
+  return {
+    ...room,
+    swap: room.swap?.expiresAtMs ? { ...room.swap, expiresAtMs: room.swap.expiresAtMs + skew } : room.swap,
+    seats: room.seats.map(s => s.reservedUntilMs ? { ...s, reservedUntilMs: s.reservedUntilMs + skew } : s),
+  };
+}
+
+// All table clocks, including Pixi and the music cue, use local time. Translate
+// once at receipt so a phone's clock offset doesn't change the turn budget.
+function timedView(msg: Extract<S2CMessage, { type: 'game:view_sync' }>, latencyMs: number | null) {
+  const { view, serverTimeMs } = msg;
+  if (view.deadlineMs === null || serverTimeMs === undefined) return view;
+  const now = Date.now();
+  const skew = now - serverTimeMs - Math.round((latencyMs ?? 0) / 2);
+  if (Math.abs(skew) < 250) return view;
+  return { ...view, deadlineMs: Math.max(now, view.deadlineMs + skew) };
 }
 
 const STORAGE_TOKEN_KEY = 'gouji_guest_token';
@@ -135,12 +159,14 @@ export function turnBanners(events: PublicGameEvent[], view: PlayerTableView): B
 
 export const useGameStore = create<GameStoreState>((set, get) => ({
   connected: false,
+  actionState: 'ready',
   latencyMs: null,
   playerId: null,
   nickname: localStorage.getItem(STORAGE_NICK_KEY) ?? '',
   avatar: savedAvatar(),
   token: localStorage.getItem(STORAGE_TOKEN_KEY),
   rooms: [],
+  enteringRoom: false,
   saves: [],
   roomSnapshot: null,
   tableView: null,
@@ -160,7 +186,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       (msg: S2CMessage) => {
         switch (msg.type) {
           case 'auth:ok':
-            pendingActionKey = null;
+            pending = undefined;
             localStorage.setItem(STORAGE_TOKEN_KEY, msg.token);
             localStorage.setItem(STORAGE_NICK_KEY, msg.nickname);
             localStorage.setItem(STORAGE_AVATAR_KEY, String(msg.avatar ?? 0));
@@ -177,40 +203,51 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             set({ saves: msg.saves });
             break;
           case 'lobby:preview':
-            set({ preview: msg });
+            if (!get().roomSnapshot) set({ preview: msg });
             break;
           case 'lobby:rooms':
             set({ rooms: msg.rooms });
             break;
 
           case 'room:snapshot':
-            if (location.hash.startsWith('#room=')) history.replaceState(history.state, '', location.pathname);
-            set({ roomSnapshot: msg.room, preview: undefined });
+            if (location.hash.startsWith('#room=')) history.replaceState(history.state, '', location.pathname + location.search);
+            set({ roomSnapshot: timedRoom(msg.room, get().latencyMs), preview: undefined, enteringRoom: false });
             break;
 
           case 'room:left':
+            pending = undefined;
+            soundEngine.stopTurn();
             set(clearedRoom());
             break;
 
           case 'game:view_sync': {
-            pendingActionKey = null;
             const validIds = new Set(msg.view.myHand.map((c) => c.id));
             const before = get();
+            if (before.tableView?.matchId === msg.view.matchId && msg.seq < before.seq) {
+              pending = undefined;
+              break;
+            }
             // A reconnect can also have seq 0, but only a fresh deal carries ROUND_STARTED.
             const started = pending?.seq === 0 && pending.events.some(e =>
               e.type === 'ROUND_STARTED' && e.roundNumber === msg.view.roundNumber);
             const dealMatchId = msg.seq === 0 && !msg.view.soloPause?.paused &&
               (started || before.dealMatchId === msg.view.matchId) ? msg.view.matchId : null;
+            // Wait for the matching public ranks before playing either the impact or the voice.
+            const sameMatch = before.tableView?.matchId === msg.view.matchId;
+            const paired = sameMatch && pending?.seq === msg.seq && msg.seq > before.seq;
+            const live = !msg.view.soloPause?.paused && (msg.view.watchSpeed ?? 1) === 1 &&
+              msg.view.phase === 'PLAYING' && !document.hidden;
+            const continuous = paired && msg.seq === before.seq + 1 && live;
+            const finished = paired && msg.view.phase === 'ROUND_END' && before.tableView?.phase === 'PLAYING' &&
+              pending?.events.some(e => e.type === 'ROUND_ENDED');
+            if (!sameMatch || msg.view.soloPause?.paused || (msg.view.watchSpeed ?? 1) !== 1 ||
+                (msg.seq !== before.seq && !continuous)) soundEngine.stopTurn();
             if (started && dealMatchId && dealMatchId !== before.dealMatchId) soundEngine.playDeal();
-            if ((msg.view.watchSpeed ?? 1) === 1 && pending?.seq === msg.seq && msg.seq === before.seq + 1 &&
-                before.tableView?.matchId === msg.view.matchId) {
-              soundEngine.speakTurn(msg.view, msg.seq, pending.events, before.tableView.turnSubState.kind === 'GOUJI_OPPONENT');
+            if (pending && (continuous || finished)) {
+              const counter = before.tableView?.turnSubState.kind === 'GOUJI_OPPONENT';
+              soundEngine.playEvents(pending.events, counter, msg.view);
+              if (continuous) soundEngine.speakTurn(msg.view, msg.seq, pending.events, counter);
             }
-            // Pair events with their own view. Reconnection snapshots and fast-forward
-            // cannot trigger a delayed seat effect or announce a stale play.
-            const continuous = pending?.seq === msg.seq && msg.seq === before.seq + 1 &&
-              before.tableView?.matchId === msg.view.matchId && !msg.view.soloPause?.paused &&
-              (msg.view.watchSpeed ?? 1) === 1 && msg.view.phase === 'PLAYING' && !document.hidden;
             const banners = continuous && pending ? turnBanners(pending.events, msg.view) :
               before.seq === msg.seq && before.tableView?.matchId === msg.view.matchId &&
               !msg.view.soloPause?.paused && (msg.view.watchSpeed ?? 1) === 1 ? before.banners : [];
@@ -229,15 +266,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
               : opening ? msg.view.myHand.filter(c => c.rank === '4').map(c => c.id)
               : finishedTurn || before.tableView?.matchId !== msg.view.matchId
               ? [] : before.selectedCardIds.filter((id) => validIds.has(id));
-            set({ tableView: msg.view, banners, dealMatchId, seq: msg.seq, selectedCardIds: filteredSel });
+            // Seat updates may broadcast the same sequence while a move is in flight.
+            const waiting = before.actionState === 'sending' && sameMatch && before.seq === msg.seq;
+            set({ tableView: timedView(msg, before.latencyMs), banners, dealMatchId, seq: msg.seq,
+              actionState: waiting ? 'sending' : 'ready', selectedCardIds: filteredSel });
             break;
           }
 
           case 'game:events': {
             const view = get().tableView;
-            const nextTurn = view?.phase === 'PLAYING' && !view.soloPause?.paused && msg.seq === get().seq + 1;
+            // "直接结算" skips intermediate views. Only the final result may bridge a gap.
+            const nextTurn = view?.phase === 'PLAYING' && !view.soloPause?.paused && !document.hidden &&
+              (msg.seq === get().seq + 1 || (view.watchSpeed === 'finish' && msg.events.some(e => e.type === 'ROUND_ENDED')));
             pending = msg.seq === 0 || nextTurn ? msg : undefined;
-            if (view) soundEngine.playEvents(msg.events, view.turnSubState.kind === 'GOUJI_OPPONENT');
             break;
           }
 
@@ -261,13 +302,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           }
 
           case 'error':
-            pendingActionKey = null;
             if (msg.code === 'SESSION_REPLACED') {
               wsClient?.disconnect();
-              set({ connected: false, latencyMs: null, errorMsg: msg.message });
+              set({ connected: false, actionState: 'syncing', latencyMs: null, errorMsg: msg.message });
               break;
             }
-            set({ errorMsg: msg.message });
+            set({ errorMsg: msg.message, enteringRoom: false, ...(get().actionState === 'sending' && { actionState: 'ready' as const }) });
             setTimeout(() => {
               if (get().errorMsg === msg.message) set({ errorMsg: null });
             }, 3500);
@@ -276,8 +316,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       },
       (connected) => {
         pending = undefined;
-        if (!connected) pendingActionKey = null;
-        set({ connected, ...(!connected && { banners: [], latencyMs: null }) });
+        if (!connected) {
+          soundEngine.stopTurn();
+        }
+        set({ connected, ...(!connected && { banners: [], latencyMs: null, enteringRoom: false, preview: undefined,
+          actionState: get().tableView ? 'syncing' as const : 'ready' as const }) });
         if (connected) {
           wsClient?.pingNow();
           const { nickname, token, avatar } = get();
@@ -289,7 +332,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     );
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && get().connected) {
+        if (document.hidden) pending = undefined;
+        else if (get().connected) {
           wsClient?.pingNow();
         }
       });
@@ -307,21 +351,26 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   refreshRooms: () => wsClient?.send({ type: 'lobby:list_rooms' }),
 
   createRoom: (name, presetId, customOverrides, botLevel, botTurnSeconds, seriesMode, solo, privateRoom) => {
-    wsClient?.send({
+    if (get().enteringRoom) return;
+    if (wsClient?.send({
       type: 'lobby:create_room',
       name,
       presetId,
       botLevel,
       botTurnSeconds, seriesMode, solo, privateRoom,
       customOverrides: customOverrides as Extract<C2SMessage, { type: 'lobby:create_room' }>['customOverrides'],
-    });
+    })) set({ enteringRoom: true, errorMsg: null });
   },
 
   saveExit: () => {
     const v = get().tableView;
     if (v?.canSave) wsClient?.send({ type: 'room:save_exit', matchId: v.matchId });
   },
-  resume: roomId => wsClient?.send({ type: 'lobby:resume', roomId }),
+  resume: roomId => {
+    if (!get().enteringRoom && wsClient?.send({ type: 'lobby:resume', roomId })) {
+      set({ enteringRoom: true, errorMsg: null });
+    }
+  },
   deleteSave: roomId => wsClient?.send({ type: 'lobby:delete_save', roomId }),
   setWatchSpeed: speed => {
     const v = get().tableView;
@@ -329,12 +378,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   inspectRoom: roomId => {
-    set({ preview: undefined, errorMsg: null });
+    set(roomId ? { preview: undefined, errorMsg: null } : { preview: undefined });
     wsClient?.send({ type: 'lobby:preview', roomId });
   },
   answerSwap: (id, accept) => wsClient?.send({ type: 'room:answer_swap', id, accept }),
   joinRoom: (roomId, preferredSeat) => {
-    wsClient?.send({ type: 'lobby:join_room', roomId, preferredSeat });
+    if (!get().enteringRoom && wsClient?.send({ type: 'lobby:join_room', roomId, preferredSeat })) {
+      set({ enteringRoom: true, errorMsg: null });
+    }
   },
 
   leaveRoom: () => wsClient?.send({ type: 'room:leave' }),
@@ -342,23 +393,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   swapSeat: (targetSeat) => wsClient?.send({ type: 'room:swap_seat', targetSeat }),
 
   fillBots: () => wsClient?.send({ type: 'room:fill_bots' }),
+  releaseBot: (targetSeat, botId) => wsClient?.send({ type: 'room:release_bot', targetSeat, botId }),
 
   setReady: (ready) => wsClient?.send({ type: 'room:ready', ready }),
 
   startNextRound: () => wsClient?.send({ type: 'room:start_next_round' }),
 
   sendGameAction: (action) => {
-    const { tableView, seq } = get();
-    if (!tableView || tableView.soloPause?.paused) return;
-    const key = `${tableView.matchId}:${seq}`;
-    if (pendingActionKey === key) return;
-    pendingActionKey = key;
-    wsClient?.send({
+    const { tableView, seq, connected, actionState } = get();
+    if (!connected || actionState !== 'ready' || !tableView || tableView.soloPause?.paused) return;
+    const sent = wsClient?.send({
       type: 'game:action',
       matchId: tableView.matchId,
       expectedSeq: seq,
       action,
     });
+    if (sent) set({ actionState: 'sending', errorMsg: null });
   },
 
   toggleTrustee: (enabled) => wsClient?.send({ type: 'game:toggle_trustee', enabled }),
@@ -381,16 +431,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }, 2200);
   },
 
-  toggleCardSelection: (cardId) =>
-    set((s) => ({
-      selectedCardIds: s.selectedCardIds.includes(cardId)
-        ? s.selectedCardIds.filter((id) => id !== cardId)
-        : [...s.selectedCardIds, cardId],
-    })),
+  toggleCardSelection: (cardId) => {
+    const { selectedCardIds, setSelectedCardIds } = get();
+    setSelectedCardIds(selectedCardIds.includes(cardId)
+      ? selectedCardIds.filter(id => id !== cardId)
+      : [...selectedCardIds, cardId]);
+  },
 
-  setSelectedCardIds: (ids) => set({ selectedCardIds: ids }),
+  setSelectedCardIds: (ids) => {
+    const { actionState, tableView } = get();
+    if (actionState === 'ready' && !tableView?.soloPause?.paused) set({ selectedCardIds: ids });
+  },
 
-  clearSelection: () => set({ selectedCardIds: [] }),
+  clearSelection: () => get().setSelectedCardIds([]),
 
   clearError: () => set({ errorMsg: null }),
 

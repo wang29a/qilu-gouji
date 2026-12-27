@@ -1,14 +1,17 @@
-import { canForfeitPoint, parsePlay, returnableCards, returnTributeIssue, suggestedTribute } from '@gouji/engine';
+import { canForfeitPoint, returnTributeIssue, suggestedTribute } from '@gouji/engine';
 import type { PlayerTableView } from '@gouji/shared';
 import { useEffect } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
-import { nextSuggestion, selectionIssue, suggestedPlays } from '../ActionBar/decision.js';
+import { hintCards, returnCountFor, selectionIssue } from '../ActionBar/decision.js';
+import { groupCards } from '../Hand/HandRows.js';
+import { quickGouji } from '../Hand/quickFollow.js';
 
 interface TableShortcutOptions {
   view: PlayerTableView | null;
   reading: boolean;
   onToggleLedger?: () => void;
   onUndo?: () => void;
+  onPushUndo?: (ids: number[]) => void;
 }
 
 /**
@@ -20,16 +23,22 @@ interface TableShortcutOptions {
  * - Z: Undo last selection (Renew table)
  * - Enter: Submit current valid selection when focus is not on a button/input
  */
-export function useTableShortcuts({ view, reading, onToggleLedger, onUndo }: TableShortcutOptions) {
+export function useTableShortcuts({ view, reading, onToggleLedger, onUndo, onPushUndo }: TableShortcutOptions) {
   useEffect(() => {
     if (!view || reading) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
 
+      // Holding Enter or P must not commit a second turn. Stop the browser's
+      // repeated native click on the focused action button as well.
+      if (e.repeat) {
+        if (tag === 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+        return;
+      }
       const key = e.key.toLowerCase();
       const openDialog = document.querySelector('dialog[open]');
       const openPopover = document.querySelector(':popover-open');
@@ -49,6 +58,12 @@ export function useTableShortcuts({ view, reading, onToggleLedger, onUndo }: Tab
       if (me.finishRank !== null) return;
 
       const store = useGameStore.getState();
+      if (!store.connected || store.actionState !== 'ready' || view !== store.tableView) return;
+      const select = (ids: number[]) => {
+        if (ids.length === store.selectedCardIds.length && ids.every(id => store.selectedCardIds.includes(id))) return;
+        onPushUndo?.(store.selectedCardIds);
+        store.setSelectedCardIds(ids);
+      };
       const allowed = new Set(view.allowedActions);
       const isMyTurn = allowed.size > 0;
       const opening = isMyTurn && view.turnSubState.mustPlayFour;
@@ -61,32 +76,17 @@ export function useTableShortcuts({ view, reading, onToggleLedger, onUndo }: Tab
 
       if (key === 'h' && isMyTurn && !opening) {
         e.preventDefault();
-        if (view.phase === 'TRIBUTING') {
-          store.setSelectedCardIds(suggestedTribute(view).map((c) => c.id));
-          return;
-        }
-        if (view.phase === 'RETURNING_TRIB') {
-          const need = view.pendingTributes.reduce(
-            (n, t) => (t.toSeat === view.viewerSeat ? n + t.count - t.returnedCount : n),
-            0
-          );
-          const asc = returnableCards(view.myHand, view.rules, me.exemptBieSan);
-          store.setSelectedCardIds(asc.slice(0, need).map((c) => c.id));
-          return;
-        }
-        const suggestions = suggestedPlays(view);
-        const idSet = new Set(store.selectedCardIds);
-        const picked = view.myHand.filter((c) => idSet.has(c.id));
-        const next = nextSuggestion(suggestions, picked);
-        if (next) store.setSelectedCardIds(next.map((c) => c.id));
+        const ids = new Set(store.selectedCardIds);
+        const next = hintCards(view, view.myHand.filter(c => ids.has(c.id)));
+        if (next) select(next.map(c => c.id));
         return;
       }
 
       if (key === 'g' && view.phase === 'PLAYING' && !opening && (allowed.has('PLAY_CARDS') || allowed.has('BURN_PLAY'))) {
-        const cards = suggestedPlays(view).find((group) => parsePlay(group, view.rules)?.isGouji);
+        const cards = quickGouji(view, groupCards(view.myHand));
         if (cards?.length) {
           e.preventDefault();
-          store.setSelectedCardIds(cards.map((c) => c.id));
+          select(cards.map(c => c.id));
         }
         return;
       }
@@ -110,10 +110,7 @@ export function useTableShortcuts({ view, reading, onToggleLedger, onUndo }: Tab
           return;
         }
         if (allowed.has('RETURN_TRIBUTE')) {
-          const need = view.pendingTributes.reduce(
-            (n, t) => (t.toSeat === view.viewerSeat ? n + t.count - t.returnedCount : n),
-            0
-          );
+          const need = returnCountFor(view);
           if (picked.length === need && !returnTributeIssue(view.myHand, picked, view.rules, me.exemptBieSan)) {
             e.preventDefault();
             store.sendGameAction({ type: 'RETURN_TRIBUTE', cardIds: store.selectedCardIds });
@@ -137,5 +134,5 @@ export function useTableShortcuts({ view, reading, onToggleLedger, onUndo }: Tab
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [view, reading, onToggleLedger, onUndo]);
+  }, [view, reading, onToggleLedger, onUndo, onPushUndo]);
 }

@@ -1,7 +1,7 @@
 import { createDeckForMode, createMatchState, projectStateForSeat } from '@gouji/engine';
 import { PRESET_SHANDONG_BIESAN as rules, type Rank } from '@gouji/shared';
 import { expect, it } from 'vitest';
-import { burnActionLabel, goujiLabel, idleSelectionPrompt, selectionLabel, showPointLabels, tableName } from '../src/components/Table/tableLabels.js';
+import { burnActionLabel, goujiLabel, handPrompt, idleSelectionPrompt, selectionLabel, showPointLabels, tableName } from '../src/components/Table/tableLabels.js';
 
 function table() {
   const { state } = createMatchState({
@@ -90,4 +90,18 @@ it('未选牌时区分普通跟牌、允许过牌与强制特殊状态', () => {
   expect(idleSelectionPrompt({ ...v, phase: 'TRIBUTING', allowedActions: ['SUBMIT_TRIBUTE'] })).toBe('请选进贡牌');
   expect(idleSelectionPrompt({ ...v, phase: 'RETURNING_TRIB', allowedActions: ['RETURN_TRIBUTE'] })).toBe('请选还贡牌');
   expect(idleSelectionPrompt({ ...v, allowedActions: [] })).toBeNull();
+});
+
+it('牌桌操作区只显示当前一手的牌型、领牌义务或自己的待付贡牌数', () => {
+  const v = table();
+  v.turnSubState = { ...v.turnSubState, kind: 'LEAD', actor: 0, mustPlayFour: false, mustHangJoker: false };
+  v.allowedActions = ['PLAY_CARDS'];
+  expect(handPrompt(v, [])).toBe('你领牌');
+  expect(handPrompt(v, take('Q', 3))).toBe('Q×3 · 够级');
+  v.pendingTributes = [
+    { fromSeat: 1, toSeat: 0, count: 2, submittedCount: 2, returnedCount: 1, reason: 'LUO' },
+    { fromSeat: 0, toSeat: 2, count: 3, submittedCount: 1, returnedCount: 0, reason: 'DIAN' },
+  ];
+  expect(handPrompt({ ...v, phase: 'TRIBUTING', allowedActions: ['SUBMIT_TRIBUTE'] }, take('2', 1))).toBe('进贡 1/2 张');
+  expect(handPrompt({ ...v, phase: 'RETURNING_TRIB', allowedActions: ['RETURN_TRIBUTE'] }, [])).toBe('还贡 0/1 张');
 });

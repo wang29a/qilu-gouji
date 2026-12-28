@@ -3,7 +3,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 import { Avatar } from '../Avatar.js';
-import { tableName } from './tableLabels.js';
+import { tableName } from '@gouji/table/tableLabels';
 import { SpectatorHand } from '../Hand/HandRows.js';
 
 export function SpectatorBar({ view }: { view: PlayerTableView }) {

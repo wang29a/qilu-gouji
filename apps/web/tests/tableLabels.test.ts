@@ -1,7 +1,7 @@
 import { createDeckForMode, createMatchState, projectStateForSeat } from '@gouji/engine';
 import { PRESET_SHANDONG_BIESAN as rules, type Rank } from '@gouji/shared';
 import { expect, it } from 'vitest';
-import { burnActionLabel, goujiLabel, handPrompt, idleSelectionPrompt, selectionLabel, showPointLabels, tableName } from '../src/components/Table/tableLabels.js';
+import { burnActionLabel, goujiLabel, handPrompt, idleSelectionPrompt, selectionLabel, showPointLabels, tableName } from '@gouji/table/tableLabels';
 
 function table() {
   const { state } = createMatchState({

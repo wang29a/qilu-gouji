@@ -1,0 +1,210 @@
+{
+  "hardware": "Apple M5",
+  "gameSHA256": "392af44ef72b0549f2ee0a27d11414fa7d7d837958bad93fad0a1cdffcb5dff6",
+  "swiftSHA256": "b3cbfd84f19a0c1d2c401d347c1eda257518ebeba52320d8ab3a4bf584a2dea0",
+  "target": [
+    2200,
+    1300
+  ],
+  "order": [
+    [
+      "swift",
+      "rust"
+    ],
+    [
+      "rust",
+      "swift"
+    ]
+  ],
+  "eventsPerRun": 341,
+  "swift": {
+    "deal": {
+      "dispatchMs": {
+        "n": 240,
+        "median": 0.316,
+        "p95": 0.452,
+        "maximum": 1.155
+      },
+      "renderMs": {
+        "n": 240,
+        "median": 12.622,
+        "p95": 14.876,
+        "maximum": 17.829
+      },
+      "combinedMs": {
+        "n": 240,
+        "median": 12.951,
+        "p95": 15.305,
+        "maximum": 18.23
+      }
+    },
+    "pick": {
+      "dispatchMs": {
+        "n": 144,
+        "median": 0.579,
+        "p95": 0.719,
+        "maximum": 1.265
+      },
+      "renderMs": {
+        "n": 144,
+        "median": 12.282,
+        "p95": 12.629,
+        "maximum": 16.575
+      },
+      "combinedMs": {
+        "n": 144,
+        "median": 12.847,
+        "p95": 13.363,
+        "maximum": 17.429
+      }
+    },
+    "drag": {
+      "dispatchMs": {
+        "n": 112,
+        "median": 0.574,
+        "p95": 0.645,
+        "maximum": 1.372
+      },
+      "renderMs": {
+        "n": 112,
+        "median": 12.158,
+        "p95": 12.46,
+        "maximum": 12.788
+      },
+      "combinedMs": {
+        "n": 112,
+        "median": 12.746,
+        "p95": 13.128,
+        "maximum": 13.838
+      }
+    },
+    "live": {
+      "mib": {
+        "n": 10,
+        "median": 159.39,
+        "p95": 160.31,
+        "maximum": 160.31
+      },
+      "counts": [
+        60,
+        59,
+        60,
+        60,
+        60,
+        60,
+        58,
+        59,
+        60,
+        60
+      ],
+      "hidden": 0,
+      "firstMs": {
+        "n": 10,
+        "median": 11.935,
+        "p95": 21.179,
+        "maximum": 21.179
+      },
+      "gapMs": {
+        "n": 586,
+        "median": 16.691,
+        "p95": 18.238,
+        "maximum": 33.56
+      }
+    }
+  },
+  "rust": {
+    "deal": {
+      "dispatchMs": {
+        "n": 240,
+        "median": 0.477,
+        "p95": 1.161,
+        "maximum": 3.665
+      },
+      "renderMs": {
+        "n": 240,
+        "median": 1.403,
+        "p95": 6.424,
+        "maximum": 11.669
+      },
+      "combinedMs": {
+        "n": 240,
+        "median": 1.943,
+        "p95": 6.9,
+        "maximum": 12.399
+      }
+    },
+    "pick": {
+      "dispatchMs": {
+        "n": 144,
+        "median": 0.946,
+        "p95": 1.81,
+        "maximum": 2.994
+      },
+      "renderMs": {
+        "n": 144,
+        "median": 2.976,
+        "p95": 10.319,
+        "maximum": 14.209
+      },
+      "combinedMs": {
+        "n": 144,
+        "median": 4.319,
+        "p95": 11.136,
+        "maximum": 15.382
+      }
+    },
+    "drag": {
+      "dispatchMs": {
+        "n": 112,
+        "median": 1.173,
+        "p95": 1.594,
+        "maximum": 2.723
+      },
+      "renderMs": {
+        "n": 112,
+        "median": 2.747,
+        "p95": 7.618,
+        "maximum": 12.232
+      },
+      "combinedMs": {
+        "n": 112,
+        "median": 4.034,
+        "p95": 8.68,
+        "maximum": 14.233
+      }
+    },
+    "live": {
+      "mib": {
+        "n": 10,
+        "median": 174.535,
+        "p95": 179.09,
+        "maximum": 179.09
+      },
+      "counts": [
+        60,
+        60,
+        60,
+        60,
+        60,
+        60,
+        60,
+        60,
+        60,
+        60
+      ],
+      "hidden": 0,
+      "firstMs": {
+        "n": 10,
+        "median": 4.525,
+        "p95": 5.634,
+        "maximum": 5.634
+      },
+      "gapMs": {
+        "n": 590,
+        "median": 16.725,
+        "p95": 18.131,
+        "maximum": 18.883
+      }
+    }
+  }
+}

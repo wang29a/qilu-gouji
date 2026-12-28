@@ -1,0 +1,150 @@
+import AVFoundation
+// macOS services only. There is no NSView painter or WebView in this app.
+import AppKit
+import JavaScriptCore
+
+private var script: JSContext!
+private var assets: URL!
+private let mixer = TurnMixer()
+private var music: AVAudioPlayer?
+private var voice: AVAudioPlayer?
+private var song = ""
+private var restore: DispatchWorkItem?
+
+@_cdecl("qilu_open")
+public func openGame(_ path: UnsafePointer<CChar>) -> Bool {
+  assets = URL(fileURLWithPath: String(cString: path), isDirectory: true)
+  script = JSContext()
+  guard
+    let code = try? String(contentsOf: assets.appendingPathComponent("game.js"), encoding: .utf8)
+  else { return false }
+  script.evaluateScript(code)
+  return script.exception == nil
+}
+
+@_cdecl("qilu_call")
+public func callGame(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>? {
+  autoreleasepool {
+    let result = script.objectForKeyedSubscript("Qilu")?.invokeMethod(
+      "dispatch", withArguments: [String(cString: request)])
+    if let error = script.exception {
+      NSLog("Qilu.dispatch %@", error.toString() ?? "failed")
+      script.exception = nil
+      return nil
+    }
+    guard let json = result?.toString() else { return nil }
+    return strdup(json)
+  }
+}
+
+@_cdecl("qilu_audio")
+public func audio(_ name: UnsafePointer<CChar>, _ stop: Bool, _ mix: UnsafePointer<CChar>?) {
+  if stop {
+    restore?.cancel()
+    voice?.stop()
+    voice = nil
+  }
+  let next = stop ? "" : String(cString: name)
+  if next != song {
+    music?.stop()
+    music = nil
+    song = next
+    if !song.isEmpty {
+      music = try? AVAudioPlayer(contentsOf: assets.appendingPathComponent(song + ".mp3"))
+      music?.numberOfLoops = -1
+      music?.volume = 0.16
+      music?.play()
+    }
+  }
+  if let mix, let parts = try? JSONSerialization.jsonObject(with: Data(String(cString: mix).utf8)) as? [[Any]],
+    let wav = mixer.mix(parts, assets: assets)
+  {
+    voice = try? AVAudioPlayer(data: wav)
+    voice?.play()
+    restore?.cancel()
+    music?.setVolume(0.064, fadeDuration: 0.035)
+    let work = DispatchWorkItem { music?.setVolume(0.16, fadeDuration: 0.15) }
+    restore = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + (voice?.duration ?? 0) + 0.09, execute: work)
+  }
+}
+
+private let space = CGColorSpace(name: CGColorSpace.sRGB)!
+
+// Returned pixels and JSON strings are transferred to Rust and released with free().
+@_cdecl("qilu_bitmap")
+public func bitmap(
+  _ key: UnsafePointer<CChar>, _ size: Double, _ limit: Double, _ bold: Bool,
+  _ width: UnsafeMutablePointer<Int32>, _ height: UnsafeMutablePointer<Int32>
+) -> UnsafeMutableRawPointer? {
+  autoreleasepool {
+    let value = String(cString: key)
+    var image: CGImage?
+    var attrs: [NSAttributedString.Key: Any] = [:]
+    var measured = CGSize.zero
+    let w: Int
+    let h: Int
+    if size > 0 {
+      let weight: NSFont.Weight = bold ? .semibold : .regular
+      func label(_ pt: Double) -> NSFont {
+        NSFont(name: bold ? "STSongti-SC-Bold" : "STSongti-SC-Regular", size: pt)
+          ?? NSFont.systemFont(ofSize: pt, weight: weight)
+      }
+      attrs = [.font: label(size), .foregroundColor: NSColor.white]
+      measured = (value as NSString).size(withAttributes: attrs)
+      if measured.width > limit && limit > 0 {
+        attrs[.font] = label(size * limit / measured.width)
+        measured = (value as NSString).size(withAttributes: attrs)
+      }
+      w = Int(ceil(measured.width)) + 4
+      h = Int(ceil(measured.height)) + 4
+    } else {
+      guard
+        let src = CGImageSourceCreateWithURL(assets.appendingPathComponent(value) as CFURL, nil),
+        let picture = CGImageSourceCreateImageAtIndex(src, 0, nil)
+      else { return nil }
+      image = picture
+      w = picture.width
+      h = picture.height
+    }
+    guard w > 0, h > 0, w <= 8192, h <= 8192, let data = calloc(w * h, 4) else { return nil }
+    guard
+      let ctx = CGContext(
+        data: data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else {
+      free(data)
+      return nil
+    }
+    if let image {
+      ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+    } else {
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+      (value as NSString).draw(at: CGPoint(x: 2, y: 2), withAttributes: attrs)
+      NSGraphicsContext.restoreGraphicsState()
+    }
+    width.pointee = Int32(w)
+    height.pointee = Int32(h)
+    return data
+  }
+}
+
+@_cdecl("qilu_png")
+public func png(_ path: UnsafePointer<CChar>, _ bytes: UnsafeRawPointer, _ w: Int32, _ h: Int32)
+  -> Bool
+{
+  let data = Data(bytes: bytes, count: Int(w * h * 4))
+  guard let provider = CGDataProvider(data: data as CFData),
+    let image = CGImage(
+      width: Int(w), height: Int(h), bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: Int(w) * 4,
+      space: space,
+      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue).union(
+        .byteOrder32Little),
+      provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+    let dest = CGImageDestinationCreateWithURL(
+      URL(fileURLWithPath: String(cString: path)) as CFURL, "public.png" as CFString, 1, nil)
+  else { return false }
+  CGImageDestinationAddImage(dest, image, nil)
+  return CGImageDestinationFinalize(dest)
+}

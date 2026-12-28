@@ -12,7 +12,7 @@ import { ThemeProvider } from '../components/ThemeSwitch.js';
 import { burnStory } from '../preview/story.js';
 import '../preview/story.css';
 import { turnBanners, useGameStore } from '../store/useGameStore.js';
-import { tableFixture } from './tableFixture.js';
+import { tableFixture } from '@gouji/table/tableFixture';
 import '../index.css';
 import '../large.css';
 import '../daylight.css';

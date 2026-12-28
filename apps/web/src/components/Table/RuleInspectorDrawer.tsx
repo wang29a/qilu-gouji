@@ -18,7 +18,7 @@ import { Dialog } from '../Dialog.js';
 import { describeCards } from '../Replay/review.js';
 import { GoujiGuide } from '../Rules/GoujiGuide.js';
 import { useLedger } from '../ThemeSwitch.js';
-import { tableName } from './tableLabels.js';
+import { tableName } from '@gouji/table/tableLabels';
 
 export type DrawerTab = 'rules' | 'ledger' | 'signals';
 

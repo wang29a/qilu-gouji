@@ -4,34 +4,40 @@
 
 <h1 align="center">齐鲁够级 (Qilu Gouji)</h1>
 
-<p align="center">六人联机 · 离线单机 · 五种地方规则 · 四档 AI · 逐手复盘</p>
+<p align="center">网页六人联机 · macOS 离线单机 · 五种地方规则 · 四档 AI · 逐手复盘</p>
 
 <p align="center">
-  <a href="#独立单机版">单机版预览</a> · <a href="./apps/native/README.md">单机版构建与安装</a> · <a href="#网页版快速开始">网页版快速开始</a>
+  <a href="#rust-与-metal-单机版">Rust 单机版</a> · <a href="./apps/rust-mac/README.md">单机版构建与安装</a> · <a href="#网页版快速开始">网页版快速开始</a>
 </p>
 
 <p align="center">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-amber.svg" alt="License: MIT"></a>
+  <a href="./apps/rust-mac/"><img src="https://img.shields.io/badge/Rust-Metal-865332.svg" alt="Rust + Metal"></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.8-3178C6.svg" alt="TypeScript 5.8"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D22-339933.svg" alt="Node.js ≥ 22"></a>
 </p>
 
-![齐鲁风物牌桌试玩，玩家选中三张 Q 跟上三张 J](./docs/images/table.webp)
+![Rust 单机版实机画面，明湖春晓牌桌上选中三张 Q 跟三张 J](./docs/images/metal-table.webp)
 
-## 独立单机版
+## Rust 与 Metal 单机版
 
-在 Mac、Windows、安卓手机或 iPhone 上，点「快速开局」就能和五位 AI 打牌。单机版无需联网，进度自动保存在当前设备。打到一半退出，下次打开点「继续比赛」就能接着打。
+在 Mac 上打开「齐鲁够级 Metal」，点「快速开局」就能和五位 AI 打牌。对局和存档都在本机完成，断网也能继续。想换个打法，结算后打开「逐手复盘」，点「我的决策」定位到出牌前，再选「从此重打」。退出练习后，原比分和下一局的进贡关系保持不变。
 
-想试试上一局换个打法会怎样？结算后打开「逐手复盘」，用「我的决策」找到当时的手牌，点「从此重打」。退出重打后会回到原战报，比分和下一局的进贡关系都不变。
+Rust 通过 winit 处理窗口和输入，通过 wgpu 在 Metal 上绘制牌桌。游戏规则、AI 和手牌交互与网页版共享，单机版通过 macOS 自带的 JavaScriptCore 在本地运行这些逻辑。
 
-<p align="center">
-  <a href="./docs/images/native-portrait.webp"><img src="./docs/images/native-portrait.webp" width="21%" alt="单机版竖屏夜景，牌桌中央是三张 J"></a>
-  <a href="./docs/images/native-review.webp"><img src="./docs/images/native-review.webp" width="73%" alt="单机版横屏复盘，定位到第 12 手后可从此重打"></a>
-</p>
+在支持 Metal 的 macOS 13 及以上系统上，按[构建说明](./apps/rust-mac/README.md#如何构建)准备工具，在仓库根目录执行以下命令。
 
-仓库提供[四个平台的源码和构建说明](./apps/native/README.md#从源码构建)。构建后可在 `apps/native/dist/` 找到 macOS 应用压缩包、Windows 可执行文件、安卓测试 APK 或需要自行签名的 iPhone 工程。
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @gouji/rust-mac package
+open "apps/rust-mac/dist/齐鲁够级 Metal.app"
+```
+
+构建脚本同时生成适用于当前 Mac 架构的 ZIP，使用本地临时签名。详见[操作与存档说明](./apps/rust-mac/README.md)和 [M5 性能对照](./apps/rust-mac/PERFORMANCE.md)。
 
 ## 网页版快速开始
+
+![网页版牌桌，玩家选中三张 Q 跟上三张 J](./docs/images/table.webp)
 
 需要 Node.js 22+ 和 pnpm 10+。在项目根目录运行以下命令。
 

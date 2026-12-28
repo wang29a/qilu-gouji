@@ -1,14 +1,14 @@
 import { InkWord } from './calligraphy.js';
 import { InkSweep } from './InkSweep.js';
 import { useMotion } from '../ThemeSwitch.js';
-import { inkWords, seatInk } from './ink.js';
+import { inkWords, seatInk } from '@gouji/table/ink';
 import { BotMark } from '../BotMark.js';
 import { RANK_LABELS, type PlayerTableView, type PublicSeatState } from '@gouji/shared';
 import { ArrowUp, Crosshair, Shield, Swords, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 import { TrickHistory } from './TrickHistory.js';
-import { turnCue, goujiLabel, showPointLabels, tableName } from './tableLabels.js';
+import { turnCue, goujiLabel, showPointLabels, tableName } from '@gouji/table/tableLabels';
 import { useTableMotion } from './useTableMotion.js';
 import { TableSurface, EmptyTrick } from './TableSurface.js';
 import { TableScenery } from './TableScenery.js';

@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import calls from '../src/assets/audio/calls.json';
 import passTimes from '../src/assets/audio/pass.json';
 import voices from '../src/assets/audio/voices.json';
-import { LANDING_CONTACT, landing } from '../src/experimental/motion.js';
+import { LANDING_CONTACT, landing } from '@gouji/table/motion';
 import { SoundEngine } from '../src/audio/soundEngine.js';
 
 afterEach(() => vi.unstubAllGlobals());

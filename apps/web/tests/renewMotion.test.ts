@@ -1,10 +1,10 @@
 import { applyAction, chooseBotAction, createDeckForMode, createMatchState, projectStateForSeat, type SeatInput } from '@gouji/engine';
 import { PRESET_SHANDONG_BIESAN as rules, type SeatIndex } from '@gouji/shared';
 import { expect, it } from 'vitest';
-import { trickCardLabel } from '../src/components/Table/tableLabels.js';
-import { marksFor } from '../src/components/Table/ink.js';
-import { landing, springLift } from '../src/experimental/motion.js';
-import { tableCues } from '../src/experimental/tableCues.js';
+import { trickCardLabel } from '@gouji/table/tableLabels';
+import { marksFor } from '@gouji/table/ink';
+import { landing, springLift } from '@gouji/table/motion';
+import { tableCues } from '@gouji/table/tableCues';
 import { burnStory } from '../src/preview/story.js';
 
 it('手牌的回弹不依赖帧率，快速反向也能静止在原位', () => {

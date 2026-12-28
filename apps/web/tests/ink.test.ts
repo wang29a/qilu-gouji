@@ -2,8 +2,8 @@ import { expect, it } from 'vitest';
 import { projectStateForSeat } from '@gouji/engine';
 import type { ReplayView } from '@gouji/shared';
 import { burnStory } from '../src/preview/story.js';
-import { marksFor, seatInk } from '../src/components/Table/ink.js';
-import { selectionLabel } from '../src/components/Table/tableLabels.js';
+import { marksFor, seatInk } from '@gouji/table/ink';
+import { selectionLabel } from '@gouji/table/tableLabels';
 import { portraitIndex, portraits } from '../src/components/Hand/court.js';
 import { keyMoment } from '../src/components/Replay/review.js';
 

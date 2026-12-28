@@ -1,0 +1,17 @@
+{
+  "name": "@gouji/rust-mac",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "node menus.mjs",
+    "package": "bash package.sh",
+    "verify": "bash bench/verify.sh"
+  },
+  "dependencies": {
+    "@gouji/engine": "workspace:*",
+    "@gouji/shared": "workspace:*",
+    "@gouji/table": "workspace:*"
+  }
+}

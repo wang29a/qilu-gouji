@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {"noEmit": true},
+  "include": ["menus.ts", "src/**/*.ts", "tests/**/*.ts"]
+}

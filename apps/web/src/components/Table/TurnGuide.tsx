@@ -1,5 +1,5 @@
 import type { PlayerTableView } from '@gouji/shared';
-import { turnCue } from './tableLabels.js';
+import { turnCue } from '@gouji/table/tableLabels';
 
 export function TurnGuide({ view, event }: {
   view: PlayerTableView;

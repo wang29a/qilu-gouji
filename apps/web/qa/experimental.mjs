@@ -99,6 +99,9 @@ async function verifyZeroTableOverlaps(context, url, screenshot) {
     await waitExpReady(p);
     await p.waitForTimeout(200);
 
+    await click(p, '菜单');
+    assert.equal((await p.locator('.exp-formal-link').innerText()).trim(), '正式桌·初局');
+    await click(p, '返回牌桌');
     const measureState = async selectedCount => {
       const data = await p.evaluate(() => {
         const boxes = window.__expTable.inspectLayoutBoxes();
@@ -132,12 +135,12 @@ async function verifyZeroTableOverlaps(context, url, screenshot) {
           vw: innerWidth,
           dx: document.body.scrollWidth - innerWidth,
           dy: document.body.scrollHeight - innerHeight,
-          switchText: document.querySelector('.exp-formal-link')?.textContent?.trim() ?? '',
+          buttons: document.querySelectorAll('.exp-tools button').length,
         };
       });
 
       assert.ok(data.dx <= 1 && data.dy <= 1, `${vp.width}x${vp.height} sel=${selectedCount} 溢出 dx=${data.dx} dy=${data.dy}`);
-      assert.equal(data.switchText, '正式桌·初局', `${vp.width}x${vp.height} 固定牌例切桌标签不符: ${data.switchText}`);
+      assert.equal(data.buttons, 2, '焕新牌桌只保留声音和菜单入口');
       if (data.sessionBox && data.prefBox) {
         assert.ok(
           data.sessionBox.x >= -0.5 && data.sessionBox.x + data.sessionBox.width <= data.vw + 0.5,
@@ -456,6 +459,7 @@ async function verifyGesturesAndControls(context, url) {
   await p.evaluate(() => window.qaStore.getState().clearSelection());
 
   // 重发牌 button starts deal animation & tapping canvas cancels it immediately
+  await click(p, '菜单');
   await p.locator('[aria-label="重发牌"]').click();
   await p.waitForTimeout(100);
   const dealingStarted = await p.evaluate(() => window.__expTable.dealing);
@@ -743,6 +747,7 @@ async function recordRealtimeCanvasVideo(context, url, basePathNoExt, opts = {})
   }, isDesktop ? 4_800_000 : 3_200_000);
 
   // 1. Minghu 6-deck 48-card opening deal in real time
+  await click(p, '菜单');
   await p.locator('[aria-label="重发牌"]').click();
   await p.waitForTimeout(1650);
 
@@ -773,6 +778,7 @@ async function recordRealtimeCanvasVideo(context, url, basePathNoExt, opts = {})
     document.documentElement.dataset.surface = 'lacquer';
   });
   await p.waitForTimeout(450);
+  await click(p, '菜单');
   await p.locator('[aria-label="重发牌"]').click();
   await p.waitForTimeout(1650);
 
@@ -972,11 +978,17 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   await click(live, '快速开局');
   await waitExpReady(live);
   assert.equal(await live.evaluate(() => window.__expTable.webglLost()), false, '实验桌 WebGL 上下文丢失');
+  await click(live, '暂停');
+  await live.getByRole('dialog', { name: '牌局暂停' }).waitFor();
+  await live.waitForTimeout(300);
+  await screenshot(live, 'renew-pause');
   const liveSwitchLabel = await live.locator('.exp-formal-link').innerText();
   assert.equal(liveSwitchLabel.trim(), '正式桌·续局', `实盘切桌标签不符: ${liveSwitchLabel}`);
   await live.locator('.exp-latency').waitFor({ timeout: 5000 });
   const latencyText = (await live.locator('.exp-latency').innerText()).trim();
   assert.match(latencyText, /^\d+ms$/, `实盘服务器延迟显示异常: ${latencyText}`);
+  await click(live, '重发牌');
+  await live.waitForFunction(() => window.__expTable.dealing && !window.qaStore.getState().tableView.soloPause.paused);
   await playSoloRound(live);
   await live.locator('.round-report .report-body').waitFor();
   await click(live, '本局复盘');
@@ -1080,6 +1092,7 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   await waitExpReady(dual);
   assert.equal(await dual.evaluate(() => window.__expTable.webglLost()), false, '首页焕新牌桌 WebGL 异常');
   checkSeatRoles(await dual.evaluate(() => window.__expTable.inspectLayoutBoxes().seats), '首页焕新开局');
+  await dual.locator('.exp-menu-trigger').click();
   await dual.locator('.exp-formal-link', { hasText: '经典桌' }).click();
   await dual.waitForSelector('.hand-rack [data-card]');
   assert.equal(await dual.evaluate(() => document.documentElement.dataset.edition), 'classic', '局内热切经典桌失败');
@@ -1087,6 +1100,7 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   await waitExpReady(dual);
   assert.equal(await dual.evaluate(() => document.documentElement.dataset.edition), 'renew', '局内热切回焕新桌失败');
   checkSeatRoles(await dual.evaluate(() => window.__expTable.inspectLayoutBoxes().seats), '经典切回焕新');
+  if (await button(dual, '继续对局').isVisible()) await click(dual, '继续对局');
   await playSoloRound(dual);
   await dual.locator('.round-report .report-body').waitFor();
   const renewReportAvatarClip = await dual.evaluate(() => {
@@ -1236,6 +1250,7 @@ export async function experimental({ context, url, screenshot, save, dir }) {
           await screenshot(p, `exp-${theme}-${width}`);
         }
         if (decks === 6 && theme === 'minghu' && (width === 320 || width === 390 || width === 844)) {
+          await click(p, '菜单');
           const mobileLinks = await p.evaluate(() => {
             const pick = sel => {
               const r = document.querySelector(sel)?.getBoundingClientRect();
@@ -1259,6 +1274,7 @@ export async function experimental({ context, url, screenshot, save, dir }) {
             mobileLinks.redeal.w >= 24 && mobileLinks.redeal.h >= 24,
             `${width}x${height} 重发牌入口不可见: ${JSON.stringify(mobileLinks.redeal)}`
           );
+          await click(p, '返回牌桌');
           await screenshot(p, `exp-six-${width}`);
         }
       }
@@ -1336,17 +1352,21 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   checkSeatRoles(await p.evaluate(() => window.__expTable.inspectLayoutBoxes().seats), '出牌后');
 
   // Surface & simple toggle check
+  await click(p, '菜单');
   await p.getByRole('button', { name: '场景与动效' }).click();
   await click(p, '漆案');
   await click(p, '简洁');
   await p.keyboard.press('Escape');
+  await click(p, '返回牌桌');
   assert.equal(await p.evaluate(() => window.__expTable.surface), 'lacquer');
   assert.equal(await p.evaluate(() => window.__expTable.motion), false);
+  await click(p, '菜单');
   await p.getByRole('button', { name: '场景与动效' }).click();
   await click(p, '临水');
   await click(p, '完整');
   await p.keyboard.press('Escape');
 
+  await click(p, '返回牌桌');
   // Counter-burn mobile & desktop duel screenshots, top-bar non-crowding & zero-404 in-place switch check
   const failed404s = [];
   const onResp = res => { if (res.status() === 404) failed404s.push(res.url()); };
@@ -1354,8 +1374,10 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   await p.goto(url + 'experimental.html?story=counter#6');
   await waitExpReady(p);
   await p.waitForTimeout(180);
+  await click(p, '菜单');
   const storySwitchLabel = await p.locator('.exp-formal-link').innerText();
   assert.equal(storySwitchLabel.trim(), '正式桌·同帧', `牌例故事切桌标签不符: ${storySwitchLabel}`);
+  await click(p, '返回牌桌');
   const topBarAudit = await p.evaluate(() => {
     const items = [...document.querySelectorAll('.exp-tools :is(.table-session, .table-preferences) > :is(button, a, .story-controls)')]
       .map(el => ({ text: el.textContent?.trim() ?? '', r: el.getBoundingClientRect() }))
@@ -1378,6 +1400,7 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   await screenshot(p, 'exp-counter-390');
 
   // Click 正式桌·同帧 -> must switch in-place without 404 -> click 焕新桌 back
+  await click(p, '菜单');
   await p.locator('.exp-formal-link').click();
   await p.locator('.felt-table .trick-cards').waitFor({ timeout: 5000 });
   assert.deepEqual(failed404s, [], `固定牌例切桌触发 404: ${failed404s.join(', ')}`);
@@ -1399,6 +1422,7 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   await p.keyboard.press('m');
   await p.waitForTimeout(120);
   assert.equal(await p.locator('.rule-drawer').count(), 0, '牌记默认关闭时快捷键 M 不应打开牌记抽屉');
+  await click(p, '菜单');
   await p.locator('.rules-link').click();
   await p.locator('.rule-drawer').waitFor({ timeout: 4000 });
   assert.equal(
@@ -1410,6 +1434,7 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   await p.waitForSelector('.rule-drawer', { state: 'detached' });
 
   // Unlock 牌记 via 5-tap secret door on 齐鲁风光 inside 场景与动效 -> verify top-bar, M shortcut, 15 cells, Quick Signals & re-hide
+  await click(p, '菜单');
   await p.getByRole('button', { name: '场景与动效' }).click();
   const menuTextBefore = await p.locator('.scene-menu').innerText();
   assert.ok(!menuTextBefore.includes('牌记'), `默认状态下设置菜单不应露出牌记开关: ${menuTextBefore}`);
@@ -1419,6 +1444,7 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   await p.locator('.scene-menu [aria-label="牌记调试"]').waitFor({ state: 'visible', timeout: 4000 });
   await p.keyboard.press('Escape');
   await p.locator('.ledger-link').waitFor({ state: 'visible', timeout: 4000 });
+  await click(p, '返回牌桌');
   await p.keyboard.press('m');
   await p.locator('.rule-drawer .ledger-grid').first().waitFor({ timeout: 4000 });
   const ledgerCells = await p.locator('.rule-drawer .ledger-cell').count();
@@ -1432,10 +1458,12 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   await p.locator('.rule-drawer .ledger-hide-btn').click();
   await p.waitForSelector('.rule-drawer', { state: 'detached' });
   assert.equal(await p.locator('.ledger-link').count(), 0, '点击隐藏牌记·账本后顶栏牌记按钮应重新隐藏');
+  await click(p, '菜单');
   await p.getByRole('button', { name: '场景与动效' }).click();
   const menuTextAfter = await p.locator('.scene-menu').innerText();
   assert.ok(!menuTextAfter.includes('牌记'), `重新隐藏后设置菜单不应再露出牌记开关: ${menuTextAfter}`);
   await p.keyboard.press('Escape');
+  await click(p, '返回牌桌');
   await p.keyboard.press('h');
   await p.waitForTimeout(140);
   const hintSel = await p.evaluate(() => window.qaStore.getState().selectedCardIds.length);

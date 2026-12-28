@@ -2,9 +2,9 @@ import { canForfeitPoint, returnTributeIssue, suggestedTribute } from '@gouji/en
 import type { PlayerTableView } from '@gouji/shared';
 import { useEffect } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
-import { hintCards, returnCountFor, selectionIssue } from '../ActionBar/decision.js';
+import { hintCards, returnCountFor, selectionIssue } from '@gouji/table/decision';
 import { groupCards } from '../Hand/HandRows.js';
-import { quickGouji } from '../Hand/quickFollow.js';
+import { quickGouji } from '@gouji/table/quickFollow';
 
 interface TableShortcutOptions {
   view: PlayerTableView | null;

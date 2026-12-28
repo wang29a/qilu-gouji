@@ -6,7 +6,7 @@
 
 ## 1. 总体架构与技术栈
 
-网页版和独立单机版共用 TypeScript 规则引擎与四档 AI。联机时由服务端裁决并向各座位发送可见信息。单机时由设备执行整局计算，在本机保存进度。
+网页版和 macOS 单机版共用 TypeScript 规则引擎与四档 AI。联机时由服务端裁决并向各座位发送可见信息。单机时由设备执行整局计算，在本机保存进度。
 
 ```mermaid
 flowchart TB
@@ -18,12 +18,14 @@ flowchart TB
     Audio["soundEngine / speech · 三态动态配乐与报牌台词"]
   end
 
-  subgraph Native["apps/native (macOS · iOS · Windows · Android)"]
+  subgraph Mac["apps/rust-mac · macOS 单机版"]
     Solo["本地对局 · AI 调度 · 复盘重打"]
-    Host["原生窗口 · 输入 · 绘制 · 声音"]
+    Host["Rust · winit 窗口、输入和存档"]
+    Bridge["Swift · JavaScriptCore、图片、字体和声音"]
     Save[("solo.json · 本机存档")]
-    Host <--> Solo
-    Solo --> Save
+    Host <--> Bridge
+    Bridge <--> Solo
+    Host --> Save
   end
 
   subgraph Server["apps/server (Fastify 5 + ws + node:sqlite)"]
@@ -34,10 +36,16 @@ flowchart TB
 
   subgraph Packages["共享同构核心包"]
     Shared["packages/shared (Zod 协议 Schema · RuleConfig · 五大预设 · Replay 类型)"]
+    Board["packages/table · 布局、交互、出牌轨迹、报读"]
+    Renderer["packages/table-render · Rust wgpu 绘制"]
     Engine["packages/engine (确定性够级状态机 · 视野脱敏网关 · 四档联邦 AI)"]
   end
 
   Web <-->|"WebSocket (/ws) & REST (/api/replays)"| Server
+  Web --> Board
+  Solo --> Board
+  Board --> Engine
+  Host --> Renderer
   Web --> Shared
   Web --> Engine
   Solo --> Engine
@@ -53,9 +61,11 @@ flowchart TB
 | **核心引擎层 (`@gouji/engine`)** | 纯 TypeScript 确定性 FSM + `Vitest` | 零外部 I/O；`applyAction(state, seat, action) => { state, events }`、`projectStateForSeat` 座位视野脱敏、`chooseBotAction` 四档零作弊 AI |
 | **权威服务端 (`@gouji/server`)** | `Fastify 5` + `ws` + `node:sqlite` | 游客令牌会话、6 座房间编排、按座位单播脱敏视图、思考计时与断线托管、多局赛制、单人存档与观战倍速、`ReplayRecorder` 牌谱落盘与 `/api/replays` 查询 |
 | **Web 客户端 (`@gouji/web`)** | `React 19` + `Tailwind CSS 4` + `Zustand` + `Framer Motion` | 牌友大厅、建房规则定制、六边形联邦态势牌桌、纵向按点数叠牌架、独立规则页（`/rules.html`）、大牌面预览页（`/large.html`）、牌谱复盘台与 Web Audio 动态音频系统 |
-| **独立单机版 (`@gouji/native`)** | Swift + JavaScriptCore、C# + Jint、Java + QuickJS | 本地六人牌局、触控与键盘操作、自动存档、逐手复盘和重打 |
+| **macOS 单机版 (`@gouji/rust-mac`)** | Rust、winit、wgpu、Metal、Swift、JavaScriptCore | 本地六人牌局、鼠标与键盘操作、自动存档、逐手复盘和重打 |
 
-单机版在构建时把引擎和对局逻辑打包为 `game.js`，并从网页素材导出本地纹理与声音。运行时，平台代码把输入事件交给游戏逻辑，按返回的绘制指令更新画面。单机版与网页焕新版共用 `tableLayout.ts` 和 `handPresentation.ts`，用同一副固定手牌检验横竖屏布局、跟牌提示和触控区域。
+[单机版](../apps/rust-mac/README.md)在构建时把对局逻辑和菜单打包为 `game.js`，从网页素材导出本地纹理与声音。运行时，winit 收集窗口事件和输入，Rust 调用 Swift 桥接层，在 JavaScriptCore 中执行对局逻辑。Rust 读取返回的绘制指令，交给[绘制库](../packages/table-render/src/lib.rs)按图层顺序提交到 Metal。存档由 Rust 先写临时文件再替换，Swift 负责图片解码、文字栅格化和音频播放。
+
+网页和单机版从 [@gouji/table](../packages/table/src/) 读取牌桌布局、选牌逻辑、跟牌提示和出牌轨迹。网页用 PixiJS 绘制，两端使用同一条曲线计算扑克牌的飞行与落桌回弹。根目录的 `pnpm qa:table` 会在 Mac 上重新构建两端，将网页选牌坐标传给 Metal 程序，并核对四副、六副两种牌例出牌后的每张手牌。
 
 单机牌谱记录本局起始状态和引擎接受的操作。复盘时，`review.ts` 按原顺序重放操作，每隔 16 步缓存一次局面。玩家选择「从此重打」后，练习过程不写入原存档，退出时仍能按原战报继续下一局。
 
@@ -74,6 +84,8 @@ qilu-gouji/
 │   ├── ai-strategy.md               # 四档 AI 策略演进与换边基准测试报告
 │   └── minghu-background.md         # 国风场景原画设计说明
 ├── packages/
+│   ├── table/                       # Web 与独立单机版共用的 TS 牌桌逻辑
+│   ├── table-render/                # Rust 绘制库与 WGSL 着色器
 │   ├── shared/
 │   │   └── src/
 │   │       ├── card.ts              # 4副/6副卡牌编码、点数权重与排序
@@ -108,13 +120,12 @@ qilu-gouji/
 │       ├── scripts/                 # 规则审计、档位对比与换边平衡性评测脚本
 │       └── tests/                   # 引擎核心规则、烧牌组合、进贡上限、残局与连局单测
 └── apps/
-    ├── native/
-    │   ├── prepare.mjs              # 打包共享逻辑，导出本地纹理和音频
-    │   ├── src/                     # 对局、输入、绘制、动效、声音及复盘
-    │   ├── apple/                   # macOS 和 iOS
-    │   ├── windows/                 # Windows x64
-    │   ├── android/                 # Android
-    │   └── tests/                   # 单机逻辑、跨端一致性和平台运行检查
+    ├── rust-mac/                    # winit 窗口、Metal 设备与 macOS 服务
+    │   ├── package.sh               # 导出资源、编译并签名封装应用
+    │   ├── src/                     # Rust 窗口与宿主、TypeScript 对局和复盘
+    │   ├── Mac.swift                # JavaScriptCore、图片、字体和声音服务
+    │   ├── bench/                   # 性能采样、AppKit 对照和安装包验收
+    │   └── tests/                   # 单机逻辑与两端一致性测试
     ├── server/
     │   ├── src/
     │   │   ├── index.ts             # Fastify HTTP (/health, /api/presets, /api/replays) + /ws
@@ -218,7 +229,7 @@ pnpm test
 pnpm build
 ```
 
-`pnpm typecheck` 和 `pnpm test` 包含单机版的 TypeScript 代码与测试。GitHub Actions 通过 `pnpm build` 检查单机逻辑能否打包，无需平台 SDK。生成安装包还需执行 `pnpm --filter @gouji/native prepare-assets` 导出素材，再按[单机版构建说明](../apps/native/README.md#从源码构建)选择目标平台。
+`pnpm typecheck` 和 `pnpm test` 覆盖单机版 TypeScript 代码。`pnpm build` 打包网页与单机游戏逻辑。GitHub Actions 的 macOS 任务另行编译 Rust 客户端、Swift 桥接库和测试用 AppKit 对照程序。完整打包与离屏验证需要在支持 Metal 的 Mac 上按[单机版说明](../apps/rust-mac/README.md#如何构建)运行。
 
 ### 服务端环境变量 (`apps/server`)
 

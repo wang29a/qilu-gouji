@@ -3,7 +3,7 @@
 import { RANK_DISPLAY, type Rank, type Suit } from '@gouji/shared';
 import { Texture } from 'pixi.js';
 import { calligraphyGlyphs } from '../components/Table/calligraphy.js';
-import { inkWords, type Ink } from '../components/Table/ink.js';
+import { inkWords, type Ink } from '@gouji/table/ink';
 
 import playersUrl from '../assets/players.webp?url';
 import playersScenesUrl from '../assets/players-scenes.webp?url';

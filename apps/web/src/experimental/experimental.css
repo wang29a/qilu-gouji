@@ -1164,3 +1164,72 @@
     display: none !important;
   }
 }
+
+/* The round is read-only. All secondary table tools live in the dialog. */
+.exp-tools .exp-round {
+  display: block;
+  padding: 6px 15px;
+  max-width: 28vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--hud-ink);
+  font: 700 13px/18px var(--exp-serif);
+}
+.exp-pause {
+  width: min(510px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: clamp(16px, 3vw, 30px);
+  background: radial-gradient(ellipse at 48% 10%, #fffdf3, #f6ecd6 90%);
+  border: 1px solid #bf9857;
+  outline: 1px solid #caa264a6;
+  outline-offset: -7px;
+  border-radius: 10px;
+  box-shadow: 0 18px 65px #04171955;
+  font: 600 15px/1.45 var(--exp-serif);
+  color: #163c38;
+  text-align: center;
+}
+.exp-pause h2 { font-size: 26px; letter-spacing: .12em; font-weight: 800; }
+.exp-pause h2::before, .exp-pause h2::after {
+  content: ""; display: inline-block; width: 12%; height: 1px; margin: 0 16px 8px;
+  background: linear-gradient(to right, transparent, #ab7e3f);
+}
+.exp-pause h2::after { transform: scaleX(-1); }
+.exp-pause > p { font-size: 14px; color: #78582a; margin: 5px auto; }
+.exp-pause > .exp-online { color: #973726; }
+.exp-pause-grid, .exp-pause footer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid #cbb58d;
+  margin-top: 14px;
+}
+.exp-pause-grid > button, .exp-pause footer > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  border: 1px solid #c6a771;
+  border-radius: 6px;
+  color: #153c38;
+  background: #fffaec;
+  font: inherit;
+}
+.exp-pause button.theme-icon::after { content: attr(aria-label); }
+.exp-pause footer { grid-template-columns: 2fr 3fr; }
+.exp-pause footer .exp-continue { background: #125348; color: #fff6de; font-size: 17px; }
+.exp-pause-grid > button:hover, .exp-pause footer > button:hover { filter: brightness(.95); }
+.exp-pause-links { margin-top: 16px; display: flex; gap: 16px; align-items: center; justify-content: center; }
+.exp-pause-links > :is(button,a) { display: inline-flex; align-items: center; min-height: 30px; color: #81551c; font-size: 14px; text-decoration: underline; text-underline-offset: 4px; }
+.exp-pause-grid :is(.scene-menu,#audio-settings):popover-open { inset: 0; margin: auto; max-height: calc(100dvh - 12px); }
+@media (max-width: 400px), (max-height: 520px) {
+  .exp-pause { font-size: 13px; padding: 16px; }
+  .exp-pause-grid { gap: 6px; }
+  .exp-pause-grid > button { gap: 4px; min-height: 38px; }
+}

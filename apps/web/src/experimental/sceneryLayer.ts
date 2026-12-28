@@ -1,3 +1,4 @@
+import { combatEase, combatOpacity } from '@gouji/table/motion';
 import { Landscape } from './landscape.js';
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import {
@@ -174,7 +175,7 @@ export class PixiSceneryLayer {
 
   setCombatFocus(active: boolean, endgame = false) {
     this.endgame = endgame;
-    this.targetCombatDim = active ? 0.20 : endgame ? 0.085 : 0;
+    this.targetCombatDim = combatOpacity(active, endgame);
   }
 
   setTurnCalm(isMyTurn: boolean) {
@@ -532,7 +533,7 @@ export class PixiSceneryLayer {
     }
 
     const prevDim = this.combatDim;
-    const dimLerp = this.motion ? 1 - Math.exp(-8 * dt) : 1;
+    const dimLerp = this.motion ? combatEase(dt) : 1;
     this.combatDim += (this.targetCombatDim - this.combatDim) * dimLerp;
     if (Math.abs(this.combatDim - prevDim) > 0.002) {
       this.drawVignette();

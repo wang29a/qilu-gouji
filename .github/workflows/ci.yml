@@ -36,3 +36,20 @@ jobs:
 
       - name: Build production bundles
         run: pnpm build
+
+  metal:
+    name: Rust & Swift (macOS)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/rust-mac
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check formatting
+        run: |
+          cargo fmt --check
+          cargo fmt --manifest-path ../../packages/table-render/Cargo.toml --check
+      - name: Build Metal client and Swift bridge
+        run: cargo build --locked
+      - name: Compile AppKit benchmark
+        run: bash bench/reference.sh

@@ -1,4 +1,4 @@
-import { inkWords, type Ink } from './ink.js';
+import { inkWords, type Ink } from '@gouji/table/ink';
 
 // Original filled brush contours on 100-unit squares. Keep the counters open at
 // seat size. Reuse 烧 in five words without asking the OS for a particular font.

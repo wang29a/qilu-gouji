@@ -24,7 +24,7 @@ importers:
         specifier: ^3.0.9
         version: 3.2.7(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16)
 
-  apps/native:
+  apps/rust-mac:
     dependencies:
       '@gouji/engine':
         specifier: workspace:*
@@ -32,6 +32,9 @@ importers:
       '@gouji/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@gouji/table':
+        specifier: workspace:*
+        version: link:../../packages/table
 
   apps/server:
     dependencies:
@@ -78,6 +81,9 @@ importers:
       '@gouji/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@gouji/table':
+        specifier: workspace:*
+        version: link:../../packages/table
       framer-motion:
         specifier: ^12.4.10
         version: 12.43.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -131,6 +137,15 @@ importers:
       zod:
         specifier: ^3.24.2
         version: 3.25.76
+
+  packages/table:
+    dependencies:
+      '@gouji/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@gouji/shared':
+        specifier: workspace:*
+        version: link:../shared
 
 packages:
 

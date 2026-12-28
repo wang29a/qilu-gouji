@@ -3,7 +3,7 @@ import {
   type GameState,
 } from '@gouji/engine';
 import { teamNet, type Card, type GameAction, type ReplayStep, type ReplayView, type SeatIndex } from '@gouji/shared';
-import { suggestedPlays } from '../ActionBar/decision.js';
+import { suggestedPlays } from '@gouji/table/decision';
 import { analyzeMasterDecision } from './advisor.js';
 import { describeCards, highlight } from './review.js';
 

@@ -8,7 +8,7 @@ import {
   intersectSegmentCards,
   smartTapSelection,
   type HandCardBox,
-} from '../src/experimental/handInteraction.js';
+} from '@gouji/table/handInteraction';
 
 const mkCard = (id: number, rank: Rank): Card => ({ id, rank, suit: rank === 'BJ' || rank === 'SJ' ? null : 'S' });
 

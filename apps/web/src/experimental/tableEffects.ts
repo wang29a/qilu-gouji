@@ -1,7 +1,7 @@
 import { RANK_LABELS } from '@gouji/shared';
 import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import { getCardBackTexture, getPetalMoteTexture, getSoftGlowTexture, getWaterStreakTexture } from './pixiAssets.js';
-import type { TableCue } from './tableCues.js';
+import type { TableCue } from '@gouji/table/tableCues';
 import type { TableMetrics } from './tableLayers.js';
 import { makeGesture } from './gestures.js';
 

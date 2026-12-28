@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { applyAction, projectStateForSeat } from '@gouji/engine';
-import { turnCue } from '../src/components/Table/tableLabels.js';
-import { nextSuggestion, selectionIssue, suggestedPlays } from '../src/components/ActionBar/decision.js';
+import { turnCue } from '@gouji/table/tableLabels';
+import { nextSuggestion, selectionIssue, suggestedPlays } from '@gouji/table/decision';
 import { burnStory } from '../src/preview/story.js';
 
 const story = burnStory('success').map(({ state }) => projectStateForSeat(state, 0, null));

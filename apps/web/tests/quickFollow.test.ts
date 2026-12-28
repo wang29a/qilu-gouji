@@ -1,9 +1,9 @@
 import { applyAction, chooseBotAction, createDeckForMode, createMatchState, projectStateForSeat } from '@gouji/engine';
 import { PRESET_SHANDONG_BIESAN, RULE_PRESETS, type Rank } from '@gouji/shared';
 import { expect, it } from 'vitest';
-import { quickFollows, quickGouji } from '../src/components/Hand/quickFollow.js';
+import { quickFollows, quickGouji } from '@gouji/table/quickFollow';
 import { groupCards } from '../src/components/Hand/HandRows.js';
-import { hintCards, selectionIssue } from '../src/components/ActionBar/decision.js';
+import { hintCards, selectionIssue } from '@gouji/table/decision';
 
 it('selects just enough natural cards when following three jacks', () => {
   const { state } = createMatchState({

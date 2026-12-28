@@ -11,7 +11,7 @@ import {
   type GameState,
 } from '@gouji/engine';
 import type { GameAction, PlayerTableView, ReplayStep, SeatIndex } from '@gouji/shared';
-import { suggestedPlays } from '../ActionBar/decision.js';
+import { suggestedPlays } from '@gouji/table/decision';
 import { outcome, type Daily, type Goal } from './daily.js';
 import { advance, type Branch } from './practice.js';
 import { describeCards } from './review.js';

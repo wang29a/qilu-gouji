@@ -1,11 +1,11 @@
 import { TableEffects } from './tableEffects.js';
-import { tableCues } from './tableCues.js';
+import { tableCues } from '@gouji/table/tableCues';
 import { canForfeitPoint } from '@gouji/engine';
 import type { PlayerTableView } from '@gouji/shared';
 import { Application } from 'pixi.js';
 import { useEffect, useRef } from 'react';
 import { groupCards } from '../components/Hand/HandRows.js';
-import { quickFollows } from '../components/Hand/quickFollow.js';
+import { quickFollows } from '@gouji/table/quickFollow';
 import { computeFreshBannerId } from '../components/Table/HexTableHUD.js';
 import { useMotion } from '../components/ThemeSwitch.js';
 import { useGameStore } from '../store/useGameStore.js';
@@ -15,7 +15,7 @@ import {
   hitTestHandCard,
   smartTapSelection,
   type ExposedCardBox,
-} from './handInteraction.js';
+} from '@gouji/table/handInteraction';
 import { ensurePixiAssets, type SceneId } from './pixiAssets.js';
 import { PixiSceneryLayer } from './sceneryLayer.js';
 import {

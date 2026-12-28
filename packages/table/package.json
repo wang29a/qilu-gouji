@@ -1,0 +1,15 @@
+{
+  "name": "@gouji/table",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { "./*": "./src/*.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gouji/engine": "workspace:*",
+    "@gouji/shared": "workspace:*"
+  }
+}

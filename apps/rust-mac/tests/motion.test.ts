@@ -1,0 +1,189 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Table } from '../src/index.js';
+import type { Insets, Op } from '../src/paint.js';
+import { viewFor } from '../src/match.js';
+
+const face = (op: Op) => op[0] === 1 && op[5].startsWith('card');
+const has = (ops: Op[], name: string) => ops.some((op) => op[5] === name);
+
+function screen(w = 1220, h = 760, edges: Insets = [0, 0, 0, 0], save = '') {
+  vi.spyOn(Math, 'random').mockReturnValue(0.000000001);
+  const table = new Table();
+  let time = 100;
+  function send(type: string, x = 0, y = 0) {
+    return table.event(type, w, h, x, y, save, edges, time);
+  }
+  send('load');
+  function tap(key: string) {
+    const { targets, scale } = table.board;
+    const t = targets.find((t) => t.key === key)!;
+    const x = (t.x + t.w / 2) * scale,
+      y = (t.y + t.h / 2) * scale;
+    expect(table.board.hit(x, y)).toBe(key);
+    send('down', x, y);
+    return send('up', x, y);
+  }
+  function frame(ms: number) {
+    time += ms;
+    const result = send('frame');
+    expect(result.repaintOnly).toBe(true);
+    expect(result.save).toBeUndefined();
+    expect(result.sound).toBe('');
+    return result;
+  }
+  return { table, tap, send, frame };
+}
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('原生全屏和触控', () => {
+  it.each([
+    [2608, 1200, [144, 0, 0, 60]],
+    [2608, 1200, [0, 0, 147, 60]],
+    [1200, 2608, [0, 144, 0, 60]],
+    [2400, 1080, [0, 0, 0, 0]],
+    [1080, 2520, [0, 102, 0, 48]],
+    [2176, 1812, [0, 68, 0, 56]],
+    [1812, 2176, [68, 0, 0, 56]],
+    [932, 430, [59, 0, 59, 21]],
+    [390, 844, [0, 47, 0, 34]],
+    [568, 320, [22, 0, 0, 16]],
+  ] as [number, number, Insets][])('画布铺满 %i × %i，按钮和手牌避开安全区 %j', (w, h, edges) => {
+    const [l, t, r, bt] = edges;
+    const { table, tap } = screen(w - l - r, h - t - bt, edges);
+    for (const action of ['', 'options', 'back', 'start', 'scene', 'paused']) {
+      if (action) tap(action);
+      const { ops, scale, targets } = table.board;
+      const [, x, y, bw, bh] = ops[0];
+      expect(x * scale + l).toBeLessThan(0.001);
+      expect(y * scale + t).toBeLessThan(0.001);
+      expect((x + bw) * scale + l).toBeGreaterThan(w - 0.001);
+      expect((y + bh) * scale + t).toBeGreaterThan(h - 0.001);
+      for (const target of targets) {
+        expect(target.x * scale).toBeGreaterThanOrEqual(-0.001);
+        expect(target.y * scale).toBeGreaterThanOrEqual(-0.001);
+        expect((target.x + target.w) * scale).toBeLessThanOrEqual(w - l - r + 0.001);
+        expect((target.y + target.h) * scale).toBeLessThanOrEqual(h - t - bt + 0.001);
+      }
+    }
+  });
+});
+
+describe('原生牌局的动画和逻辑使用不同的时钟', () => {
+  it('发牌先飞向各座再逐张入手，静置只动山水，不推进 AI，不写盘', () => {
+    const { table, tap, frame } = screen();
+    const started = tap('start');
+    expect(started.ops.filter(face)).toHaveLength(0);
+    const before = JSON.stringify(table.model.match);
+    const during = frame(317);
+    expect(during.redraw).toBe(16);
+    expect(has(during.ops, 'back.png')).toBe(true);
+    expect(during.ops.filter(face).length).toBeGreaterThan(0);
+    expect(during.ops.filter(face).length).toBeLessThan(table.board.handBoxes.length);
+    expect(frame(850).redraw).toBe(16);
+    const done = frame(240);
+    expect(done.ops.filter(face).length).toBe(table.board.handBoxes.length);
+    expect(done.redraw).toBeGreaterThan(16);
+    const idle = frame(7777);
+    expect(idle.ops).not.toEqual(done.ops);
+    expect(idle.ops.filter(face)).toEqual(done.ops.filter(face));
+    expect(JSON.stringify(table.model.match)).toBe(before);
+  });
+  it('点击跳过发牌，抬牌中途可退选，重启续局不重播', () => {
+    const { table, tap, frame, send } = screen();
+    const saved = tap('start').save;
+    const c = table.board.handBoxes.find((c) => !c.locked)!;
+    const position = (ops: Op[]) => ops.filter(face)[c.order][2];
+    const x = c.visibleX * table.board.scale,
+      y = c.visibleY * table.board.scale;
+    send('down', x, y);
+    send('up', x, y);
+    const mid = frame(26);
+    expect(has(mid.ops, 'back.png')).toBe(false);
+    expect(position(mid.ops)).toBeLessThan(c.y);
+    expect(position(mid.ops)).toBeGreaterThan(c.y - table.board.metrics!.lift);
+    tap('clear');
+    expect(position(frame(0).ops)).toBeCloseTo(position(mid.ops));
+    expect(position(frame(250).ops)).toBeCloseTo(c.y);
+    const dealtCount = table.board.handBoxes.length;
+    tap('paused');
+    expect(frame(5).redraw).toBe(0);
+    const resumed = screen(390, 844, [0, 0, 0, 0], saved);
+    expect(resumed.tap('resume').ops.filter(face)).toHaveLength(dealtCount);
+    expect(resumed.frame(200).redraw).toBeGreaterThan(16);
+    expect(resumed.send('suspend').redraw).toBe(0);
+  });
+  it('出牌从本人手牌位置起飞，余牌收拢，转屏后只画落点', () => {
+    const { table, tap, send, frame } = screen();
+    tap('start');
+    frame(1200);
+    for (let i = 0; i < 100 && !viewFor(table.model.match!).allowedActions.length; i++) {
+      send('tick');
+      frame(440);
+    }
+    tap('hint');
+    frame(320);
+    const source = table.board.handBoxes.find((c) => table.model.selected.has(c.id))!;
+    const locked = JSON.stringify(table.model.match);
+    tap('play');
+    const played = frame(1);
+    const trick = table.board.trick!;
+    expect(trick.seat).toBe(0);
+    const tex = table.board.ops[trick.start][5];
+    expect(
+      played.ops.some(
+        (op) => op[5] === tex && op[0] === 1 &&
+          Math.abs(op[1] + op[3] / 2 - source.x - source.width / 2) < 9 &&
+          Math.abs(op[2] + op[4] / 2 - source.y - source.height / 2) < 9 &&
+          op[6] > 0 && op[6] < 0.03
+      )
+    ).toBe(true);
+    expect(JSON.stringify(table.model.match)).not.toBe(locked);
+    const moving = frame(90);
+    expect(moving.ops.filter(face)).not.toEqual(table.board.ops.filter(face));
+    const rotated = table.event('resize', 390, 844);
+    expect(rotated.ops.filter(face)).toEqual(table.board.ops.filter(face));
+  });
+  it('关闭动画后使用静态帧，设置可持久化', () => {
+    const { tap } = screen();
+    tap('options');
+    const f = tap('motion').save!;
+    const other = screen(390, 844, [0, 0, 0, 0], f);
+    expect(other.table.model.motion).toBe(false);
+    const first = other.tap('start');
+    expect(first.redraw).toBe(0);
+    expect(first.ops.filter(face).length).toBe(other.table.board.handBoxes.length);
+    expect(other.frame(123).ops).toEqual(first.ops);
+  });
+  it('加速整局可收牌、走科、进还贡，动画结束后仍能直接下一局', () => {
+    const { table, tap, send, frame } = screen();
+    tap('start');
+    frame(1100);
+    tap('auto');
+    let swept = false,
+      rank = false,
+      transfer = false;
+    for (let i = 0; i < 900 && !table.model.match!.state.settlement; i++) {
+      const prev = table.board.trick;
+      send('tick');
+      const moving = frame(158);
+      if (prev && !table.board.trick && table.board.dialogStart < 0) {
+        swept ||= moving.ops.filter(face).length > table.board.handBoxes.length;
+      }
+      rank ||= has(moving.ops, 'stamp-head.png') || has(moving.ops, '头科');
+      frame(840);
+    }
+    expect(table.model.match!.state.settlement).toBeTruthy();
+    expect(swept && rank).toBe(true);
+    tap('next');
+    frame(1200);
+    tap('auto');
+    for (let i = 0; i < 65 && table.model.match!.state.phase !== 'PLAYING'; i++) {
+      send('tick');
+      transfer ||= has(frame(200).ops, 'back.png');
+      frame(400);
+    }
+    expect(transfer).toBe(true);
+  });
+});

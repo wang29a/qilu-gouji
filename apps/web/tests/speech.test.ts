@@ -1,6 +1,6 @@
 import { ALL_RANKS_ASC, type Rank, type PlayerTableView } from '@gouji/shared';
 import { expect, it } from 'vitest';
-import { cardCall, reaction, recordedCall } from '../src/audio/speech.js';
+import { cardCall, reaction, recordedCall } from '@gouji/table/speech';
 import calls from '../src/assets/audio/calls.json';
 import voices from '../src/assets/audio/voices.json';
 

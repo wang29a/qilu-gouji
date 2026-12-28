@@ -1,7 +1,7 @@
 import { canForfeitPoint, returnTributeIssue, suggestedTribute } from '@gouji/engine';
 import type { PlayerTableView } from '@gouji/shared';
-import { burnActionLabel } from '../Table/tableLabels.js';
-import { hintCards, returnCountFor, selectionIssue, suggestedPlays } from './decision.js';
+import { burnActionLabel } from '@gouji/table/tableLabels';
+import { hintCards, returnCountFor, selectionIssue, suggestedPlays } from '@gouji/table/decision';
 import { useEffect, useMemo, useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 

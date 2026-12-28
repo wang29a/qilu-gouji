@@ -1,7 +1,7 @@
 import { AudioLines, Layers, MessageCircle, Mic2, Music2, UsersRound } from 'lucide-react';
 import { useState } from 'react';
 import { soundEngine, type MusicTrack } from '../../audio/soundEngine.js';
-import type { SpeechOptions } from '../../audio/speech.js';
+import type { SpeechOptions } from '@gouji/table/speech';
 
 export function savedTrack(): MusicTrack {
   return localStorage.getItem('gouji_music_track') === 'table' ? 'table' : 'lake';

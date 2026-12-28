@@ -1,7 +1,7 @@
 import type { Card } from '@gouji/shared';
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import { CardTile } from './CardTile.js';
-import { groupCards } from './groups.js';
+import { groupCards } from '@gouji/table/groups';
 
 export { groupCards };
 

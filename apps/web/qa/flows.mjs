@@ -212,6 +212,7 @@ export async function soundSettings({ context, url, screenshot }) {
   for (const [entry, width, height] of [['large', 1366, 768], ['experimental', 320, 568], ['experimental', 568, 320]]) {
     await p.setViewportSize({ width, height });
     await p.goto(url + entry + '.html?table&nodeal=1');
+    if (entry === 'experimental') await click(p, '菜单');
     await click(p, '声音设置');
     await p.locator('#audio-settings:popover-open').waitFor();
     const defaults = width === 1366;

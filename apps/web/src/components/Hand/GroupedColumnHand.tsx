@@ -4,8 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 import { useMotion } from '../ThemeSwitch.js';
 import { saveHandCardCenters, type CardPoint } from '../Table/handMotionOrigin.js';
-import { goujiLabel, handPrompt, idleSelectionPrompt, selectionLabel } from '../Table/tableLabels.js';
-import { quickFollows, quickGouji } from './quickFollow.js';
+import { goujiLabel, handPrompt, idleSelectionPrompt, selectionLabel } from '@gouji/table/tableLabels';
+import { quickFollows, quickGouji } from '@gouji/table/quickFollow';
 import { arrangeHand, groupCards, RankCards } from './HandRows.js';
 
 const portraitQuery = '(orientation: portrait) and (max-width: 760px)';

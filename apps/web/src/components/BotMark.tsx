@@ -1,5 +1,5 @@
 import { Brush, Crown, Feather, Flame, Hammer, Shield } from 'lucide-react';
-import { personality, type Trait } from '../personality.js';
+import { personality, type Trait } from '@gouji/table/personality';
 
 const marks = { 爽快: Flame, 沉静: Feather, 豪迈: Shield, 果断: Crown, 洒脱: Brush, 机巧: Hammer } satisfies Record<Trait, typeof Flame>;
 

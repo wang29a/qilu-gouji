@@ -1,4 +1,5 @@
-import { LANDING_CONTACT, landing, springLift } from './motion.js';
+import { seatStyle } from '@gouji/table/seatStyle';
+import { DEAL_SECONDS, PACKET_INTERVAL, dealDelay, packetAt, dealAt, launch, landingAura, auraAt, LANDING_CONTACT, flightAt, flightDelay, landing, springLift } from '@gouji/table/motion';
 import { canForfeitPoint } from '@gouji/engine';
 import {
   RANK_DISPLAY,
@@ -9,17 +10,17 @@ import {
   type TrickPlayView,
 } from '@gouji/shared';
 import { Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
-import { groupCards } from '../components/Hand/groups.js';
-import { quickFollows, quickGouji } from '../components/Hand/quickFollow.js';
-import { cardCenter, handLift, handPresentation } from './handPresentation.js';
-import { trickLayout, handLayout, handRowLayout, type TableMetrics } from './tableLayout.js';
-import { seatInk, type Ink, type InkMark } from '../components/Table/ink.js';
-import { showPointLabels, tableName, trickCardLabel } from '../components/Table/tableLabels.js';
+import { groupCards } from '@gouji/table/groups';
+import { quickFollows, quickGouji } from '@gouji/table/quickFollow';
+import { cardCenter, handLift, handPresentation } from '@gouji/table/handPresentation';
+import { trickLayout, handLayout, handRowLayout, type TableMetrics } from '@gouji/table/tableLayout';
+import { seatInk, type Ink, type InkMark } from '@gouji/table/ink';
+import { showPointLabels, tableName, trickCardLabel } from '@gouji/table/tableLabels';
 import {
   computeExposedHandBoxes,
   type ExposedCardBox,
   type HandCardBox,
-} from './handInteraction.js';
+} from '@gouji/table/handInteraction';
 import {
   getAvatarTexture,
   getBurnSweepTexture,
@@ -37,7 +38,7 @@ export interface RectBox {
   height: number;
 }
 
-export { computeTableMetrics, type TableMetrics } from './tableLayout.js';
+export { computeTableMetrics, type TableMetrics } from '@gouji/table/tableLayout';
 
 const SERIF_FONT = '"Songti SC", "STSong", "Kaiti SC", "STKaiti", Georgia, serif';
 const KAI_FONT = '"STKaiti", "Kaiti SC", "KaiTi", "Songti SC", "STSong", serif';
@@ -142,10 +143,7 @@ export class PixiArenaLayer {
     this.landingAuras.push({
       sp,
       age: 0,
-      duration: isBurn ? 0.68 : 0.54,
-      maxW: isBurn ? 310 : 240,
-      maxH: isBurn ? 195 : 155,
-      baseAlpha: isBurn ? 0.38 : 0.28,
+      ...landingAura(isBurn),
     });
   }
 
@@ -255,10 +253,10 @@ export class PixiArenaLayer {
       const a = this.landingAuras[i]!;
       a.age += safeDt;
       const p = Math.min(1, a.age / a.duration);
-      const ease = 1 - Math.pow(1 - p, 3);
-      a.sp.width = a.maxW * (0.48 + 0.52 * ease);
-      a.sp.height = a.maxH * (0.48 + 0.52 * ease);
-      a.sp.alpha = (p < 0.16 ? p / 0.16 : 1 - (p - 0.16) / 0.84) * a.baseAlpha;
+      const pose = auraAt(p);
+      a.sp.width = a.maxW * pose.scale;
+      a.sp.height = a.maxH * pose.scale;
+      a.sp.alpha = pose.alpha * a.baseAlpha;
       if (p >= 1) {
         a.sp.destroy();
         this.landingAuras.splice(i, 1);
@@ -694,52 +692,7 @@ export class PixiSeatsLayer {
       const isRival = offset === 3;
       const isAlly = offset === 0 || offset === 2 || offset === 4;
 
-      const bgFill = isRival
-        ? day
-          ? 0xf4e8dc
-          : 0x1e0e0e
-        : day
-          ? 0xf5eedf
-          : 0x0a2526;
-      const roleFill = isActive
-        ? 0xd5a253
-        : isRival
-          ? day
-            ? 0x7a2119
-            : 0x5a1914
-          : isAlly
-            ? isPlayed
-              ? day
-                ? 0xe2c794
-                : 0x16413d
-              : day
-                ? 0xeae0c8
-                : 0x0f3633
-            : isPlayed
-              ? day
-                ? 0xd7ccb5
-                : 0x1c3136
-              : day
-                ? 0xddd4c1
-                : 0x142428;
-      const borderColor = isActive
-        ? 0xfff0c4
-        : isDuelAttacker
-          ? day
-            ? 0xb83324
-            : 0xe8644e
-          : isRival
-            ? day
-              ? 0x9c2b1e
-              : 0xd9614c
-            : isAlly
-              ? day
-                ? 0xa87c36
-                : 0xd5a253
-              : day
-                ? 0x7b8882
-                : 0x7b9894;
-      const borderW = isActive ? 2.2 : isDuelAttacker ? 1.9 : isPlayed || isRival ? 1.5 : 1.05;
+      const { bgFill, roleFill, borderColor, borderW } = seatStyle(day, offset, isActive, isPlayed, isDuelAttacker);
 
       visual.frame.clear();
       drawChamferedPlaque(
@@ -1419,13 +1372,11 @@ export class PixiTrickLayer {
             fromY: fy,
             toX: tx,
             toY: ty,
-            fromScale: ownerOffset === 0 ? 0.92 : 0.54,
+            ...launch(ownerOffset === 0, last.isBurn, fx - tx, c, rowCols, cardH, feel.arc),
             toScale: 1,
             toW: cardW,
             toH: cardH,
-            tilt: Math.sign(fx - tx) * (last.isBurn ? 0.19 : 0.09) + (c - (rowCols - 1) * 0.5) * 0.02,
-            lift: Math.min(38, cardH * feel.arc),
-            delay: feel.spread * i / Math.max(1, count - 1),
+            delay: flightDelay(feel.spread, i, count),
             press: feel.press,
             age: 0,
             duration: feel.duration,
@@ -1735,12 +1686,10 @@ export class PixiTrickLayer {
       }
       f.age += safeDt;
       const raw = motion ? Math.min(1, f.age / f.duration) : 1;
-      const ease = 1 - Math.pow(1 - raw, 3.2);
-      const arc = Math.sin(Math.min(1, raw / 0.82) * Math.PI) * f.lift;
+      const { ease, arc: height, scale: settle } = flightAt(raw, f.outgoing ? 0 : f.press ?? 0.032);
+      const arc = height * f.lift;
       const x = f.fromX + (f.toX - f.fromX) * ease;
       const y = f.fromY + (f.toY - f.fromY) * ease - arc;
-      // Subtle decisive table-landing micro-settle in the final 18% of flight
-      const settle = !f.outgoing && raw > 0.82 ? 1 - Math.sin(((raw - 0.82) / 0.18) * Math.PI) * (f.press ?? 0.032) : 1;
       const sc = (f.fromScale + (f.toScale - f.fromScale) * ease) * settle;
 
       f.sprite.position.set(x, y);
@@ -2010,15 +1959,14 @@ export class PixiHandLayer {
   triggerDeal(metrics: TableMetrics, motion: boolean) {
     if (!motion || !this.orderedNodes.length) return;
     this.spawnDealPackets(metrics);
-    const stepMs = Math.min(0.025, 0.84 / Math.max(1, this.orderedNodes.length - 1));
     for (let i = 0; i < this.orderedNodes.length; i++) {
       const n = this.orderedNodes[i]!;
-      n.dealDelay = 0.26 + i * stepMs;
+      n.dealDelay = dealDelay(i, this.orderedNodes.length);
       n.dealAge = 0;
       n.dealing = true;
       n.container.alpha = 0;
     }
-    this.dealTimer = 1.40;
+    this.dealTimer = DEAL_SECONDS;
     this.boxesDirty = true;
   }
 
@@ -2170,8 +2118,7 @@ export class PixiHandLayer {
             .fill({ color: 0x041618, alpha: selected ? 0.32 : 0.18 });
 
           if (triggerDeal) {
-            const stepMs = Math.min(0.025, 0.84 / Math.max(1, view.myHand.length - 1));
-            node.dealDelay = 0.26 + order * stepMs;
+            node.dealDelay = dealDelay(order, view.myHand.length);
             node.dealAge = 0;
             node.dealing = true;
             node.container.alpha = 0;
@@ -2195,7 +2142,7 @@ export class PixiHandLayer {
     this.boxesDirty = true;
     this.ensureLiveBoxes();
     if (triggerDeal) {
-      this.dealTimer = 1.40;
+      this.dealTimer = DEAL_SECONDS;
     }
   }
 
@@ -2223,7 +2170,7 @@ export class PixiHandLayer {
         fromY: cy,
         toX: dest.x,
         toY: dest.y,
-        delay: i * 0.022,
+        delay: i * PACKET_INTERVAL,
         age: 0,
       });
     }
@@ -2256,19 +2203,11 @@ export class PixiHandLayer {
 
     for (let i = this.dealPackets.length - 1; i >= 0; i--) {
       const p = this.dealPackets[i]!;
-      if (p.delay > 0) {
-        p.delay -= safeDt;
-        continue;
-      }
       p.age += safeDt;
-      const t = Math.min(1, p.age / 0.42);
-      const ease = 1 - Math.pow(1 - t, 3);
-      p.sp.position.set(
-        p.fromX + (p.toX - p.fromX) * ease,
-        p.fromY + (p.toY - p.fromY) * ease - Math.sin(t * Math.PI) * 18
-      );
-      p.sp.rotation = Math.sign(p.toX - p.fromX) * 0.2 * Math.sin(t * Math.PI);
-      p.sp.alpha = t < 0.15 ? t / 0.15 : t > 0.75 ? Math.max(0, 1 - (t - 0.75) / 0.25) : 1;
+      const { t, ease, lift, angle, alpha } = packetAt(p.age - p.delay, p.toX - p.fromX);
+      p.sp.position.set(p.fromX + (p.toX - p.fromX) * ease, p.fromY + (p.toY - p.fromY) * ease - lift);
+      p.sp.rotation = angle;
+      p.sp.alpha = alpha;
       if (t >= 1) {
         p.sp.destroy();
         this.dealPackets.splice(i, 1);
@@ -2279,22 +2218,12 @@ export class PixiHandLayer {
 
     for (const n of this.orderedNodes) {
       if (n.dealing && motion) {
-        if (n.dealDelay > 0) {
-          n.dealDelay -= safeDt;
-          n.container.alpha = 0;
-          continue;
-        }
         n.dealAge += safeDt;
-        const t = Math.min(1, n.dealAge / 0.24);
-        const ease = 1 - Math.pow(1 - t, 3);
-        n.container.position.set(
-          n.targetX + (1 - ease) * n.cardW * 0.34,
-          n.targetY - n.curLift - (1 - ease) * n.cardH * 0.20
-        );
-        n.container.rotation = (0.16 - (n.order % 3) * 0.045) * (1 - ease)
-          - Math.sin(t * Math.PI) * 0.027;
-        n.container.scale.set(0.88 + 0.12 * ease);
-        n.container.alpha = Math.min(1, t * 4);
+        const { t, dx, dy, angle, scale, alpha } = dealAt(n.dealAge - n.dealDelay, n.order);
+        n.container.position.set(n.targetX + dx * n.cardW, n.targetY - n.curLift + dy * n.cardH);
+        n.container.rotation = angle;
+        n.container.scale.set(scale);
+        n.container.alpha = alpha;
         if (t >= 1) {
           n.dealing = false;
           n.curX = n.targetX;

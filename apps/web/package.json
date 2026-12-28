@@ -12,6 +12,7 @@
   "dependencies": {
     "@gouji/engine": "workspace:*",
     "@gouji/shared": "workspace:*",
+    "@gouji/table": "workspace:*",
     "framer-motion": "^12.4.10",
     "lucide-react": "^0.483.0",
     "pixi.js": "^8.24.0",

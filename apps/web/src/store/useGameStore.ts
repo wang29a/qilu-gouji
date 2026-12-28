@@ -1,4 +1,4 @@
-import { marksFor, type InkMark } from '../components/Table/ink.js';
+import { marksFor, type InkMark } from '@gouji/table/ink';
 import type {
   BotLevel,
   BotTurnSeconds,
@@ -19,7 +19,7 @@ import type {
 import { create } from 'zustand';
 import { suggestedTribute } from '@gouji/engine';
 import { AVATAR_COUNT, QUICK_SIGNALS, RANK_LABELS } from '@gouji/shared';
-import { tableName } from '../components/Table/tableLabels.js';
+import { tableName } from '@gouji/table/tableLabels';
 import { soundEngine } from '../audio/soundEngine.js';
 import { WsClient } from '../network/wsClient.js';
 

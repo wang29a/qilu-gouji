@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
 
 import type { PlayerTableView, PublicGameEvent } from '@gouji/shared';
-import { LANDING_CONTACT, landing } from '../experimental/motion.js';
-import { botVoice, cardCall, reaction, recordedCall, type SpeechOptions } from './speech.js';
+import { LANDING_CONTACT, landing } from '@gouji/table/motion';
+import { botVoice, cardCall, reaction, recordedCall, type SpeechOptions } from '@gouji/table/speech';
 import pass from '../assets/audio/pass.mp3?url';
 import passTimes from '../assets/audio/pass.json';
 import calls from '../assets/audio/calls.mp3?url';

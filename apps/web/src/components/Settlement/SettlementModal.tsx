@@ -2,7 +2,7 @@ import { Avatar } from '../Avatar.js';
 import { useRoundReview } from './RoundReview.js';
 import { ACHIEVEMENT_SEAL_GLYPHS } from '../Replay/career.js';
 import { settlementHeadline } from '../Replay/review.js';
-import { tableName } from '../Table/tableLabels.js';
+import { tableName } from '@gouji/table/tableLabels';
 import { Dialog } from '../Dialog.js';
 import { ACHIEVEMENTS, SERIES_NAMES, RANK_LABELS, type PlayerTableView } from '@gouji/shared';
 import { useEffect, useRef } from 'react';

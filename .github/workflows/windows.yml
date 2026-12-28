@@ -1,0 +1,32 @@
+name: Windows desktop
+on:
+  push:
+    branches: ['build/windows-desktop']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build, unpack and run the Windows game
+        shell: pwsh
+        run: ./apps/rust-mac/windows/package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: |
+            apps/rust-mac/dist/*Windows-x64.zip
+            apps/rust-mac/dist/rust-*.png
+          if-no-files-found: error
+          retention-days: 7

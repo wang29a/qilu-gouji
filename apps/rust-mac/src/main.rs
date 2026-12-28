@@ -1,5 +1,9 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
 mod gpu;
 mod host;
+#[cfg(windows)]
+#[path = "../windows/platform.rs"]
+mod platform;
 mod tests;
 use gpu::Gpu;
 use host::Game;
@@ -18,6 +22,15 @@ use winit::{
     window::{Fullscreen, Window, WindowId},
 };
 
+#[cfg(windows)]
+fn resources() -> PathBuf {
+    std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("assets")
+}
+#[cfg(not(windows))]
 fn resources() -> PathBuf {
     let app = std::env::current_exe()
         .unwrap()
@@ -30,6 +43,11 @@ fn resources() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("build/assets")
     }
 }
+#[cfg(windows)]
+fn storage() -> PathBuf {
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()).join("QiluGouji/solo.json")
+}
+#[cfg(not(windows))]
 fn storage() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap())
         .join("Library/Application Support/QiluGoujiMetal/solo.json")
@@ -160,7 +178,11 @@ impl Table {
         }
     }
     fn input(&mut self, key: Key, ev: &ActiveEventLoop) {
-        let command = self.mods.super_key();
+        let command = if cfg!(windows) {
+            self.mods.control_key()
+        } else {
+            self.mods.super_key()
+        };
         match key {
             Key::Character(s) if command => match s.as_str() {
                 "=" | "+" => self.send("zoomIn"),
@@ -204,16 +226,26 @@ impl ApplicationHandler for App {
             LogicalSize::new(1220., 740.)
         };
         let attr = Window::default_attributes()
-            .with_title("齐鲁够级 · Metal")
+            .with_title(if cfg!(windows) {
+                "齐鲁够级"
+            } else {
+                "齐鲁够级 · Metal"
+            })
             .with_inner_size(size)
             .with_min_inner_size(LogicalSize::new(820., 510.))
             .with_visible(false)
             .with_active(!test);
+        #[cfg(windows)]
+        let attr = {
+            use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+            let icon = winit::window::Icon::from_resource(1, None).ok();
+            attr.with_window_icon(icon.clone()).with_taskbar_icon(icon)
+        };
         let window = Arc::new(ev.create_window(attr).unwrap());
         let (gpu, surface) = Gpu::new(Some(window.clone()));
         let surface = surface.unwrap();
         let physical = window.inner_size();
-        if test {
+        if test && cfg!(target_os = "macos") {
             assert_eq!(
                 window.scale_factor(),
                 2.0,
@@ -364,6 +396,8 @@ impl ApplicationHandler for App {
     }
 }
 fn main() {
+    #[cfg(windows)]
+    platform::install_panic_handler();
     let mut args = std::env::args_os().skip(1);
     let mut bench = None;
     match args.next().as_deref().and_then(|s| s.to_str()) {

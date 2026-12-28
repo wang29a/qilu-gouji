@@ -27,6 +27,9 @@ fn extent(w: u32, h: u32) -> Extent3d {
 impl Gpu {
     pub fn new(window: Option<Arc<Window>>) -> (Self, Option<Surface<'static>>) {
         let instance = Instance::new(&InstanceDescriptor {
+            #[cfg(windows)]
+            backends: Backends::DX12 | Backends::VULKAN,
+            #[cfg(not(windows))]
             backends: Backends::METAL,
             ..Default::default()
         });
@@ -35,7 +38,7 @@ impl Gpu {
             compatible_surface: surface.as_ref(),
             ..Default::default()
         }))
-        .expect("Metal unavailable");
+        .expect("No compatible GPU");
         let info = adapter.get_info();
         eprintln!("{} {:?}", info.name, info.backend);
         let (device, queue) =

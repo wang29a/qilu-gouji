@@ -1,5 +1,26 @@
+#[cfg(target_os = "macos")]
 use std::{env, path::PathBuf, process::Command};
 
+#[cfg(windows)]
+fn main() {
+    println!("cargo:rerun-if-changed=windows/Host.cpp");
+    println!("cargo:rerun-if-env-changed=QILU_ICON_RES");
+    if let Ok(res) = std::env::var("QILU_ICON_RES") {
+        println!("cargo:rustc-link-arg={res}");
+    }
+    cc::Build::new()
+        .cpp(true)
+        .file("windows/Host.cpp")
+        .flag("/utf-8")
+        .flag("/std:c++17")
+        .flag("/EHsc")
+        .compile("qilu_host");
+    println!("cargo:rustc-link-lib=gdiplus");
+    println!("cargo:rustc-link-lib=winmm");
+    println!("cargo:rustc-link-lib=user32");
+}
+
+#[cfg(target_os = "macos")]
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let dir = out.ancestors().nth(3).unwrap();

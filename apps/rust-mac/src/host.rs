@@ -1,13 +1,16 @@
 use serde_json::{json, Value};
 use std::{
-    ffi::{c_char, c_void, CStr, CString},
+    ffi::{c_char, c_void, CString},
     fs,
     path::{Path, PathBuf},
 };
 
 extern "C" {
+    #[cfg(not(windows))]
     fn qilu_open(path: *const c_char) -> bool;
+    #[cfg(not(windows))]
     fn qilu_call(input: *const c_char) -> *mut c_char;
+    #[cfg(not(windows))]
     fn qilu_audio(song: *const c_char, stop: bool, mix: *const c_char, volume: f32);
     fn qilu_bitmap(
         key: *const c_char,
@@ -65,6 +68,8 @@ impl Drop for Bitmap {
 }
 
 pub struct Game {
+    #[cfg(windows)]
+    platform: crate::platform::Platform,
     pub frame: Value,
     storage: PathBuf,
     pub size: [f64; 2],
@@ -73,12 +78,17 @@ pub struct Game {
 }
 impl Game {
     pub fn new(assets: &Path, storage: PathBuf, size: [f64; 2]) -> Self {
-        let path = CString::new(assets.as_os_str().as_encoded_bytes()).unwrap();
-        assert!(
-            unsafe { qilu_open(path.as_ptr()) },
-            "Missing or invalid game.js"
-        );
+        #[cfg(not(windows))]
+        {
+            let path = CString::new(assets.as_os_str().as_encoded_bytes()).unwrap();
+            assert!(
+                unsafe { qilu_open(path.as_ptr()) },
+                "Missing or invalid game.js"
+            );
+        }
         Self {
+            #[cfg(windows)]
+            platform: crate::platform::Platform::open(assets),
             frame: Value::Null,
             storage,
             size,
@@ -96,27 +106,33 @@ impl Game {
         } else {
             String::new()
         };
-        let input = CString::new(
-            json!([
-                kind,
-                self.size[0],
-                self.size[1],
-                pt[0],
-                pt[1],
-                save,
-                [0, 0, 0, 0],
-                now,
-                1,
-                false
-            ])
-            .to_string(),
-        )
-        .unwrap();
-        let ptr = unsafe { qilu_call(input.as_ptr()) };
-        assert!(!ptr.is_null(), "dispatch failed for {kind}");
-        let result = unsafe { serde_json::from_slice(CStr::from_ptr(ptr).to_bytes()) };
-        unsafe { free(ptr.cast()) }
-        self.frame = result.expect("invalid Qilu.dispatch response");
+        let input = json!([
+            kind,
+            self.size[0],
+            self.size[1],
+            pt[0],
+            pt[1],
+            save,
+            [0, 0, 0, 0],
+            now,
+            1,
+            false
+        ])
+        .to_string();
+        #[cfg(windows)]
+        {
+            self.frame = self.platform.dispatch(input);
+        }
+        #[cfg(not(windows))]
+        {
+            let input = CString::new(input).unwrap();
+            let ptr = unsafe { qilu_call(input.as_ptr()) };
+            assert!(!ptr.is_null(), "dispatch failed for {kind}");
+            let result =
+                unsafe { serde_json::from_slice(std::ffi::CStr::from_ptr(ptr).to_bytes()) };
+            unsafe { free(ptr.cast()) }
+            self.frame = result.expect("invalid Qilu.dispatch response");
+        }
         let f = &self.frame;
         if f["repaintOnly"] == true {
             return;
@@ -133,18 +149,23 @@ impl Game {
                 }
             }
         }
-        let song = CString::new(f["music"].as_str().unwrap_or("")).unwrap();
-        let mix = f["mix"]
-            .as_array()
-            .filter(|a| !a.is_empty())
-            .map(|a| CString::new(serde_json::to_string(a).unwrap()).unwrap());
-        unsafe {
-            qilu_audio(
-                song.as_ptr(),
-                f["stopAudio"] == true,
-                mix.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
-                f["musicGain"].as_f64().unwrap_or(1.) as f32,
-            )
+        #[cfg(windows)]
+        self.platform.audio(f);
+        #[cfg(not(windows))]
+        {
+            let song = CString::new(f["music"].as_str().unwrap_or("")).unwrap();
+            let mix = f["mix"]
+                .as_array()
+                .filter(|a| !a.is_empty())
+                .map(|a| CString::new(serde_json::to_string(a).unwrap()).unwrap());
+            unsafe {
+                qilu_audio(
+                    song.as_ptr(),
+                    f["stopAudio"] == true,
+                    mix.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+                    f["musicGain"].as_f64().unwrap_or(1.) as f32,
+                )
+            }
         }
         let turn = f["turn"].as_str().unwrap();
         let delay = f["after"].as_f64().unwrap();

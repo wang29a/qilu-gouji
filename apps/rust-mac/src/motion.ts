@@ -294,7 +294,7 @@ export class Timeline {
       this.dimFrom = lerp(this.dimFrom, old.dim, combatEase((now - this.dimAt) / 1000));
       this.dimAt = now;
     }
-    const was = old.handBoxes;
+    const was = old.confirmation?.hand ?? old.handBoxes;
     if (before) {
       this.play(b, old, now);
       this.rules(b, now, before, view, events);
@@ -313,7 +313,7 @@ export class Timeline {
     }
   }
   private play(b: Board, old: Board, now: number) {
-    const prev = old.trick,
+    const prev = old.confirmation?.trick ?? old.trick,
       next = b.trick;
     if (prev?.cards[0].id === next?.cards[0].id) return;
     const m = b.metrics!;
@@ -344,18 +344,23 @@ export class Timeline {
       };
     }
     if (!next) return;
-    const physics = landing(next.cards, next.burn);
+    const physics = landing(next.cards, next.burn, b.mobile);
     const targets = b.ops.slice(next.start, next.start + next.cards.length);
     const dealSeat = m.seatPos[next.seat];
     const duration = (physics.duration + physics.spread) * 1000;
+    const hand = old.confirmation?.hand ?? old.handBoxes;
     const starts = next.cards.map((c, i) => {
-      const src = next.seat === 0 ? old.handBoxes.find((x) => x.id === c.id) : undefined;
+      const src = next.seat === 0 ? hand.find((x) => x.id === c.id) : undefined;
       const pos = src && offset(src, this.shifts.get(c.id), now);
       const x = src && pos ? src.x + src.width / 2 + pos.dx : dealSeat.x;
       const y = src && pos ? src.y + src.height / 2 + pos.dy : dealSeat.y;
       const target = targets[i];
       const { c: column, rowCols } = next.pile.at(i);
-      return { x, y, ...launch(next.seat === 0, next.burn, x - center(target).x, column, rowCols, target[4], physics.arc) };
+      const to = center(target);
+      const launchPose = launch(next.seat === 0, next.burn, x - to.x, column, rowCols, target[4], physics.arc);
+      // A long cross-table throw needs a taller arc than a short drop from the top seat.
+      const lift = b.mobile ? Math.min(60, Math.abs(to.x - x) * physics.arc, Math.max(0, y - target[4] * 0.4)) : launchPose.lift;
+      return { x, y, ...launchPose, lift, src };
     });
     if (next.gouji || next.burn) {
       const aura = landingAura(next.burn);
@@ -380,15 +385,20 @@ export class Timeline {
             z = center(op);
           const wait = flightDelay(physics.spread, i, targets.length);
           const p = clamp((duration * 0.001 * progress - wait) / physics.duration);
-          if (!p) return;
-          const { ease: u, bounce, arc, scale: settled } = flightAt(p, physics.press);
+          const source = b.mobile ? a.src : undefined;
+          if (!p && !source) return;
+          const { ease: quick, fly, bounce, arc, scale: settled } = flightAt(p, physics.press);
+          const u = b.mobile ? fly * fly * (3 - 2 * fly) : quick;
           const x = lerp(a.x, z.x, u), y = lerp(a.y, z.y, u) - arc * a.lift;
-          const scale = lerp(a.fromScale, 1, u) * settled;
-          const w = op[3] * scale, h = op[4] * scale, alpha = clamp(p * 4.5);
+          const width = source?.width ?? op[3] * a.fromScale;
+          const height = source?.height ?? op[4] * a.fromScale;
+          const w = lerp(width, op[3], u) * (b.mobile ? 1 + physics.press * bounce : settled);
+          const h = lerp(height, op[4], u) * settled;
+          const alpha = source ? 1 : clamp(p * (b.mobile ? 8 : 4.5));
           const shade = Math.round(50 * alpha).toString(16).padStart(2, '0') + '031416';
           out.push([0, x - w * 0.46 + next.shadowDx, y - h * 0.46 + 4.5 + arc * a.lift * 0.4,
             w * 0.92, h * 0.92, shade, w * 0.07]);
-          sprite(out, op[5], x, y, w, h, alpha, a.tilt * (1 - u));
+          sprite(out, op[5], x, y, w, h, alpha, a.tilt * (source ? arc : 1 - u));
           if (bounce > 0) {
             sprite(out, 'gold-ray.png', z.x, z.y + op[4] * 0.49, op[3] * 1.64, 10, 0.68 * bounce);
             if (i === targets.length - 1)
@@ -592,14 +602,20 @@ export class Timeline {
     for (const e of this.effects) if (e.under && now >= e.start) e.draw(ops, (now - e.start) / e.duration);
     if (this.collect) this.collect.draw(ops, clamp((now - this.collect.start) / this.collect.duration));
     if (dealing) this.opening(ops, b, age);
-    if (b.trick && this.incoming?.id === b.trick.cards[0].id) {
-      this.incoming.draw(ops, clamp((now - this.incoming.at) / this.incoming.duration));
+    const incoming = b.trick && this.incoming?.id === b.trick.cards[0].id ? this.incoming : undefined;
+    const progress = incoming ? clamp((now - incoming.at) / incoming.duration) : 1;
+    // The hand and action row must not hide the card leaving the player's fingers.
+    const aboveHand = b.mobile && b.trick?.seat === 0;
+    if (incoming) {
+      if (!aboveHand) incoming.draw(ops, progress);
     } else if (b.trick) {
       ops.push(...b.flightShadows);
       for (let j = 0; j < b.trick.cards.length; j++) ops.push(b.ops[first + j]);
     }
-    for (let i = first + (b.trick?.cards.length ?? 0); i < (b.cardOps[0]?.start ?? b.ops.length); i++)
-      ops.push(b.ops[i]);
+    const afterPile = first + (b.trick?.cards.length ?? 0);
+    // Hold the new nameplate until the previous pile has cleared.
+    const start = progress < 0.48 ? Math.max(afterPile, b.ownerEnd) : afterPile;
+    for (let i = start; i < (b.cardOps[0]?.start ?? b.ops.length); i++) ops.push(b.ops[i]);
     for (let i = 0; i < b.handBoxes.length; i++) {
       const c = b.handBoxes[i],
         { start, end } = b.cardOps[i];
@@ -625,6 +641,7 @@ export class Timeline {
         } else ops.push(op);
       }
     }
+    if (aboveHand && incoming) incoming.draw(ops, progress);
     for (const e of this.effects) if (!e.under && now >= e.start) e.draw(ops, (now - e.start) / e.duration);
     const tail = b.cardOps[b.cardOps.length - 1]?.end ?? b.ops.length;
     for (let i = tail; i < b.ops.length; i++) ops.push(b.ops[i]);

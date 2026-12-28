@@ -106,6 +106,9 @@ export class Board {
   seatStart = -1;
   seatEnd = -1;
   focus?: { actor: number; attacker?: number; burn: boolean };
+  // Keep only the geometry under the modal. Its hit targets stay disabled.
+  confirmation?: { hand: ExposedCardBox[]; trick: Board['trick'] };
+  ownerEnd = 0;
   readonly flightShadows: Op[] = [];
   readonly cardOps: { start: number; end: number }[] = [];
   trick?: { start: number; cards: Card[]; seat: number; burn: boolean; gouji: boolean; shadowDx: number; pile: ReturnType<typeof trickLayout> };
@@ -223,6 +226,7 @@ export class Board {
     else this.lobby(m, !!customSheet);
     if (m.sheet || (m.playing && v?.settlement)) {
       this.dialogStart = this.ops.length;
+      if (this.mobile && m.sheet === 'confirmPlay') this.confirmation = { hand: this.handBoxes, trick: this.trick };
       this.cardOps.length = 0;
       this.trick = undefined;
       const factor = Math.min(1, w / 660, h / 550);
@@ -504,13 +508,15 @@ export class Board {
     const attacker = duel || asking ? last?.seat : undefined;
     if (a != null) this.focus = { actor: a, attacker, burn: !!last?.isBurn };
     const centerPile = last ? trickLayout(metrics, last.cards.length) : undefined;
+    const ownerWidth = (last?.isBurn || last?.isGouji) ? 170 : 150;
     const previous = v.currentTrick.history.slice(0, last ? -1 : undefined).reverse();
     for (let i = 0; i < 6; i++) {
       const s = v.seats[i],
         { x, y } = metrics.seatPos[i];
       const active = i === a;
       const strike = i === attacker;
-      const cue = strike
+      const owner = this.mobile && last?.seat === i;
+      const cue = owner ? (last.isBurn ? '烧牌' : '已出') : strike
         ? last?.isBurn
           ? '烧牌'
           : '出击'
@@ -553,6 +559,21 @@ export class Board {
             cy = Math.max(cy, Math.min(top, clearance) + height / 2);
           }
           const bw = horizontal ? sw - sh : width;
+          if (owner) {
+            // Use the same ink and gold as the plaque, distinct from the gold turn highlight.
+            const color = last.isBurn ? seal : pine;
+            if (horizontal) {
+              this.rect(cx - bw / 2, y, bw, sh / 2, color, 2);
+              this.text(cue, cx, cy, 12, ivory, bw - 4, true);
+            } else {
+              const tagW = Math.min(sw - 5, 36);
+              const tagY = top + 2;
+              this.rect(lx + 1, tagY, tagW, 17, gold, 4);
+              this.rect(lx + 2, tagY + 1, tagW - 2, 15, color, 3);
+              this.text(cue, lx + 1 + tagW / 2, tagY + 8.5, 11.5, ivory, tagW - 2, true);
+            }
+            return;
+          }
           this.plaque(cx - bw / 2, cy - height * 0.5, bw, height, strike ? 'alert' : 'focus');
           this.text(cue, cx, cy, small ? 11 : 13, strike ? ivory : ink, bw - 4, true);
         }
@@ -576,7 +597,7 @@ export class Board {
             p &&
             i !== 3 &&
             centerPile &&
-            Math.abs(next - w / 2) < (Math.max(centerPile.maxRowW, 134) + l) / 2 + 3 &&
+            Math.abs(next - w / 2) < (Math.max(centerPile.maxRowW, this.mobile ? ownerWidth : 134) + l) / 2 + 3 &&
             cy + chipH / 2 > centerPile.topY &&
             cy - chipH / 2 < centerPile.topY + centerPile.totalH + centerPile.plaqueGap + centerPile.pillH;
           if (pileOverlap && !s.finishRank && !s.burningActive) footLabel = label;
@@ -654,23 +675,48 @@ export class Board {
       });
       const label = (last.seat === 0 ? '我' : v.seats[last.seat].nickname) + ' · ' + trickCardLabel(last.cards);
       const mark = last.isBurn ? '烧' : last.isGouji ? '够' : '';
-      const bw = Math.min(metrics.trickCenter.maxW, (small ? 108 : last.seat === 0 ? 106 : 135) + (mark ? 20 : 0));
-      const y = topY + totalH + plaqueGap;
-      this.plaque((w - bw) / 2, y, bw, bh, last.isBurn ? 'alert' : undefined);
-      this.photo('avatar' + match.avatars[last.seat] + '.png', (w - bw) / 2 + 4, y + 3, bh - 6, bh - 6);
-      this.text(
-        label,
-        w / 2 + bh / 2 - (mark ? 12 : 3),
-        y + bh / 2,
-        small ? 11.5 : 13,
-        last.isBurn ? ivory : fg,
-        bw - bh - (mark ? 25 : 10),
-        true
-      );
-      if (mark) {
-        const sz = bh - 8, right = (w + bw) / 2 - 5;
-        this.rect(right - sz, y + 4, sz, sz, last.isBurn ? 'FFD678' : 'B83324', 1);
-        this.text(mark, right - sz / 2, y + bh / 2, small ? 9.5 : 10.5, last.isBurn ? ink : ivory, sz - 1, true);
+      if (this.mobile) {
+        const bw = Math.min(metrics.trickCenter.maxW, ownerWidth);
+        const x = pile.cx - bw / 2, y = topY + totalH + plaqueGap;
+        const mid = y + bh / 2, right = x + bw;
+        const av = bh - 6;
+        const end = right - (last.seat === 0 ? 7 : 22);
+        const textLeft = x + av + 11, textRight = end - (mark ? 21 : 0);
+        this.rect(x, y + 1.5, bw, bh, '48031416', 7);
+        this.rect(x, y, bw, bh, gold, 7);
+        this.rect(x + 1.2, y + 1.2, bw - 2.4, bh - 2.4, last.isBurn ? seal : pine, 6);
+        this.photo('avatar' + match.avatars[last.seat] + '.png', x + 4, y + 3, av, av);
+        this.rect(x + av + 7, y + 5, 1, bh - 10, '99F6D28C');
+        this.text(label, (textLeft + textRight) / 2, mid, compact ? 13 : 14, ivory, textRight - textLeft, true);
+        if (mark) {
+          this.rect(end - 18, mid - 8, 16, 16, last.isBurn ? gold : 'B83324', 3);
+          this.text(mark, end - 10, mid, 11, last.isBurn ? ink : ivory, 14, true);
+        }
+        if (last.seat !== 0) {
+          const pos = metrics.seatPos[last.seat];
+          const angle = Math.atan2(pos.y - pile.cy, pos.x - pile.cx);
+          this.ops.push([1, right - 21, mid - 8, 16, 16, 'owner-arrow.png', 1, angle]);
+        }
+        this.ownerEnd = this.ops.length;
+      } else {
+        const bw = Math.min(metrics.trickCenter.maxW, (small ? 108 : last.seat === 0 ? 106 : 135) + (mark ? 20 : 0));
+        const y = topY + totalH + plaqueGap;
+        this.plaque((w - bw) / 2, y, bw, bh, last.isBurn ? 'alert' : undefined);
+        this.photo('avatar' + match.avatars[last.seat] + '.png', (w - bw) / 2 + 4, y + 3, bh - 6, bh - 6);
+        this.text(
+          label,
+          w / 2 + bh / 2 - (mark ? 12 : 3),
+          y + bh / 2,
+          small ? 11.5 : 13,
+          last.isBurn ? ivory : fg,
+          bw - bh - (mark ? 25 : 10),
+          true
+        );
+        if (mark) {
+          const sz = bh - 8, right = (w + bw) / 2 - 5;
+          this.rect(right - sz, y + 4, sz, sz, last.isBurn ? 'FFD678' : 'B83324', 1);
+          this.text(mark, right - sz / 2, y + bh / 2, small ? 9.5 : 10.5, last.isBurn ? ink : ivory, sz - 1, true);
+        }
       }
     } else if (!v.settlement && (v.phase !== 'PLAYING' || m.cursor || finished)) {
       this.photo(night ? 'ink-wash.png' : 'paper-wash.png', w / 2 - 146, cy - 75, 292, 150);

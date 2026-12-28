@@ -42,6 +42,7 @@ export class Table {
   private pressed = '';
   private volumeDrag?: { channel: Channel; x: number; w: number; previous: number };
   private clock = 0;
+  private firstFlightFrame = false;
   private lastTime?: number;
   private dirty = false;
   private requestExit = false;
@@ -561,7 +562,11 @@ export class Table {
   ) {
     const m = this.model;
     // Only presentation time is scaled. AI delays and speech stay on wall time.
-    this.clock += this.lastTime === undefined ? now : (now - this.lastTime) * m.preferences.animationRate;
+    // Android computes the move, presents the first frame and saves it on
+    // one worker. Do not count that work as time spent flying across the table.
+    const elapsed = this.lastTime === undefined ? now : now - this.lastTime;
+    this.clock += (this.firstFlightFrame ? Math.min(24, elapsed) : elapsed) * m.preferences.animationRate;
+    this.firstFlightFrame = false;
     this.lastTime = now;
     // Painting never advances the match, touches storage or resets a move timer.
     if (type === 'hover' && !m.auto && !this.drag && !m.cursor)
@@ -626,6 +631,7 @@ export class Table {
       view,
       this.events
     );
+    this.firstFlightFrame = mobile && m.motion && !this.fast && (this.sound === 'play' || this.sound === 'burn');
     const after = m.playing && !m.sheet && !m.cursor && match ? delay(match, m.auto, m.speed) : 0;
     const save =
       this.dirty && !this.damaged && !this.review
@@ -659,7 +665,8 @@ export class Table {
             this.sound === 'deal',
             !!view.seats[0].finishRank && m.speed !== 1,
             this.replyingToGouji,
-            m.preferences.animationRate
+            m.preferences.animationRate,
+            mobile
           )
         : [];
     const { volume, fullscreen, resolution, fps, vsync } = m.preferences;

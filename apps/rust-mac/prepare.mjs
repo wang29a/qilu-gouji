@@ -77,6 +77,14 @@ async function assets() {
             [cut, h], [0, h-cut], [0, cut]]) pen.lineTo(x + u, y + v);
           pen.closePath();
         }
+        // The table rotates this pointer toward the owner of the live pile.
+        seat.width = seat.height = 64;
+        pen.fillStyle = '#ffda8d';
+        pen.beginPath();
+        for (const [x,y] of [[6,8],[60,32],[6,56],[18,32]]) pen.lineTo(x,y);
+        pen.closePath();
+        pen.fill();
+        put('owner-arrow.png', seat);
         seat.width = seat.height = 256;
         for (let n = 0; n < 18; n++) {
           const avatar = sprites.getAvatarTexture(n).source.resource;

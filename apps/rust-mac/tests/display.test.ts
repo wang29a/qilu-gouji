@@ -262,3 +262,76 @@ it('改键与二次确认同时生效，取消不丢选牌，确认只出一次'
   send('key:k');
   expect(t.model.match!.seq).toBe(seq + 1);
 });
+
+describe('Android 出牌归属和飞牌', () => {
+  it.each([
+    [390, 844],
+    [844, 390],
+    [568, 320],
+    [320, 568],
+  ])('过牌、旋转和关闭动画都保留原出牌人 %d × %d', (w, h) => {
+    const raw = JSON.stringify({ ...JSON.parse(fixtureSave()), motion: false });
+    const { t, send, resize } = client(w, h, true, raw);
+    const owner = t.board.trick!.seat;
+    expect(owner).not.toBe(0);
+    function check() {
+      const { ops, metrics, trick } = t.board;
+      expect(trick!.seat).toBe(owner);
+      const seat = metrics!.seatPos[owner];
+      const badges = ops.filter((op) => op[5] === '已出');
+      expect(badges).toHaveLength(1);
+      expect(Math.abs(badges[0][1] - seat.x)).toBeLessThan(metrics!.seatW / 2);
+      expect(Math.abs(badges[0][2] - seat.y)).toBeLessThan(metrics!.seatH / 2);
+      const pointer = ops.find((op) => op[5] === 'owner-arrow.png')!;
+      const { cx, cy, topY, totalH } = trick!.pile;
+      expect(pointer[7]).toBeCloseTo(Math.atan2(seat.y - cy, seat.x - cx));
+      expect(pointer[2]).toBeGreaterThan(topY + totalH);
+      expect(pointer[2] + pointer[4]).toBeLessThan(metrics!.actionBarBottom - metrics!.actionH);
+      expect(send('frame').redraw).toBe(0);
+    }
+    check();
+    const seq = t.model.match!.seq;
+    send('key:p');
+    expect(t.model.match!.seq).toBe(seq + 1);
+    check();
+    resize(h, w);
+    check();
+  });
+  it.each([true, false])('出牌从每张选牌的原位置起飞，首帧延迟不会跳到落点，二次确认 %s', (confirmPlay) => {
+    const raw = JSON.stringify({ ...JSON.parse(fixtureSave()), preferences: { confirmPlay } });
+    const { t, send, tap } = client(390, 844, true, raw);
+    const q = t.board.handBoxes.find((c) => c.rank === 'Q')!;
+    send('down', q.visibleX, q.visibleY);
+    send('up', q.visibleX, q.visibleY);
+    send('frame', 0, 0, 300);
+    const selected = t.board.handBoxes.filter((c) => t.model.selected.has(c.id));
+    expect(selected).toHaveLength(3);
+    let first = send('key:enter');
+    if (confirmPlay) {
+      expect(t.board.handBoxes).toHaveLength(0);
+      first = tap('playNow');
+    }
+    const pile = t.board.trick!;
+    expect(pile.seat).toBe(0);
+    const flights = first.ops.filter((op) => op[0] === 1 && op[5].startsWith('card')).slice(-3);
+    pile.cards.forEach((card, i) => {
+      const src = selected.find((c) => c.id === card.id)!;
+      const op = flights[i];
+      expect(op[5]).toBe(t.board.ops[pile.start + i][5]);
+      expect(op[1]).toBeCloseTo(src.x);
+      expect(op[2]).toBeCloseTo(src.y);
+      expect(op[3]).toBeCloseTo(src.width);
+      expect(op[6]).toBe(1);
+    });
+    const start = send('frame', 0, 0, 300);
+    const mid = send('frame', 0, 0, 140);
+    const plate = send('frame', 0, 0, 370);
+    const flightY = (f: typeof first) =>
+      f.ops.filter((op) => op[0] === 1 && op[5].startsWith('card')).slice(-3)[0][2];
+    expect(flightY(start)).toBeGreaterThan(flightY(mid));
+    expect(flightY(mid)).toBeGreaterThan(pile.pile.topY);
+    expect(start.ops.some((op) => op[5].startsWith('我 · '))).toBe(false);
+    expect(plate.ops.some((op) => op[5] === '我 · Q×3')).toBe(true);
+    expect(plate.ops.some((op) => op[5] === 'owner-arrow.png')).toBe(false);
+  });
+});

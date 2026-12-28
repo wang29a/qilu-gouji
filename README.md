@@ -7,7 +7,7 @@
 <p align="center">山东六人扑克游戏。三人一联邦，隔座是队友，正对面是对头。</p>
 
 <p align="center">
-  <strong>下载单机版 1.0.0</strong>　<a href="https://github.com/wang29a/qilu-gouji/releases/download/desktop-v1.0.0/QiluGouji-1.0.0-Windows-x64.zip">Windows</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/desktop-v1.0.0/QiluGouji-1.0.0-macOS-Universal.zip">macOS</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/android-v1.0.0/QiluGouji-1.0.0-arm64.apk">Android</a>
+  <strong>下载单机版</strong>　<a href="https://github.com/wang29a/qilu-gouji/releases/download/desktop-v1.0.0/QiluGouji-1.0.0-Windows-x64.zip">Windows 1.0.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/desktop-v1.0.0/QiluGouji-1.0.0-macOS-Universal.zip">macOS 1.0.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/android-v1.0.1/QiluGouji-1.0.1-arm64.apk">Android 1.0.1</a>
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@
 
 **Android 8.0 及以上（ARM64）**　下载 APK 后在手机上安装。横竖屏都能玩，手指划过手牌就能连续选牌。
 
-单机版无需联网，存档保存在本机。首次安装前可查看[电脑端系统要求与签名说明](https://github.com/wang29a/qilu-gouji/releases/tag/desktop-v1.0.0)或[安卓端安装与更新说明](https://github.com/wang29a/qilu-gouji/releases/tag/android-v1.0.0)。
+单机版无需联网，存档保存在本机。首次安装前可查看[电脑端系统要求与签名说明](https://github.com/wang29a/qilu-gouji/releases/tag/desktop-v1.0.0)或[安卓端安装与更新说明](https://github.com/wang29a/qilu-gouji/releases/tag/android-v1.0.1)。
 
 ## 网页版联机
 
@@ -61,7 +61,7 @@ pnpm dev
 
 ## 开发与素材
 
-网页版和单机版共用 TypeScript 规则引擎与 AI。单机版使用 Rust 和 wgpu 绘制牌桌。查看[桌面版构建说明](https://github.com/wang29a/qilu-gouji/blob/desktop-v1.0.0/apps/rust-mac/README.md)、[安卓版构建说明](https://github.com/wang29a/qilu-gouji/blob/android-v1.0.0/apps/android/README.md)、[系统架构](./docs/ARCHITECTURE.md)、[AI 策略与评测](./docs/ai-strategy.md)或[贡献指南](./CONTRIBUTING.md)。
+网页版和单机版共用 TypeScript 规则引擎与 AI。单机版使用 Rust 和 wgpu 绘制牌桌。查看[桌面版构建说明](https://github.com/wang29a/qilu-gouji/blob/desktop-v1.0.0/apps/rust-mac/README.md)、[安卓版构建说明](https://github.com/wang29a/qilu-gouji/blob/android-v1.0.1/apps/android/README.md)、[系统架构](./docs/ARCHITECTURE.md)、[AI 策略与评测](./docs/ai-strategy.md)或[贡献指南](./CONTRIBUTING.md)。
 
 [齐鲁风物牌面](./docs/images/deck.webp) · [齐鲁名人图鉴](./docs/court.md) · [场景插画](./docs/minghu-background.md) · [头像](./apps/web/src/assets/avatars.md) · [配乐与语音](./apps/web/src/assets/audio/README.md)
 

@@ -17,12 +17,13 @@ export function springLift(value: number, velocity: number, target: number, dt: 
 
 export const LANDING_CONTACT = 0.82;
 
-export function landing(cards: readonly Card[], burn: boolean) {
+export function landing(cards: readonly Card[], burn: boolean, mobile = false) {
   const pair = cards.length === 2 && cards.every(c => c.rank === 'BJ' || c.rank === 'SJ');
   const weight = pair ? 1 : Math.min(1, (cards.length - 1) / 5);
   return {
     weight,
-    duration: burn ? 0.40 : pair ? 0.26 : 0.255 + 0.087 * weight,
+    // Give the phone enough visible travel even at the 30 fps cap.
+    duration: (burn ? 0.40 : pair ? 0.26 : 0.255 + 0.087 * weight) + (mobile ? 0.105 : 0),
     spread: pair ? 0 : Math.min(0.105, 0.019 * (cards.length - 1)),
     arc: pair ? 0.13 : 0.31 - 0.10 * weight,
     press: 0.016 + 0.046 * weight,

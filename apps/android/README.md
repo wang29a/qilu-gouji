@@ -1,10 +1,10 @@
 # 齐鲁够级 Android 单机版
 
-从 [GitHub Releases](https://github.com/wang29a/qilu-gouji/releases/tag/android-v1.0.0) 下载 arm64 APK。最低系统版本为 Android 8.0，设备需支持 arm64-v8a 和兼容的 GPU。牌桌、AI、语音和存档都在手机上运行。安装包没有申请网络权限。
+从 [GitHub Releases](https://github.com/wang29a/qilu-gouji/releases/tag/android-v1.0.1) 下载 arm64 APK。最低系统版本为 Android 8.0，设备需支持 arm64-v8a 和兼容的 GPU。牌桌、AI、语音和存档都在手机上运行。安装包没有申请网络权限。
 
 正式版的包名为 `com.qilugouji.offline`，可以和早期测试版 `com.qilugouji.local` 并存。两个应用各自存档。请保留仍有未完成对局的旧版。正式版更新时直接安装新版 APK，卸载会删除本机存档。
 
-轻触或划过手牌选牌。系统返回键可以取消选牌、打开暂停菜单或逐层关闭弹窗。横竖屏自动适配。切到后台会暂停对局。在暂停页点「存档返回」，下次从首页点「继续比赛」。
+轻触或划过手牌选牌。系统返回键可以取消选牌、打开暂停菜单或逐层关闭弹窗。横竖屏自动适配。牌下的箭头指向出牌人，头像上的「已出」会一直保留到有人接牌或这轮结束。金色高亮表示轮到谁行动。切到后台会暂停对局。在暂停页点「存档返回」，下次从首页点「继续比赛」。
 
 ## 实现与构建
 
@@ -26,4 +26,4 @@ pnpm android
 
 同机副本位于 `~/Library/Application Support/QiluGoujiAndroid/backup/qilu-release.p12`。请另做离线备份并分开保管密码。迁移发布机时恢复原文件和钥匙串项，文件权限设为 600。不要把密钥或密码放入仓库、构建日志或 Release。已有签名记录时，`init-signing.sh` 会拒绝再次初始化。独立派生版本应先改用自己的应用 ID、密钥位置、钥匙串项和证书指纹。
 
-在下载目录运行 `shasum -a 256 -c QiluGouji-1.0.0-arm64.apk.sha256` 核对文件，用 Android Build Tools 的 `apksigner verify --verbose --print-certs QiluGouji-1.0.0-arm64.apk` 核对签名。详见 [Android 应用签名文档](https://developer.android.com/studio/publish/app-signing)。
+在下载目录运行 `shasum -a 256 -c QiluGouji-1.0.1-arm64.apk.sha256` 核对文件，用 Android Build Tools 的 `apksigner verify --verbose --print-certs QiluGouji-1.0.1-arm64.apk` 核对签名。详见 [Android 应用签名文档](https://developer.android.com/studio/publish/app-signing)。

@@ -51,7 +51,8 @@ export class AudioDirector {
     dealing = false,
     accelerated = false,
     counter = false,
-    animationRate = 1
+    animationRate = 1,
+    mobile = false
   ): Part[] {
     const mix: Part[] = [];
     if (v.matchId !== this.id) {
@@ -96,7 +97,7 @@ export class AudioDirector {
     if (play) {
       const last = v.currentTrick.lastPlay ?? v.currentTrick.uncontestedBurn;
       const cards = last?.seat === play.seat && last.cards.length === play.count ? last.cards : undefined;
-      const feel = cards && landing(cards, play.isBurn);
+      const feel = cards && landing(cards, play.isBurn, mobile);
       const impact = motion ? (feel ? feel.duration * LANDING_CONTACT : play.isBurn ? 0.3 : 0.23) / animationRate : 0;
       const weight = feel?.weight ?? Math.min(1, (play.count - 1) / 5);
       const clip = play.count === 1 ? 'single' : weight >= 0.8 ? 'stack' : 'group';

@@ -261,7 +261,7 @@ export function handRowLayout(rowCols: { cards: Card[] }[], cardW: number, maxWA
 export function trickLayout(metrics: TableMetrics, count: number) {
   const { x: cx, y: cy, maxW, maxH } = metrics.trickCenter;
 
-  const pillH = metrics.compact ? 21 : metrics.portrait ? 24 : 28;
+  const pillH = metrics.largeCards ? (metrics.portrait ? 30 : 25) : metrics.compact ? 21 : metrics.portrait ? 24 : 28;
   const plaqueGap =
     metrics.largeCards || (metrics.pileWidthLimit && metrics.topSeatHorizontal) ? 4 : metrics.compact ? 5 : 8;
 

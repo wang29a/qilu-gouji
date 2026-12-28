@@ -1,5 +1,5 @@
 import { LANDING_CONTACT, landing, springLift } from './motion.js';
-import { canForfeitPoint, isTributeRank } from '@gouji/engine';
+import { canForfeitPoint } from '@gouji/engine';
 import {
   RANK_DISPLAY,
   RANK_LABELS,
@@ -9,8 +9,10 @@ import {
   type TrickPlayView,
 } from '@gouji/shared';
 import { Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
-import { groupCards } from '../components/Hand/HandRows.js';
+import { groupCards } from '../components/Hand/groups.js';
 import { quickFollows, quickGouji } from '../components/Hand/quickFollow.js';
+import { cardCenter, handLift, handPresentation } from './handPresentation.js';
+import { trickLayout, handLayout, handRowLayout, type TableMetrics } from './tableLayout.js';
 import { seatInk, type Ink, type InkMark } from '../components/Table/ink.js';
 import { showPointLabels, tableName, trickCardLabel } from '../components/Table/tableLabels.js';
 import {
@@ -35,145 +37,7 @@ export interface RectBox {
   height: number;
 }
 
-export interface TableMetrics {
-  width: number;
-  height: number;
-  portrait: boolean;
-  compact: boolean;
-  topH: number;
-  actionH: number;
-  seatW: number;
-  seatH: number;
-  topSeatHorizontal: boolean;
-  topSeatW: number;
-  topSeatH: number;
-  avatarSize: number;
-  seatPos: { x: number; y: number }[];
-  arena: { x: number; y: number; w: number; h: number };
-  trickCenter: { x: number; y: number; maxW: number; maxH: number };
-  handArea: { x: number; y: number; w: number; h: number };
-  actionBarBottom: number;
-  lift: number;
-}
-
-export function computeTableMetrics(
-  width: number,
-  height: number,
-  finished: boolean,
-  spectatorDockH = 0
-): TableMetrics {
-  const portrait = height > width && width <= 760;
-  const compact = !portrait && height <= 460;
-  const topH = compact ? 30 : portrait ? 40 : 46;
-  const edge = portrait ? 6 : compact ? 8 : Math.max(12, Math.min(24, width * 0.016));
-
-  const spectatorReserve = Math.max(spectatorDockH, portrait ? 132 : 84);
-  const actionH = finished ? spectatorReserve : compact ? 30 : portrait ? 64 : 40;
-  const handH = finished
-    ? 0
-    : portrait
-      ? Math.max(182, Math.min(324, height * 0.375))
-      : compact
-        ? Math.max(102, Math.min(140, Math.round(height * 0.33)))
-        : Math.max(168, Math.min(256, height * 0.315));
-
-  const handY = height - handH - 4;
-  const actionBarBottom = finished ? height - 4 : handY - 5;
-  const arenaTop = topH + 4;
-  const arenaBottom = Math.max(arenaTop + 96, actionBarBottom - actionH - 4);
-  const arenaH = arenaBottom - arenaTop;
-  const arenaX = edge + (portrait ? 2 : compact ? 4 : width * 0.045);
-  const arenaW = width - arenaX * 2;
-
-  const roleStripH = compact ? 16 : 20;
-  const sideBottomLimit = finished ? arenaBottom : handY - 4;
-  const sideSpan = Math.max(110, sideBottomLimit - (topH + 6));
-  const maxSideSeatH = Math.floor((sideSpan - 12) / 2);
-
-  const seatW = portrait
-    ? Math.max(44, Math.min(76, width * 0.17, finished ? maxSideSeatH - roleStripH : 999))
-    : compact
-      ? Math.max(44, Math.min(height <= 360 ? 54 : 64, maxSideSeatH - roleStripH))
-      : Math.max(62, Math.min(106, Math.min(width * 0.08, height * 0.14, maxSideSeatH - roleStripH)));
-  const avatarSize = seatW;
-  const seatH = avatarSize + roleStripH;
-
-  const topSeatHorizontal = compact;
-  const topSeatW = topSeatHorizontal ? Math.min(138, Math.max(118, Math.round(width * 0.17))) : seatW;
-  const topSeatH = topSeatHorizontal ? 38 : seatH;
-
-  const leftX = portrait ? edge + seatW * 0.52 : edge + seatW * 0.54;
-  const rightX = width - leftX;
-  const topY = arenaTop + topSeatH * 0.5 + (compact ? 1 : 12);
-  const upperSideY = portrait ? arenaTop + arenaH * 0.30 : topH + (compact ? 12 : 24) + seatH * 0.5;
-  const lowerSideY = portrait ? arenaTop + arenaH * 0.74 : sideBottomLimit - seatH * 0.5;
-
-  const selfSeatPos = finished
-    ? { x: width * 0.5, y: arenaBottom - seatH * 0.52 }
-    : portrait
-      ? { x: edge + seatW * 0.52, y: actionBarBottom - seatH * 0.44 }
-      : { x: edge + seatW * 0.54, y: Math.min(height - seatH * 0.5 - 5, handY + Math.min(handH * 0.5, seatH * 0.56)) };
-
-  const seatPos = [
-    selfSeatPos,
-    { x: leftX, y: lowerSideY },
-    { x: leftX, y: upperSideY },
-    { x: width * 0.5, y: topY },
-    { x: rightX, y: upperSideY },
-    { x: rightX, y: lowerSideY },
-  ];
-
-  const topSeatBottom = topY + topSeatH * 0.5;
-  const centerTop = topSeatBottom + (compact ? 5 : 10);
-  const centerBottom = finished
-    ? Math.max(centerTop + 44, selfSeatPos.y - seatH * 0.5 - (compact ? 6 : 10))
-    : arenaBottom - (compact ? 2 : 4);
-  const centerAvailH = Math.max(54, centerBottom - centerTop);
-  const trickCy = centerTop + centerAvailH * 0.5;
-  const trickMaxW = portrait ? width * 0.56 : Math.min(520, arenaW * 0.54);
-  const trickMaxH = centerAvailH;
-
-  const handLeft = portrait ? edge : edge + seatW + 12;
-  const handRight = portrait ? width - edge : width - edge - 12;
-
-  return {
-    width,
-    height,
-    portrait,
-    compact,
-    topH,
-    actionH,
-    seatW,
-    seatH,
-    topSeatHorizontal,
-    topSeatW,
-    topSeatH,
-    avatarSize,
-    seatPos,
-    arena: { x: arenaX, y: arenaTop, w: arenaW, h: arenaH },
-    trickCenter: { x: width * 0.5, y: trickCy, maxW: trickMaxW, maxH: trickMaxH },
-    handArea: { x: handLeft, y: handY, w: Math.max(120, handRight - handLeft), h: handH },
-    actionBarBottom,
-    lift: portrait ? 10 : compact ? 6 : 13,
-  };
-}
-
-function splitBalancedRows<T extends { cards: Card[] }>(columns: T[], lines: number): T[][] {
-  const count = columns.reduce((sum, col) => sum + col.cards.length, 0);
-  if (lines <= 1 || columns.length <= 1) return [columns];
-  let split = 1;
-  let left = 0;
-  let best = Infinity;
-  for (let i = 0; i <= columns.length - lines; i++) {
-    left += columns[i]!.cards.length;
-    const distance = Math.abs(count / lines - left);
-    if (distance < best) {
-      best = distance;
-      split = i + 1;
-    }
-  }
-  return [columns.slice(0, split), ...splitBalancedRows(columns.slice(split), lines - 1)];
-}
+export { computeTableMetrics, type TableMetrics } from './tableLayout.js';
 
 const SERIF_FONT = '"Songti SC", "STSong", "Kaiti SC", "STKaiti", Georgia, serif';
 const KAI_FONT = '"STKaiti", "Kaiti SC", "KaiTi", "Songti SC", "STSong", serif';
@@ -1502,30 +1366,9 @@ export class PixiTrickLayer {
     const playKey = `${view.matchId}:${last.seat}:${last.cards.map(c => c.id).join('-')}`;
     const ownerOffset = (last.seat - view.viewerSeat + 6) % 6;
     const ownerSeat = view.seats[last.seat]!;
-    const { x: cx, y: cy, maxW, maxH } = metrics.trickCenter;
-    this.shadowDx = day ? -2.5 : 3;
-
-    const pillH = metrics.compact ? 21 : metrics.portrait ? 24 : 28;
-    const plaqueGap = metrics.compact ? 5 : 8;
     const count = last.cards.length;
-    const cols = Math.min(8, count);
-    const rows = Math.ceil(count / cols);
-    const stepRatio = count >= 7 ? 0.52 : count >= 5 ? 0.68 : 0.94;
-    const availCardsH = Math.max(40, maxH - pillH - plaqueGap - (rows - 1) * 4);
-    const cardW = Math.max(
-      26,
-      Math.min(
-        metrics.portrait ? 58 : metrics.compact ? 64 : 88,
-        maxW / (1 + (cols - 1) * stepRatio),
-        availCardsH / rows / 1.42
-      )
-    );
-    const cardH = Math.round(cardW * 1.42);
-    const step = cardW * stepRatio;
-    const totalH = rows * cardH + (rows - 1) * 4;
-    const blockH = totalH + plaqueGap + pillH;
-    const topY = cy - blockH * 0.5;
-    const maxRowW = cardW + (cols - 1) * step;
+    this.shadowDx = day ? -2.5 : 3;
+    const { cx, cy, pillH, plaqueGap, cardW, cardH, totalH, topY, maxRowW, at } = trickLayout(metrics, count);
     this.cardsBox = { x: cx - maxRowW * 0.5, y: topY, width: maxRowW, height: totalH };
 
     if (playKey !== this.lastPlayKey) {
@@ -1549,12 +1392,7 @@ export class PixiTrickLayer {
 
       for (let i = 0; i < count; i++) {
         const card = last.cards[i]!;
-        const r = Math.floor(i / cols);
-        const c = i % cols;
-        const rowCols = r === rows - 1 ? count - r * cols : cols;
-        const rowW = cardW + (rowCols - 1) * step;
-        const tx = cx - rowW * 0.5 + c * step + cardW * 0.5;
-        const ty = topY + r * (cardH + 4) + cardH * 0.5;
+        const { tx, ty, c, rowCols } = at(i);
 
         const cardRadius = Math.max(3, Math.round(cardW * (15 / 210)));
         const shadow = new Graphics();
@@ -1609,12 +1447,7 @@ export class PixiTrickLayer {
     } else {
       for (let i = 0; i < this.liveSprites.length; i++) {
         const entry = this.liveSprites[i]!;
-        const r = Math.floor(i / cols);
-        const c = i % cols;
-        const rowCols = r === rows - 1 ? count - r * cols : cols;
-        const rowW = cardW + (rowCols - 1) * step;
-        const tx = cx - rowW * 0.5 + c * step + cardW * 0.5;
-        const ty = topY + r * (cardH + 4) + cardH * 0.5;
+        const { tx, ty } = at(i);
         const sizeChanged = Math.abs(entry.w - cardW) > 0.2 || Math.abs(entry.h - cardH) > 0.2;
         entry.x = tx;
         entry.y = ty;
@@ -2210,39 +2043,11 @@ export class PixiHandLayer {
     }
 
     const columns = groupCards(view.myHand);
-    const responses = quickFollows(view, columns);
-    const following =
-      !!view.currentTrick.lastPlay?.totalCount &&
-      (view.allowedActions.includes('PLAY_CARDS') || view.allowedActions.includes('BURN_PLAY'));
+    const { forColumn } = handPresentation(view, columns);
     const selectedSet = new Set(selectedIds);
-    const returning = view.phase === 'RETURNING_TRIB';
-    const paying = view.phase === 'TRIBUTING';
 
-    // Adaptive balanced row count:
-    // - Narrow portrait (<= 420px) with 6-deck (> 36 cards): 4 rows (~12 cards/row) so every card stays wide & unclipped!
-    // - Portrait otherwise: up to 3 rows; narrow landscape with > 36 cards: 3 rows; wide desktop: 2 rows.
-    const desiredRows = metrics.portrait
-      ? metrics.width <= 420 && view.myHand.length > 36
-        ? 4
-        : Math.min(3, Math.ceil(view.myHand.length / 12))
-      : metrics.width < 700 && view.myHand.length > 36
-        ? 3
-        : Math.min(2, Math.ceil(view.myHand.length / 17));
-    const rowCount = Math.max(1, Math.min(columns.length, desiredRows));
-    const rows = splitBalancedRows(columns, rowCount);
-
-    const { x: areaX, y: areaY, w: areaW, h: areaH } = metrics.handArea;
-    const maxWAvail = Math.max(120, areaW - 6);
-    const overlapRatio = rowCount >= 4 ? 0.48 : rowCount === 3 ? (metrics.compact ? 0.44 : 0.54) : 0.56;
-    const maxCardH = Math.min(
-      metrics.portrait ? (rowCount >= 4 ? 86 : 114) : metrics.compact ? 94 : 148,
-      (areaH - metrics.lift - 4) / (1 + (rowCount - 1) * overlapRatio)
-    );
-    const cardH = Math.max(metrics.compact ? 48 : 54, Math.floor(maxCardH));
-    const cardW = Math.round(cardH * 0.70);
-    const rowStep = rowCount > 1 ? Math.min(cardH * overlapRatio, (areaH - cardH - metrics.lift - 2) / (rowCount - 1)) : 0;
-    const totalBlockH = cardH + (rowCount - 1) * rowStep;
-    const startTop = areaY + Math.max(metrics.lift + 2, (areaH - totalBlockH) * 0.55);
+    const { rows, cardW, cardH, startTop, rowStep, maxWAvail } = handLayout(metrics, columns, view.myHand.length);
+    const { x: areaX, w: areaW } = metrics.handArea;
 
     const triggerDeal = motion && dealMatchId === view.matchId && this.lastDealMatchId !== dealMatchId;
     if (triggerDeal) {
@@ -2262,44 +2067,19 @@ export class PixiHandLayer {
 
     for (let r = 0; r < rows.length; r++) {
       const rowCols = rows[r]!;
-      const cardCount = rowCols.reduce((sum, c) => sum + c.cards.length, 0);
-      const gapCount = Math.max(0, rowCols.length - 1);
-
-      // Analytical closed-form row width clamp: guarantees rowW <= maxWAvail on EVERY viewport (including 320x568 48 cards)
-      const idealStep = cardW * 0.43;
-      const idealGap = Math.max(3, idealStep * 0.28);
-      const denom = Math.max(1, (cardCount - 1) + gapCount * 0.28);
-      const maxStep = (maxWAvail - cardW) / denom;
-      const fanStep = Math.max(11, Math.min(idealStep, maxStep));
-      let rankGap = Math.min(idealGap, fanStep * 0.28);
-      let rowW = cardW + (cardCount - 1) * fanStep + gapCount * rankGap;
-      if (rowW > maxWAvail && cardCount > 1) {
-        const shrink = (maxWAvail - cardW) / Math.max(1, rowW - cardW);
-        rankGap *= shrink;
-        rowW = maxWAvail;
-      }
-      const actualFanStep = cardCount > 1 ? (rowW - cardW - gapCount * rankGap) / (cardCount - 1) : 0;
-
+      const { rowW, rankGap, actualFanStep } = handRowLayout(rowCols, cardW, maxWAvail);
       let cursorX = areaX + (areaW - rowW) * 0.5;
-      const cy = Math.round((startTop + r * rowStep + cardH * 0.5) * 2) / 2;
+      const cy = cardCenter(startTop + r * rowStep, cardH);
 
       for (let ci = 0; ci < rowCols.length; ci++) {
         const col = rowCols[ci]!;
         if (ci > 0) cursorX += rankGap;
-        const locked =
-          (paying && !isTributeRank(col.rank)) ||
-          (col.rank === '4' && (view.fourLocked || (returning && view.rules.deckMode === 'single4'))) ||
-          (returning &&
-            col.rank === '3' &&
-            col.cards.length === 1 &&
-            (view.rules.bieSan.sixThrees ||
-              (view.rules.bieSan.enabled && !view.seats[view.viewerSeat].exemptBieSan)));
-        const playable = !following || responses.has(col.rank);
+        const { locked, playable, tint, boost } = forColumn(col);
 
         for (let idx = 0; idx < col.cards.length; idx++) {
           const card = col.cards[idx]!;
           aliveIds.add(card.id);
-          const cx = Math.round((cursorX + cardW * 0.5) * 2) / 2;
+          const cx = cardCenter(cursorX, cardW);
           cursorX += actualFanStep;
 
           let node = this.nodes.get(card.id);
@@ -2359,12 +2139,11 @@ export class PixiHandLayer {
           node.sprite.width = cardW;
           node.sprite.height = cardH;
           // Physical Xuan-paper cards always remain 100% opaque (alpha = 1) so overlapping rows never bleed through
-          node.sprite.tint = locked ? 0x9aa29e : !playable && following ? 0xc2c6be : 0xffffff;
+          node.sprite.tint = tint;
           node.sprite.alpha = 1;
 
           const selected = selectedSet.has(card.id);
-          const followBoost = following && playable && !locked ? 4.5 : 0;
-          node.baseLift = selected ? metrics.lift + (followBoost > 0 ? 2 : 0) : followBoost;
+          node.baseLift = handLift(metrics.lift, selected, boost);
           node.hoverLift = motion && !selected && !locked ? metrics.lift * 0.42 : 0;
           node.targetLift = node.baseLift + (this.hoveredId === card.id ? node.hoverLift : 0);
           if (!motion || resized) {

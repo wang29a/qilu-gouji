@@ -1,0 +1,39 @@
+name: QiluGouji
+options:
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  SWIFT_VERSION: "5.0"
+  PRODUCT_BUNDLE_IDENTIFIER: com.qilugouji.local
+  TARGETED_DEVICE_FAMILY: "1,2"
+  CODE_SIGN_STYLE: Automatic
+  CURRENT_PROJECT_VERSION: 1
+  MARKETING_VERSION: 1.0
+targets:
+  QiluGouji:
+    type: application
+    platform: iOS
+    sources:
+      - Icon60@2x.png
+      - Icon60@3x.png
+      - App.swift
+      - Game.swift
+      - path: assets
+        type: folder
+        buildPhase: resources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: 齐鲁够级
+        CFBundleIconFiles: [Icon60]
+        CFBundleIcons:
+          CFBundlePrimaryIcon:
+            CFBundleIconFiles: [Icon60]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown

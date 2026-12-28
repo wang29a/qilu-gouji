@@ -1,19 +1,9 @@
-import { ALL_RANKS_DESC, type Card, type Rank } from '@gouji/shared';
+import type { Card } from '@gouji/shared';
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import { CardTile } from './CardTile.js';
+import { groupCards } from './groups.js';
 
-export function groupCards(hand: Card[]) {
-  const map = new Map<Rank, Card[]>();
-  for (const c of hand) {
-    const list = map.get(c.rank);
-    if (list) list.push(c);
-    else map.set(c.rank, [c]);
-  }
-  return ALL_RANKS_DESC.map((rank) => ({
-    rank,
-    cards: map.get(rank) ?? [],
-  })).filter((col) => col.cards.length > 0);
-}
+export { groupCards };
 
 // Keep ranks together and balance whole groups across at most three rows.
 function splitHand<T extends { cards: Card[] }>(columns: T[], count: number, portrait: boolean, capacity: number) {

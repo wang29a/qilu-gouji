@@ -1,12 +1,9 @@
-import { applyAction, botPauseMs, chooseBotAction, createMatchState, projectStateForSeat, type SeatInput } from '@gouji/engine';
+import { applyAction, botPauseMs, chooseBotAction, projectStateForSeat } from '@gouji/engine';
 import {
   AVATAR_COUNT,
   BOT_PROFILES,
   BOT_TURN_SECONDS,
-  mergeRuleConfig,
-  PRESET_SHANDONG_BIESAN as baseRules,
   type GameAction,
-  type SeatIndex,
 } from '@gouji/shared';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,6 +12,7 @@ import { ThemeProvider } from '../components/ThemeSwitch.js';
 import { burnStory } from '../preview/story.js';
 import '../preview/story.css';
 import { turnBanners, useGameStore } from '../store/useGameStore.js';
+import { tableFixture } from './tableFixture.js';
 import '../index.css';
 import '../large.css';
 import '../daylight.css';
@@ -37,31 +35,9 @@ let story: { count: number; show: (i: number) => void } | undefined;
 
 if (isFixture) {
   const six = params.get('decks') === '6';
-  const rules = six ? mergeRuleConfig(baseRules, { deckCount: 6 }) : baseRules;
-  const seats = BOT_PROFILES.map(({ nickname }, i) => ({
-    seat: i as SeatIndex,
-    playerId: String(i),
-    nickname,
-    isBot: i !== 0,
-  })) as [SeatInput, SeatInput, SeatInput, SeatInput, SeatInput, SeatInput];
-
-  let { state } = createMatchState({
-    matchId: 'exp-hand',
-    rules,
-    seats,
-    seed: 146090,
-    ...(six && { firstLeadSeat: 0 }),
-  });
-
-  for (const rank of six ? [] : ['5', '8', '10', 'J']) {
-    const seat = state.turnSubState.actor;
-    const cardIds = state.seats[seat].hand
-      .filter(c => c.rank === rank)
-      .slice(0, 3)
-      .map(c => c.id);
-    state = applyAction(state, seat, { type: 'PLAY_CARDS', cardIds }).state;
-  }
-
+  const fixture = tableFixture(six);
+  let { state } = fixture;
+  const { rules } = fixture;
   let seq = 4;
   let timer = 0;
   let toast = 0;

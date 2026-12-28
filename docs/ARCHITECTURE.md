@@ -6,7 +6,7 @@
 
 ## 1. 总体架构与技术栈
 
-系统采用 **全栈同构 TypeScript Monorepo**，使**服务端权威裁判、四档联邦 AI、前端合法选牌预判与自动化仿真测试 100% 共享同一套零 I/O 依赖的纯函数规则引擎**：
+网页版和独立单机版共用 TypeScript 规则引擎与四档 AI。联机时由服务端裁决并向各座位发送可见信息。单机时由设备执行整局计算，在本机保存进度。
 
 ```mermaid
 flowchart TB
@@ -18,7 +18,15 @@ flowchart TB
     Audio["soundEngine / speech · 三态动态配乐与报牌台词"]
   end
 
-  subgraph Server["apps/server (Fastify 5 + ws + better-sqlite3)"]
+  subgraph Native["apps/native (macOS · iOS · Windows · Android)"]
+    Solo["本地对局 · AI 调度 · 复盘重打"]
+    Host["原生窗口 · 输入 · 绘制 · 声音"]
+    Save[("solo.json · 本机存档")]
+    Host <--> Solo
+    Solo --> Save
+  end
+
+  subgraph Server["apps/server (Fastify 5 + ws + node:sqlite)"]
     RoomMgr["RoomManager · 大厅房间生命周期 / 换座 / AI补位"]
     GameRoom["GameRoom · 权威计时器 / 暂停与托管重连 / 回放录制"]
     DB[("SQLite · 用户会话、单人存档与完整牌谱存储")]
@@ -32,6 +40,8 @@ flowchart TB
   Web <-->|"WebSocket (/ws) & REST (/api/replays)"| Server
   Web --> Shared
   Web --> Engine
+  Solo --> Engine
+  Solo --> Shared
   GameRoom --> Engine
   GameRoom --> DB
   Engine --> Shared
@@ -43,6 +53,11 @@ flowchart TB
 | **核心引擎层 (`@gouji/engine`)** | 纯 TypeScript 确定性 FSM + `Vitest` | 零外部 I/O；`applyAction(state, seat, action) => { state, events }`、`projectStateForSeat` 座位视野脱敏、`chooseBotAction` 四档零作弊 AI |
 | **权威服务端 (`@gouji/server`)** | `Fastify 5` + `ws` + `node:sqlite` | 游客令牌会话、6 座房间编排、按座位单播脱敏视图、思考计时与断线托管、多局赛制、单人存档与观战倍速、`ReplayRecorder` 牌谱落盘与 `/api/replays` 查询 |
 | **Web 客户端 (`@gouji/web`)** | `React 19` + `Tailwind CSS 4` + `Zustand` + `Framer Motion` | 牌友大厅、建房规则定制、六边形联邦态势牌桌、纵向按点数叠牌架、独立规则页（`/rules.html`）、大牌面预览页（`/large.html`）、牌谱复盘台与 Web Audio 动态音频系统 |
+| **独立单机版 (`@gouji/native`)** | Swift + JavaScriptCore、C# + Jint、Java + QuickJS | 本地六人牌局、触控与键盘操作、自动存档、逐手复盘和重打 |
+
+单机版在构建时把引擎和对局逻辑打包为 `game.js`，并从网页素材导出本地纹理与声音。运行时，平台代码把输入事件交给游戏逻辑，按返回的绘制指令更新画面。单机版与网页焕新版共用 `tableLayout.ts` 和 `handPresentation.ts`，用同一副固定手牌检验横竖屏布局、跟牌提示和触控区域。
+
+单机牌谱记录本局起始状态和引擎接受的操作。复盘时，`review.ts` 按原顺序重放操作，每隔 16 步缓存一次局面。玩家选择「从此重打」后，练习过程不写入原存档，退出时仍能按原战报继续下一局。
 
 ---
 
@@ -93,6 +108,13 @@ qilu-gouji/
 │       ├── scripts/                 # 规则审计、档位对比与换边平衡性评测脚本
 │       └── tests/                   # 引擎核心规则、烧牌组合、进贡上限、残局与连局单测
 └── apps/
+    ├── native/
+    │   ├── prepare.mjs              # 打包共享逻辑，导出本地纹理和音频
+    │   ├── src/                     # 对局、输入、绘制、动效、声音及复盘
+    │   ├── apple/                   # macOS 和 iOS
+    │   ├── windows/                 # Windows x64
+    │   ├── android/                 # Android
+    │   └── tests/                   # 单机逻辑、跨端一致性和平台运行检查
     ├── server/
     │   ├── src/
     │   │   ├── index.ts             # Fastify HTTP (/health, /api/presets, /api/replays) + /ws
@@ -192,9 +214,11 @@ pnpm typecheck
 # 运行全仓 Vitest 单元测试与多预设百局连打仿真测试
 pnpm test
 
-# 构建前端静态产物与校验服务端编译
+# 构建网页静态资源和单机版 game.js，校验服务端编译
 pnpm build
 ```
+
+`pnpm typecheck` 和 `pnpm test` 包含单机版的 TypeScript 代码与测试。GitHub Actions 通过 `pnpm build` 检查单机逻辑能否打包，无需平台 SDK。生成安装包还需执行 `pnpm --filter @gouji/native prepare-assets` 导出素材，再按[单机版构建说明](../apps/native/README.md#从源码构建)选择目标平台。
 
 ### 服务端环境变量 (`apps/server`)
 

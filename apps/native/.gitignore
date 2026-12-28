@@ -1,0 +1,8 @@
+windows/bin/
+windows/obj/
+tests/managed/bin/
+tests/managed/obj/
+*.jks
+*.keystore
+*.p12
+*.mobileprovision

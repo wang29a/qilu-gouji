@@ -71,6 +71,14 @@ describe('原生全屏和触控', () => {
 });
 
 describe('原生牌局的动画和逻辑使用不同的时钟', () => {
+  it('关闭开局发牌后直接显示完整手牌，山水动效仍然播放', () => {
+    const { table, tap, frame } = screen();
+    table.model.preferences.openingDeal = false;
+    const started = tap('start');
+    expect(has(started.ops, 'back.png')).toBe(false);
+    expect(started.ops.filter(face)).toHaveLength(table.board.handBoxes.length);
+    expect(frame(350).redraw).toBeGreaterThan(16);
+  });
   it('发牌先飞向各座再逐张入手，静置只动山水，不推进 AI，不写盘', () => {
     const { table, tap, frame } = screen();
     const started = tap('start');
@@ -186,4 +194,14 @@ describe('原生牌局的动画和逻辑使用不同的时钟', () => {
     }
     expect(transfer).toBe(true);
   });
+});
+
+it('两倍动画速度提前完成发牌，不改变 AI 思考计时和手牌', () => {
+  const a = screen(), b = screen();
+  b.table.model.preferences.animationRate = 2;
+  const start = a.tap('start'), faster = b.tap('start');
+  expect(start.after).toEqual(faster.after);
+  const fast = b.frame(735).ops.filter(face);
+  expect(a.frame(735).ops.filter(face).length).toBeLessThan(fast.length);
+  expect(fast).toEqual(a.frame(735).ops.filter(face));
 });

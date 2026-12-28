@@ -4,7 +4,7 @@
 
 <h1 align="center">齐鲁够级 (Qilu Gouji)</h1>
 
-<p align="center">网页六人联机 · macOS 离线单机 · 五种地方规则 · 四档 AI · 逐手复盘</p>
+<p align="center">网页六人联机 · Android 和 macOS 离线单机 · 五种地方规则 · 四档 AI · 逐手复盘</p>
 
 <p align="center">
   <a href="#rust-与-metal-单机版">Rust 单机版</a> · <a href="./apps/rust-mac/README.md">单机版构建与安装</a> · <a href="#网页版快速开始">网页版快速开始</a>
@@ -18,6 +18,10 @@
 </p>
 
 ![Rust 单机版实机画面，明湖春晓牌桌上选中三张 Q 跟三张 J](./docs/images/metal-table.webp)
+
+## Android 单机版
+
+[下载 Android 1.0.0 安装包](https://github.com/wang29a/qilu-gouji/releases/download/android-v1.0.0/QiluGouji-1.0.0-arm64.apk)，适用于 Android 8.0 及以上的 ARM64 设备。支持横竖屏、触摸选牌和离线续局。早期测试版可保留，两版存档独立。详见[安装和签名说明](./apps/android/README.md)。
 
 ## Rust 与 Metal 单机版
 

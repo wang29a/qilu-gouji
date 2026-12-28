@@ -8,7 +8,7 @@ use std::{
 extern "C" {
     fn qilu_open(path: *const c_char) -> bool;
     fn qilu_call(input: *const c_char) -> *mut c_char;
-    fn qilu_audio(song: *const c_char, stop: bool, mix: *const c_char);
+    fn qilu_audio(song: *const c_char, stop: bool, mix: *const c_char, volume: f32);
     fn qilu_bitmap(
         key: *const c_char,
         size: f64,
@@ -143,6 +143,7 @@ impl Game {
                 song.as_ptr(),
                 f["stopAudio"] == true,
                 mix.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+                f["musicGain"].as_f64().unwrap_or(1.) as f32,
             )
         }
         let turn = f["turn"].as_str().unwrap();

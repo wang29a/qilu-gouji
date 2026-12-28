@@ -1,3 +1,4 @@
+import { channels, shortcuts, frameRates, animationRates, windowSizes, keyLabel } from '@gouji/table/preferences';
 import { RULE_PRESETS } from '@gouji/shared';
 import { Table } from './src/index.js';
 import type { Board, Model } from './src/paint.js';
@@ -8,20 +9,55 @@ const scenes = ['明湖春晓', '泰山夜月', '崂山观海', '秋山红叶', 
 // The engine still owns navigation, hit testing, saves and all setting changes.
 // These sheets only emit the same portable drawing ops and action keys.
 function settings(b: Board, m: Model) {
-  if (m.sheet !== 'paused' && m.sheet !== 'audio' && m.sheet !== 'options') return false;
-  const pause = m.sheet === 'paused', audio = m.sheet === 'audio';
+  if (m.sheet === 'presets') {
+    const notes: Record<string, string> = {
+      shandong_biesan: '每人各留一张 3 和 4，憋三买三，发 4 开点',
+      qingdao_classic: '保留全牌，不憋三、不买三，烧漏判大落',
+      jinan_tie2: '可用 2 贴牌，三户乱缠，闷贡加重',
+      fast_168: '去掉 3 和 4，不憋三、不闷牌，节奏快',
+      shandong_no4: '去掉 4 和一半的 6，禁用 2 贴牌，四户乱缠',
+    };
+    const x = b.w / 2, y = (b.h - 520) / 2;
+    b.photo('ledger.png', x - 307, y, 614, 520);
+    b.text('选择玩法', x, y + 48, 28, ink, 350, true);
+    RULE_PRESETS.forEach((rule, i) => {
+      const top = y + 84 + i * 72, active = i === m.settings.preset;
+      b.rect(x-252, top, 504, 66, active ? jade : 'E1D2B2', 8);
+      if (!active) b.rect(x-251, top+1, 502, 64, 'FFFBEE', 7);
+      b.text(rule.name, x, top+20, 18, active ? 'FFF7DB' : ink, 394, true);
+      b.text(notes[rule.id] ?? rule.description, x, top+46, 15, active ? 'F1E7C8' : muted, 448);
+      if (active) b.text('✓', x-220, top+32, 23, 'FFF7DB', 36);
+      b.area('preset-'+i, x-252, top, 504, 66);
+    });
+    b.button('back','返回',x,y+475,215,43,'light',17);
+    return true;
+  }
+  if (m.sheet === 'quit' || m.sheet === 'restore') {
+    const x = b.w / 2, y = b.h / 2;
+    const reset = m.sheet === 'restore';
+    b.photo('ledger.png', x - 255, y - 135, 510, 270);
+    b.text(reset?'恢复默认设置？':'退出游戏？', x, y - 73, 28, ink, 396, true);
+    b.text(reset?'重置全部四页设置，保留头像、规则和存档。':'下次打开时，仍可使用本机存档和设置。', x, y - 18, 17, warm, 424);
+    b.rect(x - 202, y + 17, 404, 1, line);
+    b.button('back', '取消', x - 109, y + 68, 184, 48, 'light', 18);
+    b.button(reset?'applyReset':'confirmQuit',reset?'确认恢复':'退出游戏', x + 101, y + 68, 200, 48, 'seal', 18);
+    return true;
+  }
+  const lobby = ['preferences','graphics','audio','controls'].includes(m.sheet);
+  if (!lobby && m.sheet !== 'paused' && m.sheet !== 'options') return false;
+  const pause = m.sheet === 'paused';
   const x = b.w / 2, y = (b.h - 508) / 2, left = x - 254;
   b.photo('ledger.png', x - 307, y, 614, 508);
-  const heading = pause ? '牌局暂停' : audio ? '声音设置' : '对局设置';
+  const heading = lobby ? '游戏设置' : pause ? '牌局暂停' : '开局准备';
   const note = pause ? '第 ' + m.match!.state.roundNumber + ' 局   ·   ' + m.match!.state.rules.name.split('·')[0] + '   ·   ' + m.match!.settings.decks + ' 副牌'
-    : audio ? (m.muted ? '已静音，开启全部声音后生效' : '调整报读、音效与配乐') : '以下规则在新对局生效';
+    : '以下规则在新对局生效';
   b.text(heading, x, y + 49, 29, ink, 235, true);
-  b.text(note, x, y + 82, 15, warm, 490);
+  if (!lobby) b.text(note, x, y + 82, 15, warm, 490);
   for (const dir of [-1, 1]) {
     b.photo('gold-ray.png', x + dir * 142 - 46, y + 47, 92, 4);
     b.rect(x + dir * 87 - 2, y + 47, 4, 4, 'B18A4D', 2);
   }
-  for (const dy of [103, 406]) b.rect(left, y + dy, 508, 1, line);
+  for (const dy of lobby ? [406] : [103, 406]) b.rect(left, y + dy, 508, 1, line);
   const divider = (dy: number) => b.rect(left, y + dy, 508, 1, '6EB7A17C');
   const label = (s: string, cy: number) => b.text(s, left + 45, y + cy, 17, ink, 91, true);
   function item(key:string, title:string, icon:string, cx:number, cy:number, width=244) {
@@ -33,13 +69,15 @@ function settings(b: Board, m: Model) {
     b.text('›',l+width-19,y+cy-1,24,warm,20);
     b.area(key,l,t,width,44);
   }
-  function toggle(key:string, title:string, on:boolean, cx:number, cy:number) {
-    const u=cx+80, v=y+cy;
-    b.text(title,cx-55,v,17,ink,136,true);
+  function drawSwitch(on: boolean, u: number, v: number) {
     b.text(on?'开':'关',u-42,v,14,on?jade:muted,25,true);
     b.rect(u-24,v-13,48,26,on?jade:'A8A698',13);
     b.rect(u+(on?1:-21),v-10,20,20,'FFF9E7',10);
-    b.area(key,cx-121,v-23,242,46);
+  }
+  function toggle(key:string, title:string, on:boolean, cx:number, cy:number) {
+    b.text(title,cx-55,y+cy,17,ink,136,true);
+    drawSwitch(on,cx+80,y+cy);
+    b.area(key,cx-121,y+cy-23,242,46);
   }
   function choices(keys:string[], labels:string[], active:number, l:number, cy:number, width:number) {
     const unit=width/keys.length, t=y+cy-20;
@@ -53,63 +91,189 @@ function settings(b: Board, m: Model) {
       if(i!==active)b.area(key,u,t,unit,40);
     });
   }
-  if(pause){
-    item('scene',scenes[m.scene],'Images',x-132,134);
-    item('speed','出牌速度   '+m.speed+'×','Layers',x+132,134);
-    choices(['lacquer','lacquer'],['临水','漆案'],+m.lacquer,left,184,244);
-    choices(['paperUI','paperUI'],['随景','素笺'],+m.paperUI,x+10,184,244);
-    toggle('motion','牌桌动画',m.motion,x-132,229);
-    toggle('sound','全部声音',!m.muted,x+132,229);
-    label('界面缩放',274);
+  function zoomControl(cy: number) {
+    label('界面缩放',cy);
     for (const [key, text, cx, width] of [
       ['zoomOut','−',x-91,96], ['zoomReset',m.zoom+'%',x+51,174], ['zoomIn','+',x+200,108],
     ] as const) {
       const disabled = (key==='zoomOut' && m.zoom===75) || (key==='zoomIn' && m.zoom===150);
-      b.button(disabled?'':key,text,cx,y+274,width,37,'light',key==='zoomReset'?16:21);
-      if(disabled)b.rect(cx-width/2,y+255.5,width,37,'85F4ECD7',5);
+      b.button(disabled?'':key,text,cx,y+cy,width,37,'light',key==='zoomReset'?16:21);
+      if(disabled)b.rect(cx-width/2,y+cy-18.5,width,37,'85F4ECD7',5);
     }
-    item('audio','声音设置','Volume2',x-132,324);
-    item('history','牌局记录','History',x+132,324);
+  }
+  if (lobby) {
+    const pref = m.preferences;
+    const tabs = ['preferences','graphics','audio','controls'];
+    choices(tabs,['游戏','画面','声音','操作'],tabs.indexOf(m.sheet),left,100,508);
+    function row(name:string, prefix:string, labels:string[], value:number, cy:number) {
+      label(name,cy);
+      choices(labels.map((_,i)=>prefix+'-'+i),labels,value,left+105,cy,403);
+    }
+    if (m.sheet === 'preferences') {
+      toggle('smartFollow','智能跟牌',pref.smartFollow,x-132,151);
+      toggle('confirmPlay','出牌二次确认',pref.confirmPlay,x+132,151);
+      toggle('motion','牌桌动画',m.motion,x-132,198);
+      toggle('openingDeal','开局发牌动画',pref.openingDeal,x+132,198);
+      divider(222);
+      row('动画速度','rate',animationRates.map(r=>r+'×'),animationRates.indexOf(pref.animationRate),253);
+      row('出牌速度','speed',['1×','2×','4×'],[1,2,4].indexOf(m.speed),306);
+      b.text(m.motion?'出牌速度只调整电脑牌友的等待时间':'牌桌动画已关闭，开启动画后应用发牌和速度设置',x,y+344,15,muted,490);
+      item('rules','玩法说明','BookOpen',x,378,508);
+    } else if (m.sheet === 'graphics') {
+      if (b.mobile) {
+        row('帧率上限','fps',frameRates.map(n=>n?String(n):'自动'),frameRates.indexOf(pref.fps),158);
+        b.text('实际帧率取决于屏幕刷新率和设备性能',x,y+197,16,muted,490);
+        divider(223);
+        b.text('牌桌场景',x,y+254,20,ink,320,true);
+      } else {
+        toggle('fullscreen','全屏模式',pref.fullscreen,x-132,146);
+        toggle('vsync','垂直同步',pref.vsync,x+132,146);
+        if (pref.fullscreen) {
+          label('分辨率',191);
+          b.text('跟随显示器，退出全屏后可调整窗口大小',x+51,y+191,16,muted,400);
+        } else row('窗口分辨率','resolution',windowSizes.map(([w,h])=>w+'×'+h),pref.resolution,191);
+        row('帧率上限','fps',frameRates.map(n=>n?String(n):'不限'),frameRates.indexOf(pref.fps),238);
+        zoomControl(284);
+      }
+      choices(scenes.map((_,i)=>'scene-'+i),scenes,m.scene,left,b.mobile?300:331,508);
+      choices(['lacquer','lacquer'],['临水','漆案'],+m.lacquer,left,b.mobile?360:378,244);
+      choices(['paperUI','paperUI'],['随景','素笺'],+m.paperUI,x+10,b.mobile?360:378,244);
+    } else if (m.sheet === 'audio') {
+      channels.forEach(([id,title],i)=>{
+        const v=pref.volume[id], cy=145+i*35, top=y+cy, start=left+111, width=315;
+        label(title+'音量',cy);
+        b.rect(start,top-3,width,6,'D7C8A6',3);
+        if(v) b.rect(start,top-3,width*v/100,6,jade,3);
+        const knob=start+width*v/100;
+        b.rect(knob-9,top-9,18,18,jade,9);
+        b.rect(knob-5,top-5,10,10,'FFF4D6',5);
+        b.text(v+'%',x+222,top,16,ink,60,true);
+        b.area('volume-'+id,start-10,top-16,width+20,32);
+      });
+      divider(235);
+      for(const [i,k] of (['mute','music','calls','passes','voices','effects'] as const).entries()){
+        toggle(k==='mute'?'sound':'audio-'+k,['全部声音','背景音乐','出牌报读','过牌报读','牌友台词','桌面音效'][i],
+          k==='mute'?!m.muted:m.audio[k],x+(i%2?132:-132),258+Math.floor(i/2)*41);
+      }
+      choices(['audio-hat','audio-hat'],['读作尖','读作帽'],+m.audio.hat,left,380,244);
+      choices(['audio-table','audio-table'],['泉边夜局','双流'],+m.audio.table,x+10,380,244);
+    } else {
+      toggle('enterPlay','出牌快捷键',pref.enterPlay,x-132,154);
+      b.text(b.mobile?'外接键盘 · Esc 返回':'Esc 取消或逐层返回',x+117,y+154,16,muted,256);
+      divider(181);
+      shortcuts.forEach(([id,title],i)=>{
+        const cx=x+(i%2?132:-132), cy=218+Math.floor(i/2)*59;
+        b.text(title,cx-65,y+cy,17,ink,104,true);
+        b.button('bind-'+id,m.binding===id?'按下新键':keyLabel(pref.keys[id]),cx+52,y+cy,122,41,m.binding===id?'green':'light',17);
+      });
+      b.text(m.binding?'等待按键，按 Esc 取消':'点击键位，再按字母、数字或回车键',x,y+383,15,warm,480);
+    }
+    b.button('restore','恢复默认',x-147,y+449,204,52,'light',18);
+    b.button('back','完成',x+108,y+449,290,54,'green',21);
+  }else if(pause){
+    b.button('back','继续对局',x,y+156,410,60,'green',23);
+    item('preferences','设置','SlidersHorizontal',x,222,404);
+    item('history','牌局记录','History',x-105,278,194);
+    item('rules','玩法说明','BookOpen',x+105,278,194);
     const canReplay = !m.match!.state.seats[0].finishRank;
-    item('rules','玩法说明','BookOpen',canReplay?x-132:x,375,canReplay?244:508);
-    if(canReplay)item('redeal','重播发牌','RotateCcw',x+132,375);
-    b.button('home',m.practice?'退出重打':'存档返回',x-147,y+449,204,52,'light',18);
-    b.button('back','继续对局',x+108,y+449,290,54,'green',21);
-  }else if(audio){
-    for(const [i,k] of (['mute','music','calls','passes','voices','effects'] as const).entries()){
-      toggle(k==='mute'?'sound':'audio-'+k,['全部声音','背景音乐','出牌报读','过牌报读','牌友台词','桌面音效'][i],
-        k==='mute'?!m.muted:m.audio[k],x+(i%2?132:-132),137+Math.floor(i/2)*54);
-    }
-    divider(273);
-    label('A 的读法',307);
-    choices(['audio-hat','audio-hat'],['尖','帽'],+m.audio.hat,left+109,307,399);
-    label('曲目',363);
-    choices(['audio-table','audio-table'],['泉边夜局','双流'],+m.audio.table,left+109,363,399);
-    b.button('back','完成',x,y+449,246,52,'green',20);
+    if(canReplay) item('redeal','重播发牌','RotateCcw',x-105,334,194);
+    item('speed','出牌速度   '+m.speed+'×','Layers',canReplay?x+105:x,334,canReplay?194:404);
+    b.text(m.practice?'重打不会改动原存档':'每次出牌后自动保存到本机',x,y+383,15,muted,455);
+    b.button('home',m.practice?'退出重打':'存档返回',x,y+449,404,50,'light',18);
   }else{
     const a=m.settings;
-    item('preset',RULE_PRESETS[a.preset].name,'BookOpen',x,143,508);
+    item('presets',RULE_PRESETS[a.preset].name,'BookOpen',x,143,508);
     label('副数',205);
     choices(['deck0','deck1'],['四副牌','六副牌'],+(a.decks===6),left+109,205,399);
     label('难度',257);
     choices(['level0','level1','level2','level3'],['新手','熟手','高手','大师'],['beginner','regular','expert','master'].indexOf(a.level),left+109,257,399);
     label('赛制',309);
     choices(['series0','series1','series2','series3'],['连局','三局两胜','五局三胜','六局积分'],['free','best3','best5','points6'].indexOf(a.series),left+109,309,399);
-    item('audio','声音设置','Volume2',x-132,366);
-    toggle('motion','牌桌动画',m.motion,x+132,366);
-    b.button('back','完成',x,y+449,246,52,'green',20);
+    b.text('六人对局   ·   无倒计时   ·   本机自动存档',x,y+368,16,muted,490);
+    b.button('back','返回',x-147,y+449,204,52,'light',18);
+    b.button('launch','开始比赛',x+108,y+449,290,54,'green',21);
   }
   return true;
 }
 
 const table = new Table(settings);
-export function dispatch(input:string) {
+// Use the same hit regions for the keyboard and the pointer. A selection is
+// scoped to its sheet, so an Enter on a new confirmation defaults to Cancel.
+function menu() {
+  const m = table.model;
+  return m.sheet || (!m.playing ? 'lobby' : m.match?.state.settlement && !m.cursor ? 'result' : '');
+}
+function targets(page: string) {
+  const list = table.board.targets;
+  return page === 'lobby' ? list.filter(t => !['avatar','sound','scene'].includes(t.key)) : list;
+}
+function defaultKey(page: string) {
+  if (page === 'lobby') return targets(page)[0]?.key;
+  if (page === 'result') return targets(page).find(t => t.key === 'next')?.key ?? targets(page)[0]?.key;
+  if (page === 'confirmPlay') return 'playNow';
+  if (page === 'options') return 'launch';
+  if (page === 'presets') return 'preset-' + table.model.settings.preset;
+  return 'back';
+}
+let focus = '', since = 0, keyboard = false;
+export function dispatch(input: string) {
   const [type,width,height,x,y,raw,edges,time,density,mobile] = JSON.parse(input);
-  const f=table.event(type,width,height,x,y,raw,edges,time,density,mobile);
-  if ((type==='hover'||type==='down') && table.model.sheet) {
-    const b=table.board;
-    const hit=b.targets.find(r=>x>=r.x*b.scale && x<(r.x+r.w)*b.scale && y>=r.y*b.scale && y<(r.y+r.h)*b.scale);
-    if(hit) return JSON.stringify({...f,ops:[...f.ops,[0,hit.x,hit.y,hit.w,hit.h,type==='down'?'31155C50':'16155C50',7]]});
+  const before = menu();
+  let action = type;
+  if (before && !table.model.binding) {
+    const list = targets(before);
+    if (type === 'hover' || type === 'down' || type === 'drag') {
+      const key = table.board.hit(x,y);
+      if (key !== focus) since = time;
+      focus = key;
+      keyboard = false;
+    } else if (type === 'key:prev' || type === 'key:next') {
+      const i = Math.max(0,list.findIndex(t => t.key === (focus || defaultKey(before))));
+      const step = type === 'key:prev' ? -1 : 1;
+      focus = list[(i + step + list.length) % list.length]?.key || '';
+      keyboard = true;
+      since = time;
+      action = 'frame';
+    } else if (type === 'key:enter') {
+      const key = keyboard && list.some(t => t.key === focus) ? focus : defaultKey(before);
+      action = key ? 'key:menu-' + key : 'frame';
+    }
+  } else if (type === 'key:prev' || type === 'key:next') action = 'frame';
+  const f = table.event(action,width,height,x,y,raw,edges,time,density,mobile);
+  const page = menu();
+  if (page !== before || type === 'load') {
+    keyboard = type.startsWith('key:');
+    focus = keyboard ? defaultKey(page) || '' : '';
+    since = time;
   }
-  return JSON.stringify(f);
+  if (mobile && (type === 'up' || type === 'cancel')) focus = '';
+  if (!page || !focus) return JSON.stringify(f);
+  const hit = table.board.targets.find(t => t.key === focus);
+  if (!hit) return JSON.stringify(f);
+  const {x:l,y:t,w,h} = hit;
+  const progress = table.model.motion ? Math.min(1,Math.max(0,(time-since)/135)) : 1;
+  const slide = (1-progress)**3;
+  const ops = f.ops.slice();
+  if (page === 'lobby' && targets(page).includes(hit)) {
+    const cy = t+h/2, u = h/52, primary = focus === 'start' || focus === 'resume';
+    const inset = primary ? 42 : 20;
+    const color = primary || table.model.scene === 1 ? 'FFDB80' : 'A84226';
+    const dx = (inset - 9*slide) * u;
+    for (const [px,dir] of [[l+dx,1],[l+w-dx,-1]]) {
+      ops.push([0,px-3*u,cy-3*u,6*u,6*u,color,3*u]);
+      ops.push([0,px+(dir>0?7:-24)*u,cy-u,17*u,2*u,color,u]);
+    }
+    if (!primary) {
+      for (let i=0; i<ops.length; i++) {
+        const op=ops[i];
+        if(op[0]===2 && Math.abs(op[2]-cy)<1 && op[1]>l && op[1]<l+w) {
+          ops[i]=[2,op[1]+5*u*(1-slide),cy,op[3],op[4]*(1+.08*(1-slide)),op[5],color,1];
+        }
+      }
+    }
+  } else {
+    ops.push([0,l,t,w,h,type==='down'?'38155C50':'19155C50',7]);
+    ops.push([0,l+6,t+h-4,w-12,3,'CB9B46',1.5]);
+  }
+  return JSON.stringify({...f,ops,redraw:progress<1?16:f.redraw});
 }

@@ -222,3 +222,43 @@ it('三张 Q 够级时，出击签不被上家的身份条挡住，应战签在�
   expect(end.ops).toContainEqual(t.board.veil(0.2));
   expect(first.ops).not.toContainEqual(t.board.veil(0.2));
 });
+
+it('读取操作习惯后，单张点选和回车出牌可以独立关闭', () => {
+  for (const smartFollow of [true, false]) {
+    const raw = JSON.stringify({ ...JSON.parse(fixtureSave()), preferences: { smartFollow, enterPlay: false } });
+    const { t, send } = client(1100, 650, false, raw);
+    const q = t.board.handBoxes.find(c => c.rank === 'Q')!;
+    send('down', q.visibleX, q.visibleY);
+    send('up', q.visibleX, q.visibleY);
+    expect(t.model.selected.size).toBe(smartFollow ? 3 : 1);
+    const state = t.model.match!.state;
+    send('key:enter');
+    expect(t.model.match!.state).toBe(state);
+    expect(t.model.preferences.openingDeal).toBe(true);
+  }
+});
+
+it('改键与二次确认同时生效，取消不丢选牌，确认只出一次', () => {
+  const raw = JSON.stringify({ ...JSON.parse(fixtureSave()), preferences: {
+    confirmPlay: true, keys: { play: 'k' }, volume: { music: 45, effects: 25 },
+  } });
+  const { t, send, tap } = client(1100, 650, false, raw);
+  const q = t.board.handBoxes.find(c => c.rank === 'Q')!;
+  send('down', q.visibleX, q.visibleY);
+  send('up', q.visibleX, q.visibleY);
+  const seq = t.model.match!.seq;
+  send('key:enter');
+  expect(t.model.sheet).toBe('');
+  send('key:k');
+  expect(t.model.sheet).toBe('confirmPlay');
+  send('key:escape');
+  expect(t.model.selected.size).toBe(3);
+  expect(t.model.match!.seq).toBe(seq);
+  send('key:k');
+  const played = tap('playNow');
+  expect(t.model.match!.seq).toBe(seq + 1);
+  expect('musicGain' in played && played.musicGain).toBe(0.45);
+  expect(played.mix?.find(([clip]) => clip === 'group')?.[2]).toBeLessThan(0.2);
+  send('key:k');
+  expect(t.model.match!.seq).toBe(seq + 1);
+});

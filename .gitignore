@@ -39,3 +39,10 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+
+# Android signing material
+*.jks
+*.keystore
+*.p12
+*.idsig
+keystore.properties

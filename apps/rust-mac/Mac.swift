@@ -38,7 +38,8 @@ public func callGame(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointer<CC
 }
 
 @_cdecl("qilu_audio")
-public func audio(_ name: UnsafePointer<CChar>, _ stop: Bool, _ mix: UnsafePointer<CChar>?) {
+public func audio(_ name: UnsafePointer<CChar>, _ stop: Bool, _ mix: UnsafePointer<CChar>?, _ volume: Float) {
+  let level = 0.16 * volume
   if stop {
     restore?.cancel()
     voice?.stop()
@@ -52,7 +53,7 @@ public func audio(_ name: UnsafePointer<CChar>, _ stop: Bool, _ mix: UnsafePoint
     if !song.isEmpty {
       music = try? AVAudioPlayer(contentsOf: assets.appendingPathComponent(song + ".mp3"))
       music?.numberOfLoops = -1
-      music?.volume = 0.16
+      music?.volume = level
       music?.play()
     }
   }
@@ -62,8 +63,8 @@ public func audio(_ name: UnsafePointer<CChar>, _ stop: Bool, _ mix: UnsafePoint
     voice = try? AVAudioPlayer(data: wav)
     voice?.play()
     restore?.cancel()
-    music?.setVolume(0.064, fadeDuration: 0.035)
-    let work = DispatchWorkItem { music?.setVolume(0.16, fadeDuration: 0.15) }
+    music?.setVolume(level * 0.4, fadeDuration: 0.035)
+    let work = DispatchWorkItem { music?.setVolume(level, fadeDuration: 0.15) }
     restore = work
     DispatchQueue.main.asyncAfter(deadline: .now() + (voice?.duration ?? 0) + 0.09, execute: work)
   }

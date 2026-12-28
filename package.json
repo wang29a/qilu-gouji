@@ -20,6 +20,7 @@
     "ai-bot"
   ],
   "scripts": {
+    "android": "bash apps/android/package.sh",
     "qa": "node apps/web/qa/run.mjs",
     "qa:table": "pnpm --filter @gouji/web build && bash apps/rust-mac/package.sh && node --import tsx apps/web/qa/metal-parity.mjs",
     "release:check": "bash scripts/release.sh check",

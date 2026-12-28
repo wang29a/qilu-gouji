@@ -1,0 +1,21 @@
+[package]
+name = "qilu-android"
+edition = "2021"
+version = "1.0.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wgpu = { version = "24", default-features = false, features = ["wgsl"] }
+qilu-table-render = { path = "../../packages/table-render" }
+pollster = "0.4"
+serde_json = "1"
+raw-window-handle = "0.6"
+jni = "0.21"
+rquickjs = { version = "0.11", features = ["bindgen"] }
+
+[profile.release]
+strip = "symbols"
+panic = "abort"

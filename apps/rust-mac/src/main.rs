@@ -15,7 +15,7 @@ use winit::{
     event::{ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key, ModifiersState, NamedKey},
-    window::{Window, WindowId},
+    window::{Fullscreen, Window, WindowId},
 };
 
 fn resources() -> PathBuf {
@@ -42,6 +42,11 @@ struct Table {
     game: Game,
     epoch: Instant,
     paint_at: Option<f64>,
+    present_at: Option<f64>,
+    last_present: f64,
+    fps: f64,
+    fullscreen: bool,
+    resolution: Option<usize>,
     mouse: [f64; 2],
     pressed: bool,
     mods: ModifiersState,
@@ -56,12 +61,52 @@ impl Table {
     }
     fn schedule(&mut self, now: f64) {
         let delay = self.game.redraw();
+        // Animation samples use the chosen cadence. Static panels and idle
+        // scenery retain the slower or event-driven schedule from the game.
+        let interval = if self.fps > 0. { 1000. / self.fps } else { 0. };
+        let next = self.last_present + interval;
+        let delay = if delay == 16. && self.live.is_none() {
+            interval.max(1.)
+        } else {
+            delay
+        };
         self.paint_at = (delay > 0.).then_some(now + delay);
-        self.window.request_redraw();
+        if now >= next || self.live.is_some() {
+            self.present_at = None;
+            self.window.request_redraw();
+        } else {
+            self.present_at = Some(next);
+        }
     }
     fn send(&mut self, kind: &str) {
         let now = self.time();
         self.game.send(kind, self.mouse, now);
+        if self.live.is_none() && !self.game.frame["display"].is_null() {
+            let d = &self.game.frame["display"];
+            self.fps = d["fps"].as_f64().unwrap_or(60.);
+            let mode = if d["vsync"] == false {
+                wgpu::PresentMode::AutoNoVsync
+            } else {
+                wgpu::PresentMode::Fifo
+            };
+            if self.config.present_mode != mode {
+                self.config.present_mode = mode;
+                self.surface
+                    .configure(&self.gpu.renderer.device, &self.config);
+            }
+            let fullscreen = d["fullscreen"] == true;
+            let w = d["width"].as_f64().unwrap_or(1220.);
+            let h = d["height"].as_f64().unwrap_or(740.);
+            if fullscreen != self.fullscreen {
+                self.fullscreen = fullscreen;
+                self.window
+                    .set_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
+            }
+            if !fullscreen && self.resolution != Some(w as usize) {
+                self.resolution = Some(w as usize);
+                let _ = self.window.request_inner_size(LogicalSize::new(w, h));
+            }
+        }
         self.schedule(now);
     }
     fn resize(&mut self) {
@@ -76,12 +121,24 @@ impl Table {
         let s = size.to_logical::<f64>(self.window.scale_factor());
         self.game.size = [s.width, s.height];
         self.pressed = false;
-        self.send("resize");
+        let active = self.window.fullscreen().is_some();
+        if self.live.is_none() && active != self.fullscreen {
+            self.fullscreen = active;
+            self.send(if active { "osFullscreen" } else { "osWindowed" });
+        } else {
+            self.send("resize");
+        }
     }
     fn paint(&mut self, ev: &ActiveEventLoop) {
         if self.hidden {
             return;
         }
+        let next = self.last_present + 1000. / self.fps;
+        if self.live.is_none() && self.fps > 0. && self.time() < next {
+            self.present_at = Some(next);
+            return;
+        }
+        self.present_at = None;
         match self.surface.get_current_texture() {
             Ok(frame) => {
                 self.gpu.draw(
@@ -92,6 +149,7 @@ impl Table {
                 );
                 frame.present();
                 let t = self.time();
+                self.last_present = t;
                 if let Some(run) = &mut self.live {
                     run.record(t, self.game.redraw());
                 }
@@ -112,10 +170,17 @@ impl Table {
                 _ => (),
             },
             Key::Named(NamedKey::Escape) => self.send("key:escape"),
-            Key::Named(NamedKey::Enter) => self.send("key:enter"),
+            Key::Named(NamedKey::Enter) => {
+                self.send("key:enter");
+                if self.game.frame["requestExit"] == true {
+                    ev.exit();
+                }
+            }
+            Key::Named(NamedKey::ArrowUp | NamedKey::ArrowLeft) => self.send("key:prev"),
+            Key::Named(NamedKey::ArrowDown | NamedKey::ArrowRight) => self.send("key:next"),
             Key::Character(s) if !self.mods.control_key() && !self.mods.alt_key() => {
                 let ch = s.to_lowercase();
-                if matches!(ch.as_str(), "g" | "h" | "z" | "m" | "p") {
+                if ch.len() == 1 && ch.as_bytes()[0].is_ascii_alphanumeric() {
                     self.send(&format!("key:{ch}"))
                 }
             }
@@ -181,6 +246,11 @@ impl ApplicationHandler for App {
             game,
             epoch: Instant::now(),
             paint_at: None,
+            present_at: None,
+            last_present: -1000.,
+            fps: 60.,
+            fullscreen: false,
+            resolution: None,
             mouse: [0.; 2],
             pressed: false,
             mods: ModifiersState::empty(),
@@ -240,8 +310,16 @@ impl ApplicationHandler for App {
                 ..
             } => {
                 t.pressed = state == ElementState::Pressed;
-                t.send(if t.pressed { "down" } else { "up" })
+                t.send(if t.pressed { "down" } else { "up" });
+                if !t.pressed && t.game.frame["requestExit"] == true {
+                    ev.exit();
+                }
             }
+            WindowEvent::MouseInput {
+                button: MouseButton::Right,
+                state: ElementState::Pressed,
+                ..
+            } if !t.pressed => t.send("key:escape"),
             WindowEvent::ModifiersChanged(m) => t.mods = m.state(),
             WindowEvent::KeyboardInput { event, .. }
                 if !event.repeat && event.state == ElementState::Pressed =>
@@ -271,7 +349,11 @@ impl ApplicationHandler for App {
             } else if t.paint_at.is_some_and(|p| now >= p) {
                 t.send("frame")
             }
-            due = [t.paint_at, t.game.next_tick, due]
+            if t.present_at.is_some_and(|p| now >= p) {
+                t.present_at = None;
+                t.window.request_redraw();
+            }
+            due = [t.paint_at, t.present_at, t.game.next_tick, due]
                 .into_iter()
                 .flatten()
                 .min_by(f64::total_cmp);

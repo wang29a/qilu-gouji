@@ -46,9 +46,15 @@ for(let i=0;i<4;i++){
 now+=500;click("Pause.png");
 const snap=name=>{now+=500;send('frame',0,0,'menu',name);};
 snap('pause');
-click('声音设置');snap('audio');
+click('设置');click('声音');snap('audio');
 click('完成');snap('back');
 click('存档返回');snap('home');
-click('对局设置');snap('options');
-click('完成');click('resume.png');snap('resume');
+click('设置');snap('settings');
+click('画面');snap('graphics');
+click('操作');snap('controls');
+click('恢复默认');snap('reset');click('取消');
+click('完成');click('退出');snap('quit');
+click('取消');click('另开新局');snap('options');
+click('山东竞技·单3单4');snap('presets');
+click('返回');click('返回');click('resume.png');snap('resume');
 fs.writeFileSync(path.join(dir,"events.jsonl"),lines.join("\n")+"\n");

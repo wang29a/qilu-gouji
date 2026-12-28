@@ -4,7 +4,7 @@
 
 <h1 align="center">齐鲁够级 (Qilu Gouji)</h1>
 
-<p align="center">网页六人联机 · Android 和 macOS 离线单机 · 五种地方规则 · 四档 AI · 逐手复盘</p>
+<p align="center">网页六人联机 · Windows、macOS 和 Android 离线单机 · 五种地方规则 · 四档 AI · 逐手复盘</p>
 
 <p align="center">
   <a href="#rust-与-metal-单机版">Rust 单机版</a> · <a href="./apps/rust-mac/README.md">单机版构建与安装</a> · <a href="#网页版快速开始">网页版快速开始</a>
@@ -25,9 +25,11 @@
 
 ## Rust 与 Metal 单机版
 
+[桌面版下载页](https://github.com/wang29a/qilu-gouji/releases/tag/desktop-v1.0.0) 提供 Windows x64 便携包和 macOS 通用包。Windows 版请完整解压后启动 `QiluGouji.exe`。Mac 版兼容 Apple 芯片和 Intel 处理器。详见[安装、存档与构建说明](./apps/rust-mac/README.md)。
+
 在 Mac 上打开「齐鲁够级 Metal」，点「快速开局」就能和五位 AI 打牌。对局和存档都在本机完成，断网也能继续。想换个打法，结算后打开「逐手复盘」，点「我的决策」定位到出牌前，再选「从此重打」。退出练习后，原比分和下一局的进贡关系保持不变。
 
-Rust 通过 winit 处理窗口和输入，通过 wgpu 在 Metal 上绘制牌桌。游戏规则、AI 和手牌交互与网页版共享，单机版通过 macOS 自带的 JavaScriptCore 在本地运行这些逻辑。
+Rust 通过 winit 处理窗口和输入，通过 wgpu 在 Metal 上绘制牌桌。游戏规则、AI 和手牌交互与网页版共享，Mac 通过系统自带的 JavaScriptCore 在本地运行这些逻辑。Windows 通过 QuickJS 运行相同的逻辑，使用 DirectX 12 或 Vulkan 渲染。
 
 在支持 Metal 的 macOS 13 及以上系统上，按[构建说明](./apps/rust-mac/README.md#如何构建)准备工具，在仓库根目录执行以下命令。
 

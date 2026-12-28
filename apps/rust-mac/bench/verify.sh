@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 dir=$(mktemp -d build/check.XXXXXX)
 echo "$dir"
-ditto -x -k "dist/Qilu-Metal-$(uname -m).zip" "$dir"
+ditto -x -k "${1:-dist/Qilu-Metal-$(uname -m).zip}" "$dir"
 app="$dir/齐鲁够级 Metal.app"
 codesign --verify --strict --deep "$app"
 plutil -lint "$app/Contents/Info.plist"

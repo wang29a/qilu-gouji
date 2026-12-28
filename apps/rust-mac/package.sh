@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p build dist
+version=$(awk -F'"' '/^version = /{print $2;exit}' Cargo.toml)
+archive="dist/Qilu-Metal-$(uname -m).zip"
 if [[ ${1:-} != --frozen-assets ]]; then
   tmp=$(mktemp -d build/snapshot.XXXXXX)
   trap 'rm -rf "$tmp"' EXIT
@@ -18,8 +20,17 @@ cargo build --release --locked
 app="dist/齐鲁够级 Metal.app"
 c="$app/Contents"
 mkdir -p "$c/MacOS" "$c/Resources" "$c/Frameworks" build/Qilu.iconset
-cp target/release/qilu-metal "$c/MacOS/"
-cp target/release/libQiluHost.dylib "$c/Frameworks/"
+if [[ ${1:-} == --universal ]]; then
+  other=x86_64-apple-darwin
+  if [[ $(uname -m) == x86_64 ]]; then other=aarch64-apple-darwin; fi
+  MACOSX_DEPLOYMENT_TARGET=13.0 cargo build --release --locked --target "$other"
+  lipo -create target/{release,"$other"/release}/qilu-metal -output "$c/MacOS/qilu-metal"
+  lipo -create target/{release,"$other"/release}/libQiluHost.dylib -output "$c/Frameworks/libQiluHost.dylib"
+  archive="dist/QiluGouji-$version-macOS-Universal.zip"
+else
+  cp target/release/qilu-metal "$c/MacOS/"
+  cp target/release/libQiluHost.dylib "$c/Frameworks/"
+fi
 if [[ -d "$c/Resources/assets" ]]; then rm -rf "$c/Resources/assets"; fi
 cp -R build/assets "$c/Resources/"
 for n in 16 32 128 256 512; do
@@ -27,7 +38,7 @@ for n in 16 32 128 256 512; do
   sips -z "$((2*n))" "$((2*n))" build/assets/logo.png --out "build/Qilu.iconset/icon_${n}x${n}@2x.png" >/dev/null
 done
 iconutil -c icns build/Qilu.iconset -o "$c/Resources/Qilu.icns"
-cat > "$c/Info.plist" <<'PLIST'
+cat > "$c/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -37,7 +48,7 @@ cat > "$c/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>qilu-metal</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Qilu.icns</string>
-<key>CFBundleShortVersionString</key><string>1.0.0</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
@@ -46,4 +57,4 @@ PLIST
 codesign --force -s - "$c/Frameworks/libQiluHost.dylib"
 codesign --force -s - "$app"
 codesign --verify --strict --deep "$app"
-ditto -c -k --keepParent "$app" "dist/Qilu-Metal-$(uname -m).zip"
+ditto -c -k --keepParent "$app" "$archive"

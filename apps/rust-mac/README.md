@@ -1,6 +1,10 @@
-# 齐鲁够级 · Rust 与 Metal 单机版
+# 齐鲁够级 · Windows 与 macOS 单机版
 
-在 Mac 上打开 `dist/齐鲁够级 Metal.app`。应用使用本机的 JavaScriptCore 运行随包提供的单机游戏，不联网，不需要在后台启动 Node 或浏览器。独立存档位于 `~/Library/Application Support/QiluGoujiMetal/solo.json`。首次启动不会自动导入旧版存档。
+在 [桌面版下载页](https://github.com/wang29a/qilu-gouji/releases/tag/desktop-v1.0.0) 选择对应平台的 ZIP。两端使用同一套 Rust、wgpu、winit 和 TypeScript 游戏代码。Windows 使用 QuickJS 和 DirectX 12 或 Vulkan，Mac 使用 JavaScriptCore 和 Metal。安装后无需联网。
+
+在 Windows 10/11 x64 上完整解压，打开 QiluGouji 文件夹里的 `QiluGouji.exe`。旁边的 `assets` 文件夹需要一起保留。存档在 `%LOCALAPPDATA%\QiluGouji\solo.json`。Windows 版未做 Authenticode 签名。
+
+在支持 Metal 的 macOS 13 或更新系统上，解压后将「齐鲁够级 Metal」移到「应用程序」。通用包支持 Apple 芯片和 Intel。Mac 版采用本地临时签名，未经 Apple 公证。独立存档位于 `~/Library/Application Support/QiluGoujiMetal/solo.json`。首次启动不会自动导入旧版存档。
 
 主菜单支持鼠标和方向键，回车确认，Esc 或鼠标右键逐层返回。有未完成的比赛时，首选项是「继续比赛」。想换规则时，选择「对局设置」或「另开新局」，点击当前玩法可比较五种地方规则。配置新局不会覆盖当前比赛，只有确认重开才会替换旧存档。
 
@@ -9,6 +13,17 @@
 从主菜单或暂停页进入「设置」。「游戏」提供智能跟牌、出牌二次确认、发牌和牌桌动画。动画速度只影响演出，出牌速度调节电脑牌友的等待时间。「画面」可以切换场景、桌面、缩放比例、窗口尺寸、全屏、帧率上限和垂直同步。窗口尺寸使用 macOS 逻辑点，全屏跟随当前显示器。关闭垂直同步时优先选用系统支持的非同步显示模式，实际帧率受显示器和系统调度影响。
 
 「声音」可拖动音乐、语音和音效的独立滑块，并单独开关报读等声音。「操作」中点击键位，再按字母、数字或回车即可改键，Esc 取消。恢复默认会重置四页偏好，保留规则、头像和比赛进度。
+
+## 在 Windows 上构建
+
+使用 x64 Windows、Visual Studio 2022 的 C++ 桌面工具和 Windows SDK、Rust MSVC、Node.js 22+、pnpm 11、PowerShell 7.4+ 和 Chrome。仓库根目录运行以下命令。
+
+```powershell
+pnpm install --frozen-lockfile
+pwsh -File apps/rust-mac/windows/package.ps1
+```
+
+脚本将 EXE 和素材放进 `dist/` 下的 ZIP，再解压到含中文的路径，用临时存档运行自动对局、复盘、重打和续局。截图放在 dist 中，供发布前检查。
 
 ## 如何构建
 
@@ -20,7 +35,9 @@ pnpm --filter @gouji/rust-mac package
 open "apps/rust-mac/dist/齐鲁够级 Metal.app"
 ```
 
-脚本会在 `apps/rust-mac/dist/` 生成应用和 `Qilu-Metal-<架构>.zip`，按当前 Mac 架构编译，使用本地临时签名，未经公证。构建时从网页素材生成纹理、字体图片和音频，将对局逻辑打包为 `game.js`，另在 `build/` 保存测试用的六副牌存档。只改 Rust 或 Swift 时，可以在本目录执行 `bash package.sh --frozen-assets` 复用上次的素材和脚本。
+在 Apple 芯片 Mac 上准备通用版时，先用 `rustup target add x86_64-apple-darwin` 安装另一个架构的标准库，再从仓库根目录执行 `bash apps/rust-mac/package.sh --universal`。Intel Mac 对应的目标是 `aarch64-apple-darwin`。
+
+默认构建脚本会在 `apps/rust-mac/dist/` 生成应用和 `Qilu-Metal-<架构>.zip`，按当前 Mac 架构编译，使用本地临时签名，未经公证。构建时从网页素材生成纹理、字体图片和音频，将对局逻辑打包为 `game.js`，另在 `build/` 保存测试用的六副牌存档。只改 Rust 或 Swift 时，可以在本目录执行 `bash package.sh --frozen-assets` 复用上次的素材和脚本。
 
 ## 代码分工
 

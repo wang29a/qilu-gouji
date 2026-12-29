@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
-  deckLabel,
+  journeyStop, deckLabel, arenaDay, arenaKey, arenaNames, newArena, arenaLevel, type ArenaMode,
   deckSpec,
   getPresetById,
   mergeRuleConfig,
@@ -72,8 +72,30 @@ export class RoomManager {
     botTurnSeconds?: BotTurnSeconds,
     seriesMode?: SeriesMode,
     solo = false,
-    privateRoom = false
+    privateRoom = false,
+    stage?: number,
+    mode?: ArenaMode
   ): GameRoom {
+    const day=arenaDay();
+    const arena=mode && newArena(mode,day,this.db.arenaBest(hostId,arenaKey(mode,day)));
+    if (arena) {
+      if (stage !== undefined) throw Error('守擂与江湖不能同时开启');
+      name=arenaNames[arena.mode]+(mode==='daily'?' · '+day:'');
+      presetId='shandong_biesan';
+      botLevel=arenaLevel(1);
+      customOverrides=undefined;
+      solo=privateRoom=true;
+      seriesMode='free';
+    }
+    if (stage !== undefined) {
+      const stop = journeyStop(stage, this.db.journeyProgress(hostId));
+      name = stop.place + ' · ' + stop.name;
+      presetId = stop.rules.id;
+      botLevel = stop.level;
+      seriesMode = stop.series;
+      customOverrides = undefined;
+      solo = privateRoom = true;
+    }
     const existing = this.getPlayerRoom(hostId);
     if (existing) {
       this.leaveRoom(hostId);
@@ -92,7 +114,7 @@ export class RoomManager {
     do {
       roomId = privateRoom ? 'p_' + randomUUID().replaceAll('-', '').slice(0, 16) : 'r_' + randomUUID().slice(0, 6);
     } while (this.rooms.has(roomId));
-    const room = new GameRoom(roomId, name, hostId, rules, this.db, this.sendToPlayer, botLevel, botTurnSeconds, seriesMode, privateRoom);
+    const room = new GameRoom(roomId, name, hostId, rules, this.db, this.sendToPlayer, botLevel, botTurnSeconds, seriesMode, privateRoom, stage, arena);
     this.rooms.set(roomId, room);
 
     room.joinPlayer(hostId, hostNickname, 0, avatar);

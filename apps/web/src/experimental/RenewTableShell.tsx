@@ -1,7 +1,9 @@
+import { arenaHud } from '@gouji/shared';
 import { SERIES_NAMES, type PlayerTableView, type RoomSnapshot } from '@gouji/shared';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { LobbySettings } from '../components/Lobby/LobbySettings.js';
 import { Dialog } from '../components/Dialog.js';
-import { BookOpen, ChartNoAxesColumn, Menu, MessagesSquare, ScrollText } from 'lucide-react';
+import { BookOpen, ChartNoAxesColumn, Menu, MessagesSquare, ScrollText, Settings } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine.js';
 import { ActionBar } from '../components/ActionBar/ActionBar.js';
 import { SettlementModal } from '../components/Settlement/SettlementModal.js';
@@ -161,6 +163,7 @@ export default function RenewTableShell({
       : '固定牌例为本地独立演算，切到正式牌桌将从该牌例开局对照';
 
   const paused = tableView.soloPause?.paused;
+  const [preferencesOpen, showPreferences] = useState(false);
   const [localMenu, setLocalMenu] = useState(false);
   const replayAfterResume = useRef<string | null>(null);
   const canPause = !!tableView.soloPause && !isFixtureMode;
@@ -179,19 +182,8 @@ export default function RenewTableShell({
     replayAfterResume.current = null;
   }, [paused, tableView.matchId]);
   useEffect(() => { setLocalMenu(false); }, [tableView.matchId]);
+  useEffect(() => { if (!paused) showPreferences(false); }, [paused]);
   const opening = tableView.turnSubState.actor === tableView.viewerSeat && tableView.turnSubState.mustPlayFour;
-  useEffect(() => {
-    if (!selectedCardIds.length || opening || !ready || paused || reading) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.repeat) return;
-      if (document.querySelector('dialog[open], :popover-open')) return;
-      pushUndo(selectedCardIds);
-      clearSelection();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedCardIds, opening, clearSelection, pushUndo, ready, paused, reading]);
-
   const series = tableView.series;
   const scoring = series && (series.mode !== 'free' || tableView.roundNumber > 1);
   const finished = !!tableView.seats[tableView.viewerSeat].finishRank;
@@ -221,7 +213,7 @@ export default function RenewTableShell({
 
       <header className="table-tools exp-tools">
         <div className="table-identity">
-          {scoring ? (
+          {roomSnapshot.arena ? <span className="table-score arena-score">{arenaHud(roomSnapshot.arena,tableView.roundNumber)}</span> : scoring ? (
             <span className="table-score" title={SERIES_NAMES[series.mode]}>
               第{tableView.roundNumber}局 · 甲{(series.mode === 'points6' ? series.points : series.wins).join('∶')}乙
             </span>
@@ -253,22 +245,32 @@ export default function RenewTableShell({
           </button>
         </div>
       </header>
-      {menuOpen && (
+      {menuOpen && paused && preferencesOpen && (
+        <LobbySettings musicOff={musicOff} onMusic={setMusicOff} onRead={onReadRules} onClose={() => showPreferences(false)} />
+      )}
+      {menuOpen && !(paused && preferencesOpen) && (
         <Dialog label={paused ? '牌局暂停' : '牌桌菜单'} onClose={closeMenu}>
           <section className="exp-pause">
             <h2>{paused ? '牌局暂停' : '牌桌菜单'}</h2>
             <p>第 {tableView.roundNumber} 局　·　{tableView.rules.name}</p>
             {!canPause && !isFixtureMode && <p className="exp-online">联机对局仍在继续</p>}
             <div className="exp-pause-grid">
-              <ThemeSwitch compact />
-              <SoundSettings musicOff={musicOff} onMusic={setMusicOff} />
+              {paused ? <>
+                <button type="button" className="exp-continue" onClick={closeMenu} disabled={!connected}>
+                  <ExpGlyph kind="play" />继续对局
+                </button>
+                <button type="button" onClick={() => showPreferences(true)}><Settings size={17} />设置</button>
+              </> : <>
+                <ThemeSwitch compact />
+                <SoundSettings musicOff={musicOff} onMusic={setMusicOff} />
+              </>}
               <button type="button" className="rules-link" onClick={() => setDrawerTab('rules')}>
                 <BookOpen size={17} />够级标准
               </button>
               <button type="button" data-full-rules onClick={onReadRules}><ScrollText size={17} />玩法规则</button>
-              <button type="button" className="signal-trigger" onClick={() => setDrawerTab('signals')}>
+              {!paused && <button type="button" className="signal-trigger" onClick={() => setDrawerTab('signals')}>
                 <MessagesSquare size={17} />快捷语录
-              </button>
+              </button>}
               {!finished && (
                 <button type="button" className="exp-redeal-btn" aria-label="重发牌" title="重播发牌动画，手牌不变"
                   onClick={() => {
@@ -318,9 +320,9 @@ export default function RenewTableShell({
                 onClick={tableView.canSave ? saveExit : leaveRoom}>
                 <ExpGlyph kind="exit" />{tableView.canSave ? '存档退出' : '退出'}
               </button>
-              <button type="button" className="exp-continue" onClick={closeMenu} disabled={!!paused && !connected}>
-                <ExpGlyph kind="play" />{paused ? '继续对局' : '返回牌桌'}
-              </button>
+              {!paused && <button type="button" className="exp-continue" onClick={closeMenu}>
+                <ExpGlyph kind="play" />返回牌桌
+              </button>}
             </footer>
           </section>
         </Dialog>

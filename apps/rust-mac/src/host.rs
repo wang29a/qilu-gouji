@@ -72,9 +72,12 @@ pub struct Game {
     platform: crate::platform::Platform,
     pub frame: Value,
     storage: PathBuf,
+    trusted: bool,
     pub size: [f64; 2],
     pub next_tick: Option<f64>,
     turn: String,
+    pub network: qilu_table_net::Network,
+    pending: Option<Value>,
 }
 impl Game {
     pub fn new(assets: &Path, storage: PathBuf, size: [f64; 2]) -> Self {
@@ -91,21 +94,29 @@ impl Game {
             platform: crate::platform::Platform::open(assets),
             frame: Value::Null,
             storage,
+            trusted: false,
             size,
             next_tick: None,
             turn: String::new(),
+            network: Default::default(),
+            pending: None,
         }
     }
+    pub fn poll(&mut self) -> bool {
+        self.pending = self.network.poll();
+        self.pending.is_some()
+    }
     pub fn send(&mut self, kind: &str, pt: [f64; 2], now: f64) {
-        let save = if kind == "load" {
-            match fs::read_to_string(&self.storage) {
-                Ok(s) => s,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-                Err(_) => "invalid".into(),
-            }
-        } else {
-            String::new()
+        let save = match kind {
+            "network" => match self.pending.take() {
+                Some(event) => event.to_string(),
+                None => return,
+            },
+            "load" => crate::storage::read(&self.storage),
+            "backup" => fs::read_to_string(self.storage.with_extension("bak")).unwrap_or_default(),
+            _ => String::new(),
         };
+        let has_save = !save.is_empty();
         let input = json!([
             kind,
             self.size[0],
@@ -137,17 +148,22 @@ impl Game {
         if f["repaintOnly"] == true {
             return;
         }
+        self.network.commands(f);
+        if kind == "load" {
+            self.trusted = has_save && f["damaged"] != true;
+            if !self.trusted && self.storage.with_extension("bak").is_file() {
+                return self.send("backup", [0.; 2], now);
+            }
+        }
         if let Some(save) = f["save"].as_str() {
-            let path = self.storage.with_extension("new");
-            let write = fs::create_dir_all(self.storage.parent().unwrap())
-                .and_then(|_| fs::write(&path, save))
-                .and_then(|_| fs::rename(path, &self.storage));
+            let write = crate::storage::write(&self.storage, save, self.trusted);
             if let Err(e) = write {
                 eprintln!("Save failed: {e}");
                 if kind != "saveError" {
                     return self.send("saveError", [0.; 2], now);
                 }
             }
+            self.trusted = true;
         }
         #[cfg(windows)]
         self.platform.audio(f);
@@ -169,7 +185,7 @@ impl Game {
         }
         let turn = f["turn"].as_str().unwrap();
         let delay = f["after"].as_f64().unwrap();
-        if delay == 0. || kind == "suspend" {
+        if delay == 0. || (kind == "suspend" && !self.network.active()) {
             self.next_tick = None
         } else if self.turn != turn || self.next_tick.is_none() || kind == "tick" {
             self.next_tick = Some(now + delay)

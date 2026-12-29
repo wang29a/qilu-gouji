@@ -331,7 +331,7 @@ describe('Android 出牌归属和飞牌', () => {
     expect(flightY(start)).toBeGreaterThan(flightY(mid));
     expect(flightY(mid)).toBeGreaterThan(pile.pile.topY);
     expect(start.ops.some((op) => op[5].startsWith('我 · '))).toBe(false);
-    expect(plate.ops.some((op) => op[5] === '我 · Q×3')).toBe(true);
+    expect(plate.ops.some((op) => op[5] === '我 · 三张 Q')).toBe(true);
     expect(plate.ops.some((op) => op[5] === 'owner-arrow.png')).toBe(false);
   });
 });

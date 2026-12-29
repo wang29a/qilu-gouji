@@ -14,6 +14,7 @@ import { groupCards } from '@gouji/table/groups';
 import { quickFollows, quickGouji } from '@gouji/table/quickFollow';
 import { cardCenter, handLift, handPresentation } from '@gouji/table/handPresentation';
 import { trickLayout, handLayout, handRowLayout, type TableMetrics } from '@gouji/table/tableLayout';
+import { stampPose } from '@gouji/table/impact';
 import { seatInk, type Ink, type InkMark } from '@gouji/table/ink';
 import { showPointLabels, tableName, trickCardLabel } from '@gouji/table/tableLabels';
 import {
@@ -92,32 +93,33 @@ interface LandingAura {
   baseAlpha: number;
 }
 
+const SPOT_ALPHA = 0.34;
+
 export class PixiArenaLayer {
   readonly root = new Container();
   private readonly waterPool = new Sprite(Texture.EMPTY);
   private readonly mat = new Graphics();
-  private readonly spotlight = new Sprite(Texture.EMPTY);
+  // Lights stay at the seats, away from the card flight across the center.
+  private readonly spots = Array.from({ length: 6 }, () => new Sprite(Texture.EMPTY));
   private readonly attackerGlow = new Sprite(Texture.EMPTY);
   private readonly auraLayer = new Container();
 
   private landingAuras: LandingAura[] = [];
-  private spotX = 0;
-  private spotY = 0;
-  private targetSpotX = 0;
-  private targetSpotY = 0;
-  private spotVisible = false;
-  private spotAlpha = 0;
+  private focus: number | null = null;
   private spotBaseSize = 180;
   private time = 0;
   private lacquerBox: RectBox | null = null;
 
   constructor() {
     this.waterPool.anchor.set(0.5);
-    this.spotlight.anchor.set(0.5);
-    this.spotlight.alpha = 0;
+    for (const spot of this.spots) {
+      spot.anchor.set(0.5);
+      spot.alpha = 0;
+      spot.visible = false;
+    }
     this.attackerGlow.anchor.set(0.5);
     this.attackerGlow.visible = false;
-    this.root.addChild(this.waterPool, this.mat, this.attackerGlow, this.spotlight, this.auraLayer);
+    this.root.addChild(this.waterPool, this.mat, this.attackerGlow, ...this.spots, this.auraLayer);
   }
 
   getLacquerBox(): RectBox | null {
@@ -127,8 +129,7 @@ export class PixiArenaLayer {
   get hasActiveMotion(): boolean {
     return (
       this.landingAuras.length > 0 ||
-      Math.hypot(this.targetSpotX - this.spotX, this.targetSpotY - this.spotY) > 0.6 ||
-      Math.abs((this.spotVisible ? 1 : 0) - this.spotAlpha) > 0.015
+      this.spots.some((spot, i) => Math.abs(spot.alpha - (this.focus === i ? SPOT_ALPHA : 0)) > 0.001)
     );
   }
 
@@ -160,9 +161,7 @@ export class PixiArenaLayer {
 
     const glowTex = getSoftGlowTexture();
     this.waterPool.texture = glowTex;
-    this.spotlight.texture = glowTex;
     this.attackerGlow.texture = glowTex;
-    this.spotlight.tint = day ? 0xffe4a8 : 0xf2ca7e;
     this.spotBaseSize = metrics.portrait ? 168 : 220;
 
     const { x, y, w, h } = metrics.arena;
@@ -200,16 +199,14 @@ export class PixiArenaLayer {
       }
     }
 
-    this.spotVisible = focusOffset !== null;
-    if (focusOffset !== null) {
-      const p = metrics.seatPos[focusOffset]!;
-      this.targetSpotX = p.x;
-      this.targetSpotY = p.y;
-      if (!motion || (this.spotX === 0 && this.spotY === 0)) {
-        this.spotX = p.x;
-        this.spotY = p.y;
-      }
-    }
+    this.focus = focusOffset;
+    this.spots.forEach((spot, i) => {
+      const p = metrics.seatPos[i]!;
+      spot.texture = glowTex;
+      spot.tint = day ? 0xffe4a8 : 0xf2ca7e;
+      spot.position.set(p.x, p.y);
+      if (!motion) spot.alpha = i === this.focus ? SPOT_ALPHA : 0;
+    });
 
     // Keep the central landscape unobstructed: anchor Gouji/burn duel resonance on the
     // two dueling seats (warm cinnabar-amber attacker halo + gilded defender spotlight).
@@ -231,23 +228,13 @@ export class PixiArenaLayer {
     const safeDt = Math.min(dt, 0.06);
     this.time += safeDt;
 
-    const lerp = motion ? 1 - Math.exp(-9.5 * safeDt) : 1;
-    this.spotX += (this.targetSpotX - this.spotX) * lerp;
-    this.spotY += (this.targetSpotY - this.spotY) * lerp;
-    const targetA = this.spotVisible ? 1 : 0;
-    this.spotAlpha += (targetA - this.spotAlpha) * lerp;
-
-    if (this.spotAlpha > 0.01) {
-      const pulse = motion ? 1 + Math.sin(this.time * 2.8) * 0.045 : 1;
-      const size = this.spotBaseSize * pulse;
-      this.spotlight.visible = true;
-      this.spotlight.position.set(this.spotX, this.spotY);
-      this.spotlight.width = size;
-      this.spotlight.height = size;
-      this.spotlight.alpha = 0.34 * this.spotAlpha;
-    } else {
-      this.spotlight.visible = false;
-    }
+    const step = motion ? SPOT_ALPHA * safeDt / 0.23 : SPOT_ALPHA;
+    const size = this.spotBaseSize * (motion ? 1 + Math.sin(this.time * 2.8) * 0.045 : 1);
+    this.spots.forEach((spot, i) => {
+      spot.alpha = i === this.focus ? Math.min(SPOT_ALPHA, spot.alpha + step) : Math.max(0, spot.alpha - step);
+      spot.visible = spot.alpha > 0;
+      if (spot.visible) spot.width = spot.height = size;
+    });
 
     for (let i = this.landingAuras.length - 1; i >= 0; i--) {
       const a = this.landingAuras[i]!;
@@ -294,6 +281,7 @@ interface SeatVisual {
   scaleTarget: number;
   passAge: number;
   passDuration: number;
+  stampScale: number;
   stampAge: number;
   stampDuration: number;
   lastHistoryKey: string;
@@ -517,6 +505,7 @@ export class PixiSeatsLayer {
         scaleTarget: 1,
         passAge: 99,
         passDuration: 0.65,
+        stampScale: 1,
         stampAge: 99,
         stampDuration: 1.05,
         lastHistoryKey: '',
@@ -592,7 +581,7 @@ export class PixiSeatsLayer {
     seat.passAge = seat.passDuration * 0.45;
   }
 
-  triggerStamp(offset: number, kind: Ink, subSeal?: Ink) {
+  triggerStamp(offset: number, kind: Ink, subSeal?: Ink, contact = 0) {
     const s = this.seats[offset];
     if (!s) return;
     const stamp = getInkStampTexture(kind, subSeal);
@@ -604,7 +593,7 @@ export class PixiSeatsLayer {
     s.stampGlow.width = stamp.w * 1.9;
     s.stampGlow.height = stamp.h * 1.9;
     s.stampGroup.rotation = -0.09;
-    s.stampAge = 0;
+    s.stampAge = -Math.max(0, contact - 0.10);
   }
 
   sync(
@@ -613,7 +602,8 @@ export class PixiSeatsLayer {
     avatars: readonly number[],
     day: boolean,
     freshMarks: { id: number; marks: InkMark[] } | null,
-    motion: boolean
+    motion: boolean,
+    contact = 0
   ) {
     this.seatW = metrics.seatW;
     this.seatH = metrics.seatH;
@@ -853,22 +843,18 @@ export class PixiSeatsLayer {
             ? '我让牌'
             : '我过'
           : '';
-      const badgeLabel = seat.finishRank
-        ? RANK_LABELS[seat.finishRank]
-        : cue
-          ? cue
-          : seat.burningActive
-            ? '烧牌中'
-            : offset !== 0 && !seat.connected && !seat.isBot
-              ? '离线'
-              : offset !== 0 && seat.trustee
-                ? '托管'
-                : seat.exemptBieSan && !seat.finishRank
-                  ? '免憋'
-                  : selfPassBadge;
+      // Keep a finished seat's place inside its frame. A second top
+      // badge would repeat the stamp and sit under the mobile toolbar.
+      visual.roleText.text = seat.finishRank ? RANK_LABELS[seat.finishRank] : ROLE_LABELS[offset]!;
+      const badgeLabel = seat.finishRank ? '' : cue ?? (
+        seat.burningActive ? '烧牌中' :
+        offset !== 0 && !seat.connected && !seat.isBot ? '离线' :
+        offset !== 0 && seat.trustee ? '托管' :
+        seat.exemptBieSan ? '免憋' : selfPassBadge
+      );
       visual.badgeGroup.visible = !!badgeLabel;
       if (badgeLabel) {
-        const isHot = seat.finishRank === 1 || side === 'attack' || seat.burningActive;
+        const isHot = side === 'attack' || seat.burningActive;
         const isMuted = badgeLabel === '离线' || badgeLabel === '我过' || badgeLabel === '我让牌';
         const bw = Math.max(36, badgeLabel.length * 12 + 14);
         visual.badgeBg.clear();
@@ -907,9 +893,12 @@ export class PixiSeatsLayer {
       visual.thinkingDots.visible = showThinking;
       if (!isActive) visual.progressRing.clear();
 
+      const stamp = stampPose(metrics, offset);
+      visual.stampScale = stamp.scale;
+      visual.stampGroup.position.set(stamp.dx, stamp.dy);
       if (triggerFresh && freshMarks) {
         const ink = seatInk(freshMarks.marks, seatIndex);
-        if (ink) this.triggerStamp(offset, ink.main, ink.seal);
+        if (ink) this.triggerStamp(offset, ink.main, ink.seal, contact);
       }
 
       this.syncTrickTrail(visual, previousPlays, seat, isActive, isPlayed, metrics, day);
@@ -1104,16 +1093,15 @@ export class PixiSeatsLayer {
 
       if (s.stampAge < s.stampDuration) {
         s.stampAge += safeDt;
-        const p = Math.min(1, s.stampAge / s.stampDuration);
+        const p = Math.max(0, Math.min(1, s.stampAge / s.stampDuration));
         const sc =
           p < 0.13
             ? 1.38 - 0.42 * (1 - Math.pow(1 - p / 0.13, 3))
             : p < 0.24
               ? 0.96 + 0.04 * ((p - 0.13) / 0.11)
               : 1;
-        s.stampGroup.scale.set(sc);
+        s.stampGroup.scale.set(sc * s.stampScale);
         s.stampGroup.alpha = p < 0.10 ? p / 0.10 : p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
-        s.stampGroup.position.set(0, -6);
         if (motion && s.stampAge < 0.46) {
           const hp = s.stampAge / 0.46;
           s.stampGlow.visible = true;

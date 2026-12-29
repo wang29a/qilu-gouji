@@ -142,6 +142,8 @@ async function assets() {
           'point',
           'giveUp',
           'wind',
+          'lead',
+          'yield',
         ])
           put('stamp-' + mark + '.png', sprites.getInkStampTexture(mark).tex.source.resource);
         function tint(name, tex, color) {
@@ -273,7 +275,7 @@ async function assets() {
       header.writeUInt32LE(data.length, 40);
       writeFileSync(out + key + '.wav', Buffer.concat([header, data]));
     }
-    for (const name of ['deal', 'single', 'group', 'stack', 'burn', 'duel', 'win'])
+    for (const name of ['deal', 'single', 'group', 'stack', 'burn', 'duel', 'win', 'parry', 'imprint', 'finish'])
       putWav(name, await decode(name + '.wav'));
     for (const [name, prefix] of [
       ['calls', 'call'],

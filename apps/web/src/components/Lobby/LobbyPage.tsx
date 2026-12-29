@@ -1,3 +1,5 @@
+import { ArenaEntry } from './ArenaEntry.js';
+import { Journey } from './Journey.js';
 import { SceneInscription } from '../ThemeSwitch.js';
 import { DailyChallenge } from '../Replay/DailyChallenge.js';
 import { JoinByCode } from './Invites.js';
@@ -12,7 +14,7 @@ import { ProfileForm } from './ProfileForm.js';
 import { CardFan } from './CardFan.js';
 import { CourtBook } from '../Hand/CourtBook.js';
 import { BookOpen, ChartNoAxesColumn, Trash2, History, Plus, RefreshCw, Sliders, Users, X, FolderOpen } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 
 export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions: (draft: RuleConfig) => void }) {
@@ -61,6 +63,28 @@ export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions:
   const openTables = rooms.filter(canJoin).sort((a, b) => b.humanCount - a.humanCount);
   const otherTables = rooms.filter(r => !canJoin(r));
 
+  const desk = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!playerId || reading || busy) return;
+    const navigate = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return;
+      if (document.querySelector('dialog[open], :popover-open') || !desk.current) return;
+      const buttons = Array.from(desk.current.querySelectorAll<HTMLButtonElement>('button:enabled'));
+      const index = buttons.findIndex(el => el === document.activeElement);
+      if (index < 0 && document.activeElement !== document.body) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const next = e.key === 'ArrowDown' ? index + 1 : Math.max(0, index) - 1;
+        buttons[(next + buttons.length) % buttons.length]?.focus();
+      } else if (e.key === 'Enter' && index < 0) {
+        e.preventDefault();
+        buttons[0]?.click();
+      }
+    };
+    window.addEventListener('keydown', navigate);
+    return () => window.removeEventListener('keydown', navigate);
+  }, [playerId, reading, busy]);
+
   if (!playerId) return <main className="entry"><ProfileForm /></main>;
 
   return (
@@ -69,7 +93,7 @@ export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions:
       {book && <CourtBook close={() => setBook(false)} />}
       {review && <ReplayDialog career={review === 'career'} close={() => setReview(undefined)} />}
       <h1 className="hall-title brush">齐鲁够级<small>牌友大厅</small></h1>
-      <section className="solo-desk" aria-label="单人练牌">
+      <section ref={desk} className="solo-desk" aria-label="单人练牌">
         <div className="start-game">
           {latest ? (
             <>
@@ -87,7 +111,7 @@ export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions:
           )}
         </div>
         {latest && <div className="recent-game">
-          <span>上次 · {SERIES_NAMES[latest.series.mode]} · 第 {latest.round} 局</span>
+          <span>上次 · {latest.stage != null || latest.arena ? latest.name : SERIES_NAMES[latest.series.mode]} · 第 {latest.round} 局</span>
           <button type="button" onClick={() => setManageSaves(true)}><FolderOpen size={16}/>存档 ({saves.length})</button>
         </div>}
         <button type="button" className="solo-options" aria-label="单人设置" onClick={() => setSetup('solo')}>
@@ -104,7 +128,7 @@ export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions:
           </header>
           {!saves.length && <p>暂无单人存档</p>}
           {saves.map(save => <div key={save.roomId} className="saved-table">
-            <div><strong>{SERIES_NAMES[save.series.mode]} · 第 {save.round} 局</strong>
+            <div><strong>{(save.stage != null || save.arena) && save.name + " · "}{SERIES_NAMES[save.series.mode]} · 第 {save.round} 局</strong>
               <small>{save.preset} · {BOT_LEVEL_NAMES[save.level]} · {new Date(save.savedAt).toLocaleString('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</small>
             </div>
             <button type="button" disabled={busy} className="secondary" onClick={() => resume(save.roomId)}>继续比赛</button>
@@ -124,6 +148,8 @@ export function LobbyPage({ reading, onOptions }: { reading: boolean; onOptions:
       <div className="hall-links">
         <DailyChallenge />
         <nav className="lobby-actions" aria-label="牌友工具">
+          <ArenaEntry seconds={botTurnSeconds}/>
+          <Journey seconds={botTurnSeconds}/>
           <button type="button" onClick={() => setBook(true)}><BookOpen size={22}/>图鉴</button>
           <button type="button" onClick={() => setReview('career')} aria-label="生涯统计"><ChartNoAxesColumn size={22}/>生涯</button>
           <button type="button" onClick={() => setReview('history')}><History size={22}/>复盘</button>

@@ -967,7 +967,89 @@ async function recordComparisonVideo(context, url, basePathNoExt, opts = {}) {
   return { ...saved, frames: timeline.length, fps: 20 };
 }
 
+export async function verifyLobbySettings(context, url) {
+  const ctx = await context(320, 640);
+  try {
+    const p = await ctx.newPage();
+    await p.goto(url);
+    await p.fill('#nickname', '设置验收');
+    await click(p, '进入大厅');
+    await p.waitForSelector('.club-panel');
+    const token = () => p.evaluate(() => localStorage.getItem('gouji_guest_token'));
+    const original = await token();
+    assert.ok(original);
+    await click(p, '设置');
+    const switches = ['智能跟牌', '开局发牌动画'];
+    const option = name => p.getByRole('switch', { name, exact: true });
+    for (const name of switches) {
+      assert.equal(await option(name).getAttribute('aria-checked'), 'true');
+      await option(name).click();
+    }
+    await option('出牌二次确认').click();
+    await click(p, '1.5×');
+    await click(p, '画面');
+    await click(p, '30');
+    await click(p, '声音');
+    const volume = p.getByRole('slider', { name: '语音音量' });
+    await volume.press('ArrowLeft');
+    assert.equal(await volume.inputValue(), '99');
+    await click(p, '操作');
+    await option('出牌快捷键').click();
+    await p.getByRole('button', { name: /提示.*H/ }).click();
+    await p.keyboard.press('g');
+    await p.getByRole('alert').filter({hasText:'已用于'}).waitFor();
+    await p.keyboard.press('k');
+    await p.getByRole('button', { name: /提示.*K/ }).waitFor();
+    await click(p, '恢复默认');
+    await click(p, '取消');
+    await click(p, '完成');
+    await click(p, '退出大厅');
+    await click(p, '取消');
+    await click(p, '退出大厅');
+    await p.getByRole('dialog').getByRole('button', { name: '退出大厅' }).click();
+    await p.waitForSelector('#nickname');
+    await p.reload();
+    await p.waitForSelector('#nickname');
+    await click(p, '进入大厅');
+    await p.waitForSelector('.club-panel');
+    assert.equal(await token(), original);
+    await click(p, '设置');
+    for (const name of switches) assert.equal(await option(name).getAttribute('aria-checked'), 'false');
+    await click(p, '操作');
+    assert.equal(await option('出牌快捷键').getAttribute('aria-checked'), 'false');
+    await p.getByRole('button', {name: /提示.*K/}).waitFor();
+    await click(p, '声音');
+    assert.equal(await volume.inputValue(), '99');
+    await click(p, '完成');
+
+    // Check the persisted switches against a real legal three-Q response.
+    await p.setViewportSize({ width: 1100, height: 650 });
+    await p.goto(url + 'experimental.html?table');
+    await waitExpReady(p);
+    assert.equal(await p.evaluate(() => window.__expTable.dealing), false);
+    const queens = await p.evaluate(() => window.__expTable.rankVisiblePoints('Q'));
+    const count = await p.evaluate(() => window.__expTable.handCount);
+    await p.mouse.click(queens[0].x, queens[0].y);
+    await p.locator('.exp-controls[data-has-sel=true]').waitFor();
+    assert.ok(await p.locator('.exp-controls button.gold').isDisabled(), '关闭智能跟牌后，单张 Q 不足以跟牌');
+    for (const q of queens.slice(1, 3)) await p.mouse.click(q.x, q.y);
+    assert.ok(await button(p, '出牌').isEnabled());
+    await p.keyboard.press('Enter');
+    assert.ok(await button(p, '出牌').isEnabled(), '禁用回车后保留选牌，仍可点击出牌');
+    await click(p, '出牌');
+    await p.getByRole('dialog', {name:'确认出牌'}).waitFor();
+    await click(p, '取消');
+    assert.equal(await p.evaluate(() => window.__expTable.handCount), count);
+    await click(p, '出牌');
+    await click(p, '确认出牌');
+    await p.waitForFunction(n => window.__expTable.handCount === n - 3, count);
+  } finally {
+    await ctx.close();
+  }
+}
+
 export async function experimental({ context, url, screenshot, save, dir }) {
+  await verifyLobbySettings(context, url);
   // 1. Live solo match E2E on /experimental.html (enter -> play -> settlement -> replay -> next round)
   const liveCtx = await context(390, 844, { isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const live = await liveCtx.newPage();
@@ -1291,7 +1373,7 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   await click(p, '提示');
   const firstHint = await p.evaluate(() => window.qaStore.getState().selectedCardIds);
   assert.equal(firstHint.length, 3);
-  assert.ok(await prompt.evaluate(el => el.scrollWidth <= el.clientWidth && el.textContent.includes('×3')));
+  assert.ok(await prompt.evaluate(el => el.scrollWidth <= el.clientWidth && el.textContent.includes('三张')));
   await screenshot(p, 'turn-hint-320');
   await p.keyboard.press('Escape');
   await p.keyboard.press('z');

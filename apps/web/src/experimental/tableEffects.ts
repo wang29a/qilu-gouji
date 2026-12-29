@@ -1,8 +1,9 @@
 import { RANK_LABELS } from '@gouji/shared';
 import { Container, Graphics, Sprite, Text } from 'pixi.js';
-import { getCardBackTexture, getPetalMoteTexture, getSoftGlowTexture, getWaterStreakTexture } from './pixiAssets.js';
+import { getBurnSweepTexture, getCardBackTexture, getPetalMoteTexture, getSoftGlowTexture, getWaterStreakTexture } from './pixiAssets.js';
 import type { TableCue } from '@gouji/table/tableCues';
-import type { TableMetrics } from './tableLayers.js';
+import { trickLayout, type TableMetrics } from '@gouji/table/tableLayout';
+import { parryAt, parrySeconds } from '@gouji/table/impact';
 import { makeGesture } from './gestures.js';
 
 type Point = { x: number; y: number };
@@ -72,7 +73,45 @@ export class TableEffects {
     });
   }
 
-  play(cue: TableCue, viewer: number, m: TableMetrics) {
+  play(cue: TableCue, viewer: number, m: TableMetrics, contact = 0) {
+    if (cue.kind === 'parry') {
+      const { cx, topY, totalH, maxRowW } = trickLayout(m, cue.count);
+      const room = Math.max(0, (m.trickCenter.maxW - maxRowW) / 2);
+      this.start(this.paths, parrySeconds, node => {
+        node.position.set(cx, topY + totalH / 2);
+        const tips = [-1, 1].map(side => {
+          const tip = node.addChild(new Container());
+          tip.scale.set(side);
+          const stroke = tip.addChild(new Sprite(getBurnSweepTexture()));
+          stroke.anchor.set(0.5);
+          const glint = () => {
+            const sp = tip.addChild(new Sprite(getWaterStreakTexture()));
+            sp.anchor.set(0.5);
+            sp.tint = gold;
+            return sp;
+          };
+          return { stroke, ray: glint(), sparks: Array.from({ length: 4 }, glint) };
+        });
+        return p => {
+          const f = parryAt(p, maxRowW, totalH, room);
+          node.alpha = f.alpha;
+          for (const { stroke, ray, sparks } of tips) {
+            stroke.position.set(f.x, f.y);
+            ray.position.copyFrom(stroke.position);
+            stroke.rotation = ray.rotation = f.angle;
+            stroke.setSize(f.w, f.h);
+            ray.setSize(f.w * 1.26, f.h * 0.32);
+            f.sparks.forEach((spark, i) => {
+              const sp = sparks[i]!;
+              sp.position.set(spark.x, spark.y);
+              sp.setSize(spark.length, spark.length * 0.26);
+              sp.rotation = spark.angle;
+            });
+          }
+        };
+      }, contact);
+      return;
+    }
     const offset = (s: number) => (s - viewer + 6) % 6;
     if ('from' in cue) {
       this.link(cue.kind, m.seatPos[offset(cue.from)]!, m.seatPos[offset(cue.to)]!, m);
@@ -102,7 +141,7 @@ export class TableEffects {
           shine.y = -22 + 44 * limit((p - 0.17) * 3);
           shine.alpha = Math.sin(limit((p - 0.17) * 3) * Math.PI);
         };
-      }, rank ? 0.22 : 0);
+      }, rank ? contact : 0);
       return;
     }
     if (cue.kind === 'counter') {
@@ -142,7 +181,7 @@ export class TableEffects {
         node.scale.set(red ? 0.48 + 0.88 * ease(p) : 1.5 - 0.98 * ease(p));
         node.alpha = 0.83 * fade(p) * (1 - p * 0.65);
       };
-    }, 0.08);
+    }, contact);
   }
 
   private link(kind: 'wind' | 'duel' | 'tribute' | 'return', a: Point, b: Point, m: TableMetrics) {

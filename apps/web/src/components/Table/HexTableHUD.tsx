@@ -2,7 +2,6 @@ import { InkWord } from './calligraphy.js';
 import { InkSweep } from './InkSweep.js';
 import { useMotion } from '../ThemeSwitch.js';
 import { inkWords, seatInk } from '@gouji/table/ink';
-import { BotMark } from '../BotMark.js';
 import { RANK_LABELS, type PlayerTableView, type PublicSeatState } from '@gouji/shared';
 import { ArrowUp, Crosshair, Shield, Swords, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -135,7 +134,7 @@ function SeatCard({ cue, fresh, signalText, seat, offset, active, deadline, side
         )}
       </div>
       {active && deadline === null && (seat.isBot || seat.trustee || !seat.connected) && (
-        <span className="thinking" aria-label="思考中" role="img"><BotMark player={seat}/><i /><i /><i /></span>
+        <span className="thinking" aria-label="思考中" role="img"><i /><i /><i /></span>
       )}
       {active && deadline !== null && <SeatClock key={deadline} deadline={deadline} />}
       {status && <span className="seat-status text-[11px] text-emerald-200">{status}</span>}
@@ -166,7 +165,7 @@ function TableFrame({ view, motion, asking, duel, owner, actor, children }: {
 }
 
 export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableView; showRemaining?: boolean }) {
-  const dealMatchId = useGameStore(state => state.dealMatchId);
+  const dealMatchId = useGameStore(state => state.preferences.openingDeal ? state.dealMatchId : null);
   const seatSignal = useGameStore(state => state.seatSignal);
   const motion = useMotion() && !view.soloPause?.paused && (view.watchSpeed ?? 1) === 1;
   const fresh = useFreshMarks(motion);

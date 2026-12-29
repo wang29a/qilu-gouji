@@ -130,6 +130,40 @@ function ruleLabel(game: ReplayGame) {
   return [game.summary.rules, ...changes].join(' · ');
 }
 
+// Live single-player games accumulate just these facts. Web records derive
+// them from full replays. Both award the same seals at settlement.
+export interface RoundFacts {
+  fourJokers: boolean;
+  counter: boolean;
+  traps: number;
+  rescue: boolean;
+  wind: boolean;
+  pureThree: boolean;
+  manualMaster: boolean;
+}
+
+export function roundBadges(round: RoundSettlement, viewer: SeatIndex, facts: RoundFacts): Achievement[] {
+  const me = round.rankings.find(p => p.seat === viewer)!;
+  const myTeamWon = round.winningTeam === me.team;
+  const team = round.rankings.filter(p => p.team === me.team);
+  const net = round.nextTributes.reduce((sum, t) =>
+    sum + (t.toSeat === viewer ? t.count : t.fromSeat === viewer ? -t.count : 0), 0);
+  const badges: Achievement[] = [];
+  if (facts.fourJokers) badges.push('resist');
+  if (myTeamWon && round.rankings.some(p => p.finishRank === 1 && p.team !== me.team)) badges.push('comeback');
+  if (me.finishRank === 1 && me.shaoCount && facts.counter) badges.push('counter');
+  if (team.filter(p => p.openedPoint).length === 3) badges.push('opened');
+  if (facts.traps >= 2) badges.push('double');
+  if (team.length === 3 && team.every(p => p.finishRank <= 3)) badges.push('sweep');
+  if (me.finishRank === 1 && me.shaoCount > 0) badges.push('blaze');
+  if (myTeamWon && facts.rescue) badges.push('rescue');
+  if (myTeamWon && facts.wind) badges.push('windwin');
+  if (me.finishRank === 1 && facts.pureThree) badges.push('purethree');
+  if (net >= 3) badges.push('harvest');
+  if (facts.manualMaster && me.finishRank === 1 && myTeamWon) badges.push('masterwin');
+  return badges;
+}
+
 export function personalRecord(game: ReplayGame, viewer: SeatIndex): PersonalRecord | null {
   const round = game.settlement;
   const me = round?.rankings.find(p => p.seat === viewer);
@@ -144,38 +178,24 @@ export function personalRecord(game: ReplayGame, viewer: SeatIndex): PersonalRec
   const dues = round.nextTributes.flatMap(t =>
     t.toSeat === viewer || t.fromSeat === viewer
       ? [{ reason: t.reason, delta: t.toSeat === viewer ? t.count : -t.count }] : []);
-  const personalDueNet = dues.reduce((sum, d) => sum + d.delta, 0);
-  const myTeamWon = round.winningTeam === me.team;
-  const myTeamRankings = round.rankings.filter(p => p.team === me.team);
   const myPlays = turns.filter(step => step.cards.length > 0);
   const lastMyPlay = myPlays.at(-1);
 
-  const badges: Achievement[] = [];
-  if (game.antiTribute?.includes(viewer) &&
-      game.players[viewer].hand.filter(c => c.rank === 'BJ' || c.rank === 'SJ').length >= 4) badges.push('resist');
-  if (myTeamWon && round.rankings.some(p => p.finishRank === 1 && p.team !== me.team)) badges.push('comeback');
   const finalBurn = starts.at(-1);
-  if (me.finishRank === 1 && me.shaoCount && finalBurn?.type === 'BURN_STARTED' && finalBurn.counter) badges.push('counter');
-  if (myTeamRankings.filter(p => p.openedPoint).length === 3) badges.push('opened');
-  if (traps >= 2) badges.push('double');
-  if (myTeamRankings.length === 3 && myTeamRankings.every(p => p.finishRank <= 3)) badges.push('sweep');
-  if (me.finishRank === 1 && me.shaoCount > 0) badges.push('blaze');
-  if (myTeamWon && events.some(e => e.type === 'BURN_BROKEN' && e.bySeat === viewer)) badges.push('rescue');
-  if (myTeamWon && events.some(e => e.type === 'JIE_FENG' && e.seat === viewer)) badges.push('windwin');
-  if (
-    game.rules?.bieSan.enabled !== false &&
-    !game.players[viewer]?.exemptBieSan &&
-    me.finishRank === 1 &&
-    !!lastMyPlay &&
-    lastMyPlay.cards.every(c => c.rank === '3')
-  ) {
-    badges.push('purethree');
-  }
-  if (personalDueNet >= 3) badges.push('harvest');
-  if (game.summary.level === 'master' && auto === false && me.finishRank === 1 && myTeamWon) badges.push('masterwin');
+  const badges = roundBadges(round, viewer, {
+    fourJokers: !!game.antiTribute?.includes(viewer) &&
+      game.players[viewer].hand.filter(c => c.rank === 'BJ' || c.rank === 'SJ').length >= 4,
+    counter: finalBurn?.type === 'BURN_STARTED' && !!finalBurn.counter,
+    traps,
+    rescue: events.some(e => e.type === 'BURN_BROKEN' && e.bySeat === viewer),
+    wind: events.some(e => e.type === 'JIE_FENG' && e.seat === viewer),
+    pureThree: game.rules?.bieSan.enabled !== false && !game.players[viewer]?.exemptBieSan &&
+      !!lastMyPlay && lastMyPlay.cards.every(c => c.rank === '3'),
+    manualMaster: game.summary.level === 'master' && auto === false,
+  });
 
   let courtMask = 0;
-  if (myTeamWon) {
+  if (round.winningTeam === me.team) {
     for (const step of myPlays) {
       for (const c of step.cards) {
         courtMask |= courtBitForCard(c.rank, c.suit);

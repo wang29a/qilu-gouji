@@ -1,0 +1,115 @@
+.lobby-settings {
+  position: relative;
+  width: min(496px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: clamp(18px, 4vw, 30px);
+  border: 1px solid #b28a4f;
+  outline: 1px solid #caa26499;
+  outline-offset: -7px;
+  border-radius: 10px;
+  box-shadow: 0 20px 62px #04171955;
+  background: radial-gradient(ellipse at 47% 8%, #fffef7, #f6ecd6 90%);
+  color: #163c38;
+  font: 700 16px/1.5 "Songti SC", "STSong", Georgia, serif;
+  text-align: center;
+  text-shadow: none;
+}
+.lobby-settings h2 { color: #153c38; font-size: 26px; letter-spacing: .12em; }
+.lobby-settings h2::before, .lobby-settings h2::after {
+  content: ""; display: inline-block; width: 12%; height: 1px; margin: 0 14px 8px;
+  background: linear-gradient(to right, transparent, #ab7e3f);
+}
+.lobby-settings h2::after { transform: scaleX(-1); }
+.lobby-settings > p { color: #78582a; font-weight: 500; font-size: 14px; margin: 4px auto 18px; }
+.lobby-settings .settings-close {
+  position: absolute; top: 12px; right: 12px; display: grid; place-items: center;
+  width: 36px; height: 36px; color: #78582a;
+}
+.lobby-settings :is(.settings-links, footer) {
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px;
+  padding-top: 16px; border-top: 1px solid #cbb58d;
+}
+.lobby-settings :is(.settings-links, footer) > button {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  width: 100%; height: auto; min-height: 44px; border: 1px solid #c6a771;
+  border-radius: 7px; background: #fffaec; color: #153c38; font: inherit;
+}
+.lobby-settings .settings-links > button::after { content: attr(aria-label); }
+.lobby-settings :is(.scene-menu, #audio-settings):popover-open { inset: 0; margin: auto; max-height: calc(100dvh - 12px); }
+.lobby-settings .settings-rows { margin: 8px 0; }
+.lobby-settings .settings-rows button {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  width: 100%; padding: 13px 6px; color: #153c38; font: inherit; text-align: left;
+}
+.lobby-settings .settings-rows button + button { border-top: 1px solid #cbb58d80; }
+.lobby-settings .settings-rows i {
+  flex: none; display: block; width: 46px; height: 26px; padding: 3px;
+  border-radius: 14px; background: #908e81;
+}
+.lobby-settings .settings-rows i::before {
+  content: ""; display: block; width: 20px; height: 20px; border-radius: 50%; background: #fffae9;
+}
+.lobby-settings [aria-checked=true] i { background: #146352; }
+.lobby-settings [aria-checked=true] i::before { translate: 20px; }
+.lobby-settings footer { grid-template-columns: 2fr 3fr; }
+.lobby-settings footer button.settings-primary { background: #125348; color: #fff6de; }
+.lobby-settings.exit-lobby footer button.settings-primary { background: #94392d; }
+.lobby-settings.exit-lobby > p { margin: 16px auto 24px; }
+.lobby-settings button:hover { filter: brightness(.96); }
+@media (max-width: 560px) {
+  .club-header .edition-switch { display: none; }
+  .club-header:has(.profile-link) .utility.lobby-tool svg { display: none; }
+  .lobby-settings { font-size: 14px; }
+  .lobby-settings h2 { font-size: 22px; }
+  .lobby-settings .settings-links > button { gap: 4px; }
+  .lobby-settings .settings-rows button { padding: 10px 2px; }
+}
+:is(.solo-desk, .exp-pause, .lobby-settings) button:focus-visible {
+  outline: 3px solid #c68e35;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-simple=true]) :is(.lobby-settings, .exp-pause) { animation: menu-enter .16s ease-out; }
+  :root:not([data-simple=true]) :is(.solo-desk, .settings-rows, .exp-pause) button {
+    transition: translate .14s ease-out, filter .14s ease-out;
+  }
+  :root:not([data-simple=true]) :is(.solo-desk, .exp-pause) button:enabled:is(:hover, :focus-visible) { translate: 0 -2px; }
+  :root:not([data-simple=true]) .settings-rows i::before { transition: translate .16s ease-out; }
+}
+@keyframes menu-enter { from { opacity: 0; translate: 0 8px; } }
+.preferences-sheet { width: min(536px, calc(100vw - 20px)); }
+.preferences-sheet .settings-rows button { padding-block: 9px; }
+.preferences-sheet .settings-links { display: block; border: 0; }
+.preferences-body { min-height: min(256px, 54dvh); padding-bottom: 12px; }
+.settings-tabs, .settings-choice, .settings-mix > div {
+  display: flex; align-items: center; gap: 4px;
+}
+.settings-tabs { padding: 3px; margin: 14px 0 10px; background: #eee3c9; border: 1px solid #d3bd93; border-radius: 8px; }
+.settings-tabs button, .settings-choice button, .settings-mix button, .settings-bindings button, .settings-rules {
+  color: inherit; font: inherit; border-radius: 5px; min-height: 38px; flex: 1;
+}
+.settings-choice { margin: 12px 0; }
+.settings-choice span { margin-right: 8px; }
+.settings-choice button, .settings-bindings button, .settings-mix button, .settings-rules { background: #fff9e9; border: 1px solid #d6c19c; font-size: 14px; }
+.preferences-sheet :is(.settings-tabs,.settings-choice,.settings-bindings,.settings-mix) button:is([aria-pressed=true],[aria-checked=true]) { background: #146352; color: #fff8de; }
+.settings-rules { display: flex; gap: 6px; align-items: center; justify-content: center; width: 100%; }
+.settings-volume { display: grid; grid-template-columns: auto 1fr 46px; align-items: center; gap: 12px; min-height: 36px; }
+.settings-volume input { min-width: 0; width: 100%; accent-color: #146352; cursor: pointer; }
+.settings-volume output { font: 14px system-ui; text-align: right; }
+.settings-bindings,.settings-mix { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin-block: 14px; }
+.settings-bindings button, .settings-mix > button { display: flex; justify-content: center; align-items: center; gap: 6px; }
+.settings-bindings button { justify-content: space-between; padding: 8px 10px; }
+.settings-bindings kbd { border-radius: 4px; background: #e4d1ad66; padding: 4px 9px; min-width: 46px; }
+.settings-mix { margin-block: 8px; }
+.settings-mix > button:last-of-type, .settings-mix > div { grid-column: 1/-1; }
+.settings-mix > div { font-size: 14px; }
+.settings-tip { margin-top: 12px; font: 13px/1.6 system-ui; color: #665536; }
+.settings-tip[role=alert] { color: #94392d; }
+@media (max-width: 400px) {
+  .settings-bindings button { padding: 4px; font-size: 13px; }
+  .settings-choice button { font-size: 12px; }
+  .settings-choice span { margin-right: 1px; }
+  .preferences-sheet { padding-inline: 15px; }
+  .exit-lobby h2::after,.exit-lobby h2::before { width: 6%; }
+}

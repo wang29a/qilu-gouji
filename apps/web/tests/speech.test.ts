@@ -108,3 +108,12 @@ it('同时产生多个声音事件时先说结果，避免反烧或走科掩盖�
   expect(reaction(view, [start, { type: 'BURN_SUCCEEDED', burner: 0, target: 3 }], 20, false)?.key).toBe('1-success');
   expect(reaction(view, [start, { type: 'PLAYER_FINISHED_RANK', seat: 0, rank: 1 }], 21, false)?.key).toBe('1-head');
 });
+
+it('普通回压不喊反烧，抢烧和反烧用各自的录音', () => {
+  const view = { seats: [{ isBot: true, nickname: '李清照' }] } as PlayerTableView;
+  const duel = { type: 'GOUJI_TRIGGERED', attacker: 0, defender: 3 } as const;
+  const burn = { type: 'BURN_STARTED', burner: 0, target: 4 } as const;
+  expect(reaction(view, [duel], 5, true)).toBeUndefined();
+  expect(reaction(view, [burn, duel], 5, false)?.key).toBe('1-burn');
+  expect(reaction(view, [{ ...burn, counter: true }, duel], 5, false)?.key).toBe('1-counter');
+});

@@ -1,4 +1,4 @@
-import type { Card, SeatIndex } from '@gouji/shared';
+import type { BotStyle, Card, SeatIndex } from '@gouji/shared';
 import { canOpenPoint, isPureGouji } from '../gouji.js';
 import { groupHandByRank, parsePlay } from '../pattern.js';
 import { jieFengRecipient } from '../router.js';
@@ -6,9 +6,33 @@ import { capacity, getClockwiseActiveSeatsAfter, type GameState } from '../state
 import { isSafe } from './memory.js';
 import { cappedByBigJokers, finishLine } from './finish.js';
 
+// Only public opening results count. A player who gave up their four
+// still owes the point and cannot receive a feed to open.
+export function behindOnPoints(state: GameState, seat: SeatIndex): boolean {
+  if (!state.rules.kaiDian.enabled || state.luanChanActive) return false;
+  const team = state.seats[seat].team;
+  let gap = 0;
+  for (const p of state.seats) if (p.openedPoint) gap += p.team === team ? -1 : 1;
+  return gap > 0;
+}
+
+// Spending a natural group now can hand the next single (the four) to
+// an enemy. Rush only when nobody can burn and the other side is one
+// opening from a sweep, or when we have no spare control to wait with.
+export function needsOpening(state: GameState, seat: SeatIndex): boolean {
+  const me = state.seats[seat];
+  const allies = state.seats.filter(p => p.team === me.team);
+  const opponents = state.seats.filter(p => p.team !== me.team);
+  if (!allies.some(p => p.openedPoint) && opponents.filter(p => !p.openedPoint).length <= 1) return true;
+  const controls = me.hand.filter(c => c.weight >= 15);
+  if (controls.length > 1) return false;
+  const openings = [...groupHandByRank(me.hand).values()].filter(g => isPureGouji(parsePlay(g, state.rules)!));
+  return openings.length === 1;
+}
+
 // A single refusal may be tactical. Require two different tricks for the
 // same player and width, and discard that inference as soon as they play it.
-function struggled(state: GameState, seat: SeatIndex, count: number) {
+export function struggled(state: GameState, seat: SeatIndex, count: number) {
   let misses = 0;
   for (let i = state.recentTricks.length - 1; i >= 0; i--) {
     const trick = state.recentTricks[i]!;
@@ -17,6 +41,39 @@ function struggled(state: GameState, seat: SeatIndex, count: number) {
     if (trick.passedLow.includes(seat) && ++misses === 2) return true;
   }
   return false;
+}
+
+// Style is a preference among whole, low leads. Short-hand rescues and
+// forced plays have priority. Do not infer a partner's cards from a pass.
+export function styleLead(state: GameState, seat: SeatIndex, groups: Card[][], style?: BotStyle) {
+  if (style !== 'assist' && style !== 'pin' && style !== 'finish') return;
+  const me = state.seats[seat];
+  if (me.burningActive || me.hand.length <= 6 || groups.length < 2) return;
+  const order = getClockwiseActiveSeatsAfter(state, seat);
+  const enemies = order.filter(i => state.seats[i].team !== me.team);
+  const allies = order.filter(i => state.seats[i].team === me.team);
+  const safe = groups.filter(g => g[0]!.weight >= 5 && g[0]!.weight <= 10 &&
+    !parsePlay(g, state.rules)!.isGouji && !enemies.some(i => capacity(state, i) === g.length));
+  if (style === 'finish') {
+    if (canOpenPoint(state, seat) || !me.hand.some(c => c.rank === 'BJ')) return;
+    const ordinary = groups.filter(g => g[0]!.weight < 15);
+    if (ordinary.length !== 3) return;
+    return safe.sort((a, b) => b.length - a.length || a[0]!.weight - b[0]!.weight)[0];
+  }
+  if (!allies.length) return;
+  const available = safe.filter(g => !allies.some(i => struggled(state, i, g.length)));
+  if (style === 'pin') {
+    return available.find(g => enemies.some(i => capacity(state, i) > g.length &&
+      struggled(state, i, g.length)));
+  }
+  for (let t = state.recentTricks.length - 1; t >= 0; t--) {
+    const { count, played } = state.recentTricks[t]!;
+    const ally = allies.find(i => played.includes(i) && capacity(state, i) >= count);
+    if (ally === undefined || order.slice(0, order.indexOf(ally))
+      .some(i => enemies.includes(i) && capacity(state, i) <= count + 1)) continue;
+    const feed = available.find(g => g.length === count);
+    if (feed) return feed;
+  }
 }
 
 // Try a different width using only intact, ordinary groups. The same test
@@ -56,12 +113,13 @@ export function changeWidth(state: GameState, seat: SeatIndex, count: number, gr
 
 // Give the nearest short partner a low, complete group to follow. Don't feed
 // an equally short enemy first or assume that all remaining cards match.
-export function supportLead(state: GameState, seat: SeatIndex, candidates: Card[][]) {
+export function supportLead(state: GameState, seat: SeatIndex, candidates: Card[][], behind: boolean) {
   const me = state.seats[seat];
   if (me.hand.length <= 6 || me.burningActive) return;
   const low = candidates.filter(c => c.every(x => x.weight <= 10) && !parsePlay(c, state.rules)!.isGouji);
   const blocked = new Set<number>();
-  for (const next of getClockwiseActiveSeatsAfter(state, seat)) {
+  const order = getClockwiseActiveSeatsAfter(state, seat);
+  for (const next of order) {
     const n = capacity(state, next);
     if (n < 1 || n > 3) continue;
     if (state.seats[next].team !== me.team) blocked.add(n);
@@ -73,10 +131,22 @@ export function supportLead(state: GameState, seat: SeatIndex, candidates: Card[
   if (blocked.size && low.length > 1 && blocked.has(low[0]!.length)) {
     return low.find(cards => !blocked.has(cards.length));
   }
+  // When a partner gets first refusal among potential openers, offer
+  // an intact low group they can answer with a natural Gouji. Do not
+  // expose this width to an unopened enemy first or feed a short enemy.
+  if (behind && me.openedPoint) {
+    const next = order.find(s => canOpenPoint(state, s));
+    if (next !== undefined && state.seats[next].team === me.team) {
+      const thresholds = Object.values(state.rules.goujiThreshold.rankMinCount);
+      const feed = low.find(g => !blocked.has(g.length) && capacity(state, next) >= g.length &&
+        thresholds.some(min => min <= g.length) && !struggled(state, next, g.length));
+      if (feed) return feed;
+    }
+  }
   if (low.length > 1) return changeWidth(state, seat, low[0]!.length, low);
 }
 
-export function supportReply(state: GameState, seat: SeatIndex, beating: Card[][], countCards: boolean) {
+export function supportReply(state: GameState, seat: SeatIndex, beating: Card[][], countCards: boolean, behind: boolean) {
   const sub = state.turnSubState;
   if (sub.kind !== 'NORMAL_CLOCKWISE' || !beating.length) return;
   const ally = state.seats[sub.lastPlay.seat];
@@ -116,14 +186,15 @@ export function supportReply(state: GameState, seat: SeatIndex, beating: Card[][
     const rank = cards[0]!.rank;
     return groups.get(rank)!.length === n && cards.every(c => c.rank === rank);
   });
-  if (canOpenPoint(state, seat) && ally.openedPoint) {
+  const enemyNext = sub.queue.some(s => state.seats[s].team !== me.team && capacity(state, s) >= n);
+  if (canOpenPoint(state, seat) && (ally.openedPoint || (behind && enemyNext))) {
     const point = intact.find(cards => isPureGouji(parsePlay(cards, rules)!));
     if (point) return point;
   }
 
   // If we pass last, our partner already owns the lead. Otherwise let
   // both of us clear a weak group before opponents raise the price.
-  if (!sub.queue.some(s => state.seats[s].team !== me.team && capacity(state, s) >= n)) return;
+  if (!enemyNext) return;
   const cheap = intact.find(cards => cards[0]!.weight <= 11 && !parsePlay(cards, rules)!.isGouji);
   if (!cheap || (me.hand.length > 6 && me.hand.length - n > 3)) return cheap;
   // Near the finish, accept a low feed only if even losing this trick

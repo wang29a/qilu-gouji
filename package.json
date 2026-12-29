@@ -1,6 +1,6 @@
 {
   "name": "qilu-gouji",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "齐鲁够级 — 多地方规则在线够级竞技平台 (TypeScript Monorepo, Authoritative WebSocket Server, 4-Tier Federated AI & Replay System)",
   "license": "MIT",
@@ -27,7 +27,7 @@
     "release:prod": "bash scripts/release.sh publish",
     "dev": "pnpm --parallel --filter @gouji/server --filter @gouji/web dev",
     "build": "pnpm -r build",
-    "test": "pnpm -r test",
+    "test": "pnpm -r test --maxWorkers=2",
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {

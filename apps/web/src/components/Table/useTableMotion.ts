@@ -1,3 +1,4 @@
+import { useGameStore } from '../../store/useGameStore.js';
 import type { PlayerTableView } from '@gouji/shared';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { lookupPlayedHandOrigin, type CardPoint } from './handMotionOrigin.js';
@@ -62,6 +63,7 @@ function flyCards(origin: CardPoint, row: HTMLElement, target: DOMRect) {
     }
   }
 
+  for (const animation of [flight, ...fan]) animation.playbackRate = useGameStore.getState().preferences.animationRate;
   return { flight, fan };
 }
 
@@ -204,7 +206,7 @@ export function useTableMotion(view: PlayerTableView, seq: number, motion: boole
           { transform: 'translate3d(0, -3px, 0) scale(1)', opacity: 1, offset: 0.72, easing: 'cubic-bezier(0.4, 0, 0.6, 1)' },
           { transform: 'translate3d(0, -9px, 0) scale(0.97)', opacity: 0 },
         ],
-        { id: 'pass-mark', duration: 600 }
+        { id: 'pass-mark', duration: 600 / useGameStore.getState().preferences.animationRate }
       );
       return () => pass?.cancel();
     }

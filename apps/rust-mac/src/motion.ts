@@ -1,5 +1,6 @@
 import { RANK_LABELS, type PlayerTableView, type PublicGameEvent } from '@gouji/shared';
 import { combatEase, DEAL_SECONDS, PACKET_INTERVAL, dealDelay, packetAt, dealAt, launch, landingAura, auraAt, LANDING_CONTACT, flightAt, flightDelay, landing, springLift } from '@gouji/table/motion';
+import { parryAt, parrySeconds, stampPose } from '@gouji/table/impact';
 import { tableCues } from '@gouji/table/tableCues';
 import { marksFor, seatInk } from '@gouji/table/ink';
 import type { Board, Op } from './paint.js';
@@ -420,21 +421,23 @@ export class Timeline {
     const marks = events.flatMap(marksFor);
     const m = b.metrics!,
       k = b.portrait ? 0.72 : 1;
+    const drop = b.trick;
+    const contact = drop && events.some(e => e.type === 'CARDS_PLAYED')
+      ? landing(drop.cards, drop.burn, b.mobile).duration * LANDING_CONTACT * 1000 : 0;
     const queue = (duration: number, draw: Layer, wait = 0, under = false) =>
       this.effects.push({ start: now + wait, duration, draw, under });
     const badge = (seat: number, file: string, label = '', color = 'FFF2D2') => {
       const pos = m.seatPos[seat];
-      const dx = seat === 3 ? 0 : (pos.x > m.width * 0.5 ? -1 : 1) * (m.seatW * 0.43);
-      const y = pos.y + m.seatH * 0.27;
+      const { dx, dy, scale } = stampPose(m, seat);
       queue(
         835,
         (out, p) => {
-          const size = k * (1 + 0.36 * (1 - ease(p * 5)) - 0.06 * Math.sin(π * clamp(p * 6)));
-          const yy = y - k * 10 * p;
+          const size = scale * (1 + 0.36 * (1 - ease(p * 5)) - 0.06 * Math.sin(π * clamp(p * 6)));
+          const yy = pos.y + dy - scale * 7 * p;
           sprite(out, file, pos.x + dx, yy, 77 * size, 44 * size, fade(p), label ? 0 : -0.093);
           if (label && p > 0.035 && p < 0.93) out.push([2, pos.x + dx, yy, 65 * size, 19 * size, label, color, 1]);
         },
-        65
+        Math.max(0, contact - 54)
       );
     };
     for (let seat = 0; seat < 6; seat++) {
@@ -443,7 +446,24 @@ export class Timeline {
     }
     const cues = tableCues(before, after, marks);
     for (const c of cues) {
-      if ('from' in c) {
+      if (c.kind === 'parry') {
+        if (!drop) continue;
+        const { cx, topY, totalH, maxRowW } = drop.pile;
+        const room = Math.max(0, (m.trickCenter.maxW - maxRowW) / 2);
+        queue(parrySeconds * 1000, (out, p) => {
+          const f = parryAt(p, maxRowW, totalH, room);
+          const y = topY + totalH / 2;
+          for (const side of [-1, 1]) {
+            const angle = side === 1 ? f.angle : π + f.angle;
+            sprite(out, 'brush.png', cx + side * f.x, y + side * f.y, f.w, f.h, f.alpha, angle);
+            sprite(out, 'gold-ray.png', cx + side * f.x, y + side * f.y, f.w * 1.26, f.h * 0.32, f.alpha, angle);
+            for (const spark of f.sparks) {
+              sprite(out, 'gold-ray.png', cx + side * spark.x, y + spark.y,
+                spark.length, spark.length * 0.26, f.alpha, side * spark.angle);
+            }
+          }
+        }, contact, true);
+      } else if ('from' in c) {
         const a = m.seatPos[c.from],
           z = m.seatPos[c.to];
         const ang = Math.atan2(z.y - a.y, z.x - a.x);
@@ -476,10 +496,42 @@ export class Timeline {
             true
           );
         }
-      } else if (!seatInk(marks, c.seat)) {
+      } else {
+        const seal = seatInk(marks, c.seat);
+        if (c.kind === 'point' || (c.kind === 'rank' && (!seal || seal.main === 'head'))) {
+          const pos = m.seatPos[c.seat];
+          const horizontal = c.seat === 3 && m.topSeatHorizontal;
+          const w = horizontal ? m.topSeatW : m.seatW, h = horizontal ? m.topSeatH : m.seatH;
+          const opening = c.kind === 'point';
+          queue(560, (out, p) => {
+            const u = ease(p), a = fade(p) * (1 - p);
+            for (const side of [-1, 1]) {
+              const x = pos.x + side * w * (0.48 + u * 0.15);
+              sprite(out, opening ? 'ember.png' : 'glow.png', x, pos.y, w * 0.54, h * 1.14, a * 0.8);
+              for (let i = 0; i < 3; i++) {
+                const y = pos.y + h * (0.44 - 0.26 * i - 0.47 * u);
+                sprite(out, 'gold-ray.png', x + side * i * 4 * k, y, 22 * k, 5 * k, a, -π / 2 + side * 0.28);
+              }
+            }
+          }, contact, true);
+        }
+        if (seal) continue;
         if (c.kind === 'rank') badge(c.seat, 'seal-button.png', RANK_LABELS[c.rank]);
-        if (c.kind === 'yield' || c.kind === 'seal')
-          badge(c.seat, 'dark-button.png', c.kind === 'yield' ? '让牌' : '够死');
+        if (c.kind === 'yield' || c.kind === 'lead') {
+          // A turn cue is lighter than an achievement. Keep the impression
+          // off the name strip and leave the local player's hand unobstructed.
+          const pos = m.seatPos[c.seat];
+          const side = pos.x > m.width / 2 ? -1 : 1;
+          const seatW = c.seat === 3 ? m.topSeatW : m.seatW;
+          const small = m.compact || m.portrait;
+          const scale = small ? 0.72 : 0.9;
+          const x = pos.x + side * (seatW / 2 + (small ? 37 : 27) * scale);
+          const y = c.seat === 0 ? m.handArea.y - 23 * scale : pos.y;
+          queue(690, (out, p) => {
+            const size = scale * (1 + 0.16 * (1 - ease(p * 6)));
+            sprite(out, 'stamp-' + c.kind + '.png', x, y - 5 * ease(p), 68 * size, 42 * size, fade(p), -0.07);
+          }, 65);
+        }
       }
     }
     for (const e of events) {
@@ -550,18 +602,38 @@ export class Timeline {
     if (this.incoming && now >= this.incoming.at + this.incoming.duration) this.incoming = undefined;
     this.effects = this.effects.filter((e) => now < e.start + e.duration);
     for (const [id, shift] of this.shifts) if (now - shift.at >= 230) this.shifts.delete(id);
-    const slide = clamp((now - this.turnAt) / 275);
+    const turnFade = clamp((now - this.turnAt) / 230);
     const motion =
       changingLight ||
-      slide < 1 ||
+      turnFade < 1 ||
       dealing ||
       this.previousScene ||
       this.collect ||
       this.incoming ||
       this.effects.length ||
       this.shifts.size;
-    const settle = clamp((now - this.settleAt) / 265);
-    if (b.dialogStart >= 0 && settle === 1) return { ops: b.ops, redraw: 0 };
+    const settledFor = now - this.settleAt - 265;
+    const settle = clamp(1 + settledFor / 265);
+    if (b.dialogStart >= 0 && settle === 1) {
+      if (!b.newSeal || settledFor >= 220) return { ops: b.ops, redraw: 0 };
+      // A single impression after the report settles. The controls never move.
+      const { start, count } = b.newSeal;
+      const p = settledFor / 220;
+      const k = 1 + 0.28 * (1 - p) ** 2 * Math.cos(π * 1.7 * p);
+      const stamped = b.ops.slice();
+      for (let i = start; i < start + count; i++) {
+        const op: Op = [...b.ops[i]];
+        // Rectangles start at their corner. Text already uses its center.
+        if (op[0] !== 2) {
+          op[1] += op[3] * (1-k) / 2;
+          op[2] += op[4] * (1-k) / 2;
+        }
+        op[3] *= k;
+        op[4] *= k;
+        stamped[i] = op;
+      }
+      return { ops: stamped, redraw: 16 };
+    }
     const first = b.trick?.start ?? b.cardOps[0]?.start ?? b.ops.length;
     // The static board already includes the final veil directly after the landscape.
     for (let i = changingLight && b.dim ? 2 : 1; i < first; i++) {
@@ -570,7 +642,9 @@ export class Timeline {
           z = m.seatPos[b.focus.actor],
           a = this.spotFrom ?? z;
         const span = m.seatW * (2.05 + 0.13 * Math.cos((now - this.origin) * 0.004));
-        sprite(ops, 'glow.png', lerp(a.x, z.x, ease(slide)), lerp(a.y, z.y, ease(slide)), span, span, 0.48);
+        // Cross-fade in place so the turn light never sweeps across the flying cards.
+        sprite(ops, 'glow.png', a.x, a.y, span, span, 0.48 * (1 - turnFade));
+        sprite(ops, 'glow.png', z.x, z.y, span, span, 0.48 * turnFade);
         if (b.focus.attacker !== undefined) {
           const attacker = m.seatPos[b.focus.attacker];
           sprite(
@@ -654,6 +728,7 @@ export class Timeline {
           .toString(16)
           .padStart(2, '0') + '00181C';
       ops[from] = shade;
+      if (b.newSeal) ops.splice(from + b.newSeal.start - b.dialogStart, b.newSeal.count);
       const panel = ops[from + 1];
       for (let i = from + 3; i < ops.length; i++) {
         const item: Op = [...ops[i]];

@@ -47,7 +47,7 @@ it.each([undefined, 2.5, 5, 10, 20] as const)('scales AI turn delays at %s secon
       expect(current.currentTrick.lastPlay).toBeTruthy();
       expect(current.allowedActions).toEqual([]);
       expect(current.deadlineMs).toBeNull();
-      expect(elapsed).toBe(950);
+      expect(elapsed).toBe(1700);
       continue;
     }
     const bot = current.seats[actor]!.isBot;
@@ -60,7 +60,7 @@ it.each([undefined, 2.5, 5, 10, 20] as const)('scales AI turn delays at %s secon
       const counter = previous?.turnSubState.kind === 'GOUJI_OPPONENT';
       expect(elapsed).toBe(Math.round((counter ? 2800 : 3300) * scale));
     } else {
-      const afterPass = current.turnSubState.kind === 'NORMAL_CLOCKWISE' ? 700 : 1500;
+      const afterPass = current.turnSubState.kind === 'NORMAL_CLOCKWISE' ? 1200 : 1500;
       expect(elapsed).toBe(Math.round((current.turnSubState.kind === 'LEAD' ? 2500 : passed ? afterPass : 2300) * scale));
     }
     if (current.turnSubState.kind === 'LEAD') {
@@ -74,7 +74,7 @@ it.each([undefined, 2.5, 5, 10, 20] as const)('scales AI turn delays at %s secon
   expect(intervals.has((seconds ?? 2.5) * 1000)).toBe(true);
   expect(humanIntervals.size).toBeGreaterThan(0);
   if (seconds === undefined) {
-    expect(new Set([...intervals, ...humanIntervals])).toEqual(new Set([700, 1500, 2300, 2500, 2800, 3300]));
+    expect(new Set([...intervals, ...humanIntervals])).toEqual(new Set([1200, 1500, 2300, 2500, 2800, 3300]));
   }
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -125,9 +125,9 @@ it('封顶只留一次展示时间，暂停和读档保留余时，自动过牌�
     if (msg.type === 'game:view_sync') views.push(msg.view);
   });
   vi.advanceTimersByTime(60000);
-  expect(views.at(-1)!.soloPause).toEqual({ paused: true, remainingMs: 600 });
+  expect(views.at(-1)!.soloPause).toEqual({ paused: true, remainingMs: 1350 });
   resumed.setPaused('me', first.matchId, false);
-  vi.advanceTimersByTime(599);
+  vi.advanceTimersByTime(1349);
   expect(views.at(-1)!.turnSubState.actor).toBeNull();
   vi.advanceTimersByTime(1);
   expect(views.at(-1)).toMatchObject({
@@ -167,7 +167,7 @@ it('五家张数都不够时只停一次，整组自动过牌保留在牌谱，�
   room.handleAction('me', first.matchId, 0, { type: 'PLAY_CARDS', cardIds: ids });
   const before = views.length;
   expect(views.at(-1)!.turnSubState.actor).toBeNull();
-  vi.advanceTimersByTime(950);
+  vi.advanceTimersByTime(1700);
   expect(views.length).toBe(before + 1);
   expect(views.at(-1)!.turnSubState).toMatchObject({ kind: 'LEAD', actor: 0 });
   expect(passes).toEqual([]);

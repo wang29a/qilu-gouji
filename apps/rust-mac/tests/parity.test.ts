@@ -73,6 +73,13 @@ describe('焕新版与原生版共用同一副牌', () => {
         ).toBe(true);
         expect(t.board.targets.some((b) => b.key === 'clear' || b.key === 'undo')).toBe(false);
         const pile = trickLayout(metrics, last.cards.length);
+        // On narrow screens the same name can also be on a seat at this height.
+        const caption = t.board.ops.slice(t.board.trick!.start + last.cards.length).filter(
+          op => op[0] === 2 && op[2] === pile.topY + pile.totalH + pile.plaqueGap + pile.pillH / 2
+        );
+        const owner = caption.find(op => op[5] === web.seats[last.seat].nickname)!;
+        const pattern = caption.find(op => op[5] === '三张 J')!;
+        expect(owner[1] + owner[3] / 2).toBeLessThan(pattern[1] - pattern[3] / 2);
         last.cards.forEach((_, i) => {
           const p = t.board.ops[t.board.trick!.start + i],
             to = pile.at(i);
@@ -187,7 +194,8 @@ describe('焕新版与原生版共用同一副牌', () => {
   });
   it('报牌、过牌、碰桌和语录的播放计划按事件合成，自己的牌只响落桌', () => {
     const director = new AudioDirector();
-    const m = deal(defaults, undefined, 146090);
+    // A winning round exercises the victory mix, including with named opponents.
+    const m = deal(defaults, undefined, 3);
     const seen = new Set<string>();
     let now = 1000;
     while (!m.state.settlement && m.seq < 600) {

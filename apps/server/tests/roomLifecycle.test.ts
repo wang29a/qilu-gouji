@@ -140,8 +140,8 @@ it('matches the advertised level for bots only, keeping human auto-play at regul
 
 it('reveals live AI hands only after the solo player plays out, including on reconnect', () => {
   // The host must actually go out first for five live hands to be visible.
-  // With voluntary fours, deal 12 now ends before the host can spectate.
-  vi.mocked(Math.random).mockReturnValue(42 / 1e9);
+  // Deal 0 puts the trustee first against the named expert bots.
+  vi.mocked(Math.random).mockReturnValue(0);
   const { room, manager, views } = setup();
   room.toggleTrustee('host', true);
   for (let i = 0; i < 500 && views.at(-1)!.myHand.length; i++) {
@@ -324,4 +324,36 @@ it('不同局的同序号出牌不能落到当前局，拒绝后正确操作仍�
   expect(views.at(-1)!.myHand).toEqual(initial.myHand);
   room.handleAction('host',initial.matchId,0,play);
   expect(views.at(-1)!.myHand.length).toBe(initial.myHand.length-1);
+});
+
+it('江湖按访客解锁，服务端决定阵容、赛制和规则，恢复仍在同一站', () => {
+  const db = createDb(':memory:');
+  const manager = new RoomManager(db,vi.fn(),vi.fn());
+  const enter = (stage:number) => manager.createRoom('host','房主','自选',RULE_PRESETS[1]!.id,
+    { deckCount:6 },0,'master',undefined,'free',false,false,stage);
+  expect(()=>enter(6)).toThrow('前一站');
+  vi.mocked(Math.random).mockReturnValue(2/1e9);
+  const room = enter(0);
+  const snap = room.getSnapshot();
+  expect(snap).toMatchObject({stage:0,privateRoom:true,botLevel:'beginner',seriesMode:'best3',rules:{id:'fast_168',deckCount:4}});
+  expect(snap.seats[3].nickname).toBe('秦琼');
+  const summary = db.listSolo('host')[0];
+  expect(summary.stage).toBe(0);
+  manager.saveAndLeave('host',JSON.parse(db.loadSolo('host',room.roomId)!).state.matchId);
+  const saved = manager.resume('host','房主',0,room.roomId);
+  expect(saved.getSnapshot().stage).toBe(0);
+  db.winStage('host',1);
+  expect(db.journeyProgress('host')).toBe(0);
+  saved.toggleTrustee('host',true);
+  vi.runAllTimers();
+  expect(db.journeyProgress('host')).toBe(0);
+  saved.startNextRound('host');
+  saved.toggleTrustee('host',true);
+  vi.runAllTimers();
+  expect(db.journeyProgress('host')).toBe(1);
+  manager.leaveRoom('host');
+  db.winStage('host',0);
+  expect(db.journeyProgress('host')).toBe(1);
+  expect(db.journeyProgress('guest')).toBe(0);
+  expect(enter(1).getSnapshot().seats[3].nickname).toBe('鲁班');
 });

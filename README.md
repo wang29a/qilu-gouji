@@ -7,24 +7,32 @@
 <p align="center">山东六人扑克游戏。三人一联邦，隔座是队友，正对面是对头。</p>
 
 <p align="center">
-  <strong>下载单机版</strong>　<a href="https://github.com/wang29a/qilu-gouji/releases/download/desktop-v1.0.0/QiluGouji-1.0.0-Windows-x64.zip">Windows 1.0.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/desktop-v1.0.0/QiluGouji-1.0.0-macOS-Universal.zip">macOS 1.0.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/android-v1.0.1/QiluGouji-1.0.1-arm64.apk">Android 1.0.1</a>
+  <strong>下载游戏</strong>　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.1.0/QiluGouji-1.1.0-Windows-x64.zip">Windows 1.1.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.1.0/QiluGouji-1.1.0-macOS-Universal.zip">macOS 1.1.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.1.0/QiluGouji-1.1.0-arm64.apk">Android 1.1.0</a>
 </p>
 
 <p align="center">
-  <a href="#下载安装">安装说明</a>　·　<a href="#网页版联机">网页版联机</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases">全部版本</a>
+  <a href="#下载安装">安装说明</a>　·　<a href="#原生好友联机">原生好友联机</a>　·　<a href="#网页版联机">网页版联机</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases">全部版本</a>
 </p>
 
 ![明湖春晓牌桌上，对头打出三张 J，玩家选中了三张 Q](./docs/images/metal-table.webp)
 
 ## 开一局
 
-打开单机版，点「快速开局」，五位电脑牌友就坐齐了。对局自动保存在这台设备上，中途离桌可以选「存档返回」，下次点「继续比赛」接着打。
+打开游戏，点「快速开局」，五位电脑牌友就坐齐了。对局自动保存在这台设备上，中途离桌可以选「存档返回」，下次点「继续比赛」接着打。
 
 想按家乡的规矩玩，先到「对局设置」选打法。山东竞技有「单 3 单 4」和「去 4 留 3」两种，还可以选青岛传统、济南特色或极速休闲。四副牌、六副牌都能打，电脑难度从新手到大师共四档。
 
 **对头出了三张 J，手里的三张 Q 要不要接？** 打完这局，打开「逐手复盘」，点「我的决策」回到这手牌，看看另外五家当时还剩什么。选「从此重打」就能试试另一种走法，不会改动原来的比分和进贡关系。
 
 ![逐手复盘，可以对照六家余牌和右侧的出牌记录](./docs/images/replay.webp)
+
+## 闯江湖，打擂台
+
+从主菜单进入「山东够级江湖」，或在网页大厅点「江湖」，从村头一路打进齐鲁名人堂。每站赢下整场，就能收集一件纪念物。结算时点「私人教练」，从自己打过的牌里挑最多三手，看换一种出法会怎样，再点「重练此手」回到当时的牌桌。两路各推演一次，重练不影响战绩。
+
+大厅点「守擂」，单机主菜单点「齐鲁守擂」。无尽模式从三盏灯开始，每五擂遇到名家联邦。守过这一擂可以补灯、领护灯符或者点将。每日同牌挑战按北京时间零点换牌，所有人同一擂使用相同的初始牌序和阵容。上一局进还贡会影响本局手牌。三灯尽灭后打开「全程教练」，可以从整次挑战里挑出的关键手重新练习。
+
+[守擂、赛程和教练说明](./docs/roadmap.md) · [高手、大师换边对照](./docs/ai-strategy.md)
 
 ## 下载安装
 
@@ -34,7 +42,17 @@
 
 **Android 8.0 及以上（ARM64）**　下载 APK 后在手机上安装。横竖屏都能玩，手指划过手牌就能连续选牌。
 
-单机版无需联网，存档保存在本机。首次安装前可查看[电脑端系统要求与签名说明](https://github.com/wang29a/qilu-gouji/releases/tag/desktop-v1.0.0)或[安卓端安装与更新说明](https://github.com/wang29a/qilu-gouji/releases/tag/android-v1.0.1)。
+单机模式可以离线玩，存档保存在本机。Android 用户直接覆盖安装即可，卸载会删除存档。详见[系统要求与签名说明](https://github.com/wang29a/qilu-gouji/releases/tag/v1.1.0)。
+
+## 原生好友联机
+
+电脑和安卓手机都可以加入同一桌，请大家使用同一版本。原生牌桌由房主设备运行，无需单独启动服务器，与网页版大厅相互独立。
+
+房主先在「对局设置」选好规则、副数和 AI 难度，返回主菜单点「好友联机 → 创建牌桌」。把候场页的地址和六位房码告诉牌友。如果电脑有多张网卡，点「切换网卡」找到和朋友同一局域网的 IPv4 地址。朋友在「好友联机 → 加入牌桌」输入地址和房码。只填 IP 时默认使用端口 `37655`。如系统询问网络权限，请允许在当前局域网连接。连不上时先检查设备是否在同一网络、访客 Wi-Fi 是否隔离设备，以及房主防火墙是否允许游戏接收 TCP 连接。
+
+候场页同列是队友，客人可以点空位换座。两到六人都能开局，房主点「开始对局」后空位由 AI 补齐。联机时菜单不会暂停牌局。请让房主设备保持唤醒，手机请保持前台运行。客人离线后由 AI 接管，暂不支持中途补入或断线回座。房主退出即解散。联机对局不覆盖单机进度，也不计入单机生涯。
+
+**跨网联机**时，房主可自行用组网工具，或将外部 TCP 端口转发到房主设备的 TCP `37655`。穿透客户端和游戏运行在同一台电脑时，目标可填 `127.0.0.1:37655`。朋友填写实际分配的外网地址和端口，例如 `play.example.com:23456`，再输入同一房码。支持 IPv4 和能解析到 IPv4 的域名，HTTP 代理和网页链接无法直接使用。游戏不会自动开通公网映射。联机协议采用明文 TCP，房码仅供入桌验证，建议使用带加密和访问控制的私有网络，仅与信任的朋友联机，用完关闭转发。
 
 ## 网页版联机
 
@@ -61,7 +79,7 @@ pnpm dev
 
 ## 开发与素材
 
-网页版和单机版共用 TypeScript 规则引擎与 AI。单机版使用 Rust 和 wgpu 绘制牌桌。查看[桌面版构建说明](https://github.com/wang29a/qilu-gouji/blob/desktop-v1.0.0/apps/rust-mac/README.md)、[安卓版构建说明](https://github.com/wang29a/qilu-gouji/blob/android-v1.0.1/apps/android/README.md)、[系统架构](./docs/ARCHITECTURE.md)、[AI 策略与评测](./docs/ai-strategy.md)或[贡献指南](./CONTRIBUTING.md)。
+网页版和客户端共用 TypeScript 规则引擎与 AI。客户端使用 Rust 和 wgpu 绘制牌桌。查看[桌面版构建说明](./apps/rust-mac/README.md)、[安卓版构建说明](./apps/android/README.md)、[系统架构](./docs/ARCHITECTURE.md)、[AI 策略与评测](./docs/ai-strategy.md)或[贡献指南](./CONTRIBUTING.md)。
 
 [齐鲁风物牌面](./docs/images/deck.webp) · [齐鲁名人图鉴](./docs/court.md) · [场景插画](./docs/minghu-background.md) · [头像](./apps/web/src/assets/avatars.md) · [配乐与语音](./apps/web/src/assets/audio/README.md)
 

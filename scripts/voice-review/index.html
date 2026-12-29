@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f4ea">
+<title>齐鲁够级 · 配音审听</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header>
+  <div class="brand">齐鲁够级<span>齐鲁</span></div><h1>配音审听</h1>
+  <div class="grow"></div>
+  <button id="sheet" class="solid"><i data-icon="list"></i>返工单 <span id="total">0</span></button>
+</header>
+<main>
+  <section class="library">
+    <nav id="tabs" aria-label="配音分类"></nav>
+    <div class="filters">
+      <label class="search"><i data-icon="search"></i><input id="search" type="search" aria-label="搜索配音" placeholder="搜台词、角色、牌点或编号"></label>
+      <select id="people" aria-label="说话人"><option value="">全部角色</option></select>
+      <select id="filter" aria-label="筛选"><option value="all">全部状态</option><option value="redo">需返工</option><option value="reference">演示原声</option></select>
+    </div>
+    <div class="listbar"><span id="summary"></span><button id="continuous"><i data-icon="queue"></i><span>连续试听</span></button></div>
+    <div id="items" aria-label="配音列表"></div>
+  </section>
+  <section class="detail">
+    <div class="player">
+      <div class="playerTop"><span id="code"></span><button id="demo"><i data-icon="ear"></i><span>演示原声</span></button></div>
+      <div id="art"></div>
+      <h2 id="title"></h2><div id="subtitle"></div>
+      <div class="playback">
+        <div class="wave"><canvas id="wave"></canvas><input type="range" min="0" max="1000" value="0" aria-label="进度" id="seek"></div>
+        <div class="timer"><span id="elapsed">0.00</span><span id="duration"></span></div>
+        <div class="controls">
+          <div class="switch"><button id="current">新版</button><button id="old">上版</button></div>
+          <div class="transport"><button id="prev" aria-label="上一条"><i data-icon="prev"></i></button><button id="play" aria-label="播放"><i data-icon="play"></i></button><button id="next" aria-label="下一条"><i data-icon="next"></i></button></div>
+          <div class="utility"><button id="compare" title="上版 → 新版"><i data-icon="ab"></i>对比</button><button id="loop" aria-label="循环播放"><i data-icon="loop"></i></button></div>
+        </div>
+      </div>
+    </div>
+    <div class="review">
+      <div class="verdict"><span id="previous"></span><button id="reject"><i data-icon="flag"></i><span>需返工</span></button></div>
+      <div id="reasons"></div>
+      <div class="memo"><input id="note" maxlength="240" aria-label="返工备注" placeholder="备注，例：第二个字读得太重"><button id="clear" aria-label="清除本条标记" title="清除本条标记"><i data-icon="undo"></i></button></div>
+    </div>
+    <div class="foot"><span id="saving"></span><span class="keys">空格 播放　← → 切换　A / B 新旧版</span></div>
+  </section>
+</main>
+<dialog id="dialog">
+  <div class="dialogHead"><h2>返工单</h2><span id="sheetCount"></span><button id="close" aria-label="关闭"><i data-icon="close"></i></button></div>
+  <div id="tickets"></div>
+  <div class="actions"><button id="copy">复制清单</button><button id="download" class="solid">导出 JSON</button></div>
+</dialog>
+<div id="toast" role="status"></div>
+<script>const data=/*DATA*/;</script>
+<script>/*APP*/</script>
+</body>
+</html>

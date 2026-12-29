@@ -1,6 +1,7 @@
+import { tablePreferences, type TablePreferences } from '@gouji/table/preferences';
 import { marksFor, type InkMark } from '@gouji/table/ink';
 import type {
-  BotLevel,
+  Arena, ArenaMode, ArenaPrize, ArenaRecords, BotLevel,
   BotTurnSeconds,
   C2SMessage,
   GameAction,
@@ -31,6 +32,12 @@ interface BannerItem {
 }
 
 interface GameStoreState {
+  preferences: TablePreferences;
+  updatePreferences: (patch: Partial<TablePreferences>) => void;
+  pendingPlay?: Extract<GameAction, { type: 'PLAY_CARDS' }>;
+  requestPlay: (action: Extract<GameAction, { type: 'PLAY_CARDS' }>) => void;
+  finishPlay: (confirm: boolean) => void;
+  exitLobby: () => void;
   connected: boolean;
   actionState: 'ready' | 'sending' | 'syncing';
   latencyMs: number | null;
@@ -43,7 +50,11 @@ interface GameStoreState {
   preview?: { roomId: string; preview: RoomPreview | null };
   inspectRoom: (roomId: string | null) => void;
   answerSwap: (id: string, accept: boolean) => void;
+  cleared: number;
   saves: SoloSummary[];
+  arenaDay?: string;
+  arenaRecords: ArenaRecords;
+  lastArenas: Partial<Record<ArenaMode,Arena>>;
   roomSnapshot: RoomSnapshot | null;
   tableView: PlayerTableView | null;
   dealMatchId: string | null;
@@ -57,7 +68,7 @@ interface GameStoreState {
   initConnection: () => void;
   loginGuest: (nickname: string, avatar: number) => void;
   refreshRooms: () => void;
-  createRoom: (name: string, presetId: string, overrides?: RuleConfigOverrides, botLevel?: BotLevel, botTurnSeconds?: BotTurnSeconds, seriesMode?: SeriesMode, solo?: boolean, privateRoom?: boolean) => void;
+  createRoom: (name: string, presetId: string, overrides?: RuleConfigOverrides, botLevel?: BotLevel, botTurnSeconds?: BotTurnSeconds, seriesMode?: SeriesMode, solo?: boolean, privateRoom?: boolean, stage?: number, arena?:ArenaMode) => void;
   saveExit: () => void;
   resume: (roomId: string) => void;
   deleteSave: (roomId: string) => void;
@@ -68,7 +79,7 @@ interface GameStoreState {
   fillBots: () => void;
   releaseBot: (targetSeat: SeatIndex, botId: string) => void;
   setReady: (ready: boolean) => void;
-  startNextRound: () => void;
+  startNextRound: (prize?:ArenaPrize) => void;
   sendGameAction: (action: GameAction) => void;
   toggleTrustee: (enabled: boolean) => void;
   setPaused: (paused: boolean) => void;
@@ -85,7 +96,7 @@ let wsClient: WsClient | null = null;
 let bannerSeq = 1;
 
 function clearedRoom() {
-  return { actionState: 'ready' as const, enteringRoom: false, preview: undefined, roomSnapshot: null, tableView: null, dealMatchId: null, selectedCardIds: [], banners: [], seatSignal: null, seq: 0 };
+  return { pendingPlay: undefined, actionState: 'ready' as const, enteringRoom: false, preview: undefined, roomSnapshot: null, tableView: null, dealMatchId: null, selectedCardIds: [], banners: [], seatSignal: null, seq: 0 };
 }
 
 // The waiting room also uses server deadlines. Anchor both kinds of countdown
@@ -110,6 +121,19 @@ function timedView(msg: Extract<S2CMessage, { type: 'game:view_sync' }>, latency
   if (Math.abs(skew) < 250) return view;
   return { ...view, deadlineMs: Math.max(now, view.deadlineMs + skew) };
 }
+
+const PREFERENCES_KEY = 'gouji_table_preferences';
+const EXITED_LOBBY = 'gouji_exited_lobby';
+function savedPreferences() {
+  try {
+    return tablePreferences(JSON.parse(localStorage.getItem(PREFERENCES_KEY) ?? '{}'));
+  } catch {
+    return tablePreferences();
+  }
+}
+
+const initialPreferences = savedPreferences();
+soundEngine.setLevels(initialPreferences.volume, initialPreferences.animationRate);
 
 const STORAGE_TOKEN_KEY = 'gouji_guest_token';
 const STORAGE_NICK_KEY = 'gouji_guest_nickname';
@@ -167,7 +191,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   token: localStorage.getItem(STORAGE_TOKEN_KEY),
   rooms: [],
   enteringRoom: false,
-  saves: [],
+  cleared: 0, saves: [], arenaRecords: {}, lastArenas:{},
   roomSnapshot: null,
   tableView: null,
   dealMatchId: null,
@@ -178,6 +202,34 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   seatSignal: null,
   muted: localStorage.getItem('gouji_muted') === '1',
 
+  preferences: initialPreferences,
+  updatePreferences: patch => {
+    const preferences = tablePreferences({ ...get().preferences, ...patch });
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
+    soundEngine.setLevels(preferences.volume, preferences.animationRate);
+    set({ preferences });
+  },
+  requestPlay: action => {
+    const state = get();
+    if (state.pendingPlay || !state.connected || state.actionState !== 'ready' || state.tableView?.soloPause?.paused) return;
+    if (state.preferences.confirmPlay) set({ pendingPlay: action });
+    else state.sendGameAction(action);
+  },
+  finishPlay: confirm => {
+    const { pendingPlay, sendGameAction } = get();
+    set({ pendingPlay: undefined });
+    if (pendingPlay && confirm) sendGameAction(pendingPlay);
+  },
+  exitLobby: () => {
+    if (get().roomSnapshot || get().enteringRoom || !get().playerId) return;
+    // Keep the guest token for next time. Reconnect without authenticating
+    // until the visitor explicitly chooses to enter on this tab.
+    sessionStorage.setItem(EXITED_LOBBY, '1');
+    wsClient?.disconnect();
+    set({ ...clearedRoom(), playerId: null, rooms: [], cleared: 0, saves: [], arenaRecords:{}, lastArenas:{}, arenaDay:undefined, errorMsg: null, connected: false, latencyMs: null });
+    wsClient?.connect();
+  },
+
   initConnection: () => {
     if (wsClient) return;
     // Events carry the count. The matching view arrives next with the revealed ranks.
@@ -186,6 +238,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       (msg: S2CMessage) => {
         switch (msg.type) {
           case 'auth:ok':
+            if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(EXITED_LOBBY);
             pending = undefined;
             localStorage.setItem(STORAGE_TOKEN_KEY, msg.token);
             localStorage.setItem(STORAGE_NICK_KEY, msg.nickname);
@@ -200,7 +253,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             break;
 
           case 'lobby:saves':
-            set({ saves: msg.saves });
+            set({ saves:msg.saves, cleared:msg.cleared ?? 0, arenaRecords:msg.records ?? {}, lastArenas:msg.lastArenas ?? {}, arenaDay:msg.day });
             break;
           case 'lobby:preview':
             if (!get().roomSnapshot) set({ preview: msg });
@@ -230,7 +283,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             // A reconnect can also have seq 0, but only a fresh deal carries ROUND_STARTED.
             const started = pending?.seq === 0 && pending.events.some(e =>
               e.type === 'ROUND_STARTED' && e.roundNumber === msg.view.roundNumber);
-            const dealMatchId = msg.seq === 0 && !msg.view.soloPause?.paused &&
+            const dealMatchId = before.preferences.openingDeal && msg.seq === 0 && !msg.view.soloPause?.paused &&
               (started || before.dealMatchId === msg.view.matchId) ? msg.view.matchId : null;
             // Wait for the matching public ranks before playing either the impact or the voice.
             const sameMatch = before.tableView?.matchId === msg.view.matchId;
@@ -245,7 +298,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             if (started && dealMatchId && dealMatchId !== before.dealMatchId) soundEngine.playDeal();
             if (pending && (continuous || finished)) {
               const counter = before.tableView?.turnSubState.kind === 'GOUJI_OPPONENT';
-              soundEngine.playEvents(pending.events, counter, msg.view);
+              soundEngine.playEvents(pending.events, counter, msg.view, before.tableView ?? undefined);
               if (continuous) soundEngine.speakTurn(msg.view, msg.seq, pending.events, counter);
             }
             const banners = continuous && pending ? turnBanners(pending.events, msg.view) :
@@ -268,7 +321,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
               ? [] : before.selectedCardIds.filter((id) => validIds.has(id));
             // Seat updates may broadcast the same sequence while a move is in flight.
             const waiting = before.actionState === 'sending' && sameMatch && before.seq === msg.seq;
-            set({ tableView: timedView(msg, before.latencyMs), banners, dealMatchId, seq: msg.seq,
+            set({ pendingPlay: undefined, tableView: timedView(msg, before.latencyMs), banners, dealMatchId, seq: msg.seq,
               actionState: waiting ? 'sending' : 'ready', selectedCardIds: filteredSel });
             break;
           }
@@ -319,12 +372,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         if (!connected) {
           soundEngine.stopTurn();
         }
-        set({ connected, ...(!connected && { banners: [], latencyMs: null, enteringRoom: false, preview: undefined,
+        set({ connected, ...(!connected && { pendingPlay: undefined, banners: [], latencyMs: null, enteringRoom: false, preview: undefined,
           actionState: get().tableView ? 'syncing' as const : 'ready' as const }) });
         if (connected) {
           wsClient?.pingNow();
           const { nickname, token, avatar } = get();
-          if (nickname && token) {
+          if (nickname && token && (typeof sessionStorage === 'undefined' || !sessionStorage.getItem(EXITED_LOBBY))) {
             wsClient?.send({ type: 'auth:guest', nickname, avatar, token });
           }
         }
@@ -350,14 +403,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   refreshRooms: () => wsClient?.send({ type: 'lobby:list_rooms' }),
 
-  createRoom: (name, presetId, customOverrides, botLevel, botTurnSeconds, seriesMode, solo, privateRoom) => {
+  createRoom: (name, presetId, customOverrides, botLevel, botTurnSeconds, seriesMode, solo, privateRoom, stage, arena) => {
     if (get().enteringRoom) return;
     if (wsClient?.send({
       type: 'lobby:create_room',
       name,
       presetId,
       botLevel,
-      botTurnSeconds, seriesMode, solo, privateRoom,
+      botTurnSeconds, seriesMode, solo, privateRoom, stage, arena,
       customOverrides: customOverrides as Extract<C2SMessage, { type: 'lobby:create_room' }>['customOverrides'],
     })) set({ enteringRoom: true, errorMsg: null });
   },
@@ -397,7 +450,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   setReady: (ready) => wsClient?.send({ type: 'room:ready', ready }),
 
-  startNextRound: () => wsClient?.send({ type: 'room:start_next_round' }),
+  startNextRound: prize => wsClient?.send({ type: 'room:start_next_round', prize }),
 
   sendGameAction: (action) => {
     const { tableView, seq, connected, actionState } = get();
@@ -440,7 +493,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   setSelectedCardIds: (ids) => {
     const { actionState, tableView } = get();
-    if (actionState === 'ready' && !tableView?.soloPause?.paused) set({ selectedCardIds: ids });
+    if (actionState === 'ready' && !tableView?.soloPause?.paused) set({ pendingPlay: undefined, selectedCardIds: ids });
   },
 
   clearSelection: () => get().setSelectedCardIds([]),

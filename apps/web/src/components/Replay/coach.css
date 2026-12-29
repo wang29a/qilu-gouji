@@ -1,0 +1,10 @@
+.review-shell:has(.coach-page) { max-width:740px; }
+.coach-page { overflow:auto; padding:6px; line-height:1.55; }
+.coach-page header,.coach-page footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; }
+.coach-page h3 { font-size:22px; font-weight:800; }
+.coach-page h4 { font-size:17px; font-weight:700; color:var(--focus); }
+.coach-page article { border-top:1px solid var(--edge-line); padding:14px 0; }
+.coach-page p { margin:6px 0 12px; }
+.coach-lines { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(222px,100%),1fr)); gap:8px; margin-bottom:10px; }
+.coach-lines div { padding:10px 12px; background:var(--card); border-radius:5px; }
+.coach-page button { flex:none; }

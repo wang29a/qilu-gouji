@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --exclude \"build/**\"",
     "build": "node menus.mjs",
     "package": "bash package.sh",
     "verify": "bash bench/verify.sh"

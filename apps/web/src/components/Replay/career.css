@@ -367,18 +367,6 @@
   border: 1px solid var(--scroll-border, #b68b46);
   border-left: 3px solid var(--cinnabar-seal, #b83324);
 }
-.report-ach-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-bottom: 8px;
-}
-.report-ach-head strong {
-  font-size: 13px;
-  font-family: var(--song);
-  color: var(--cinnabar-seal, #b83324);
-}
-:root[data-paper='scene'][data-theme='night'] .report-ach-head strong { color: #f2ca7e; }
 .report-badge-list {
   display: flex;
   flex-wrap: wrap;
@@ -401,7 +389,6 @@
   font-family: var(--song);
 }
 :root[data-paper='scene'][data-theme='night'] .report-badge-chip b { color: #f2ca7e; }
-.report-badge-chip span:not(.jinshi-seal) { font-size: 11px; color: var(--scroll-muted, var(--muted)); }
 
 /* CourtBook Bond Badge */
 .court-progress {

@@ -417,3 +417,19 @@ it('warmUp 在解锁 AudioContext 前先缓存原始字节，解锁后直接解�
   await vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(5));
   expect(fetchAudio).toHaveBeenCalledTimes(5);
 });
+
+it('开点、走科和抓闷在落桌时只加一个重音，输局不播胜利音', async () => {
+  const { engine, start, sources } = setup(false, { imprint: 'imprint', finish: 'finish', win: 'win', duel: 'duel' });
+  Object.assign(document, { documentElement: { dataset: { edition: 'renew' } } });
+  engine.setScene('play', true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const point = { type: 'POINT_OPENED', seat: 1, viaBurn: false } as const;
+  const rank = { type: 'PLAYER_FINISHED_RANK', rank: 1, seat: 1 } as const;
+  engine.playEvents([play, point, duel], false, turn);
+  engine.playEvents([play, rank], false, turn);
+  engine.playEvents([play, { type: 'MEN_EXECUTED', victim: 0, bySeat: 1 }, rank], false, turn);
+  engine.playEvents([{ type: 'ROUND_ENDED', winningTeam: 1 }], false, turn);
+  expect(sources.map(s => s.buffer)).toEqual(['group','imprint','group','finish','group','imprint','stack']);
+  expect(start.mock.calls[1][0]).toBeCloseTo(landing(turn.currentTrick.lastPlay!.cards, false).duration * LANDING_CONTACT);
+  expect(start.mock.calls[3][0]).toBeCloseTo(start.mock.calls[1][0]);
+});

@@ -467,16 +467,19 @@ export function getEdgeVignetteTexture(): Texture {
   return edgeVignetteTexture;
 }
 
+// Turn cues share the seal artwork but do not enter the round's scoring marks.
+const stampWords = { ...inkWords, lead: '领牌', yield: '让牌' };
+
 /**
  * 2× DPI carved stone seal impression using the repository's handcrafted brush contours
  * (`calligraphyGlyphs`) for 烧/反/解/成/漏/头/科 + optional secondary colophon seal.
  */
-export function getInkStampTexture(main: Ink, subSeal?: Ink): { tex: Texture; w: number; h: number } {
+export function getInkStampTexture(main: keyof typeof stampWords, subSeal?: Ink): { tex: Texture; w: number; h: number } {
   const key = `${main}:${subSeal ?? ''}`;
   const cached = inkStampTextures.get(key);
   if (cached) return cached;
 
-  const word = inkWords[main];
+  const word = stampWords[main];
   const chars = Array.from(word);
   const subWord = subSeal ? inkWords[subSeal] : '';
   const mainW = Math.max(46, chars.length * 24 + 20);
@@ -496,7 +499,7 @@ export function getInkStampTexture(main: Ink, subSeal?: Ink): { tex: Texture; w:
   const pigment =
     main === 'head'
       ? '#42260f'
-      : main === 'broken' || main === 'wind'
+      : main === 'broken' || main === 'wind' || main === 'lead' || main === 'yield'
         ? '#0b524a'
         : main === 'trapped' || main === 'giveUp' || main === 'fail'
           ? '#2d2422'

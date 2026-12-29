@@ -94,6 +94,49 @@ it('单 2 不抢联邦，不随意耗掉最后一张控制牌，大师能认出�
   expect(chooseBotAction(ally, 2, 'master')).toEqual(pass);
 });
 
+it.each(['expert', 'master'] as const)('%s 争头科时有大王护尾，用单 2 接小单，但优先顺走散张', level => {
+  const s = attack(hand('8'), hand('5', '6', '9', '9', 'Q', 'K', '2', '3'));
+  const me = s.seats[1];
+  me.openedPoint = true;
+  me.hand = hand('5', '5', '5', '7', '7', 'Q', 'Q', '2', '2', 'BJ', '3');
+  expect(chooseBotAction(s, 1, 'regular')).toEqual(pass);
+  const move = chooseBotAction(s, 1, level);
+  expect(move).toEqual(play(hand('2')));
+  const duel = applyAction(s, 1, move).state;
+  expect(duel.turnSubState).toMatchObject({ kind: 'GOUJI_OPPONENT', actor: 4 });
+  me.hand.push(...hand('10'));
+  expect(chooseBotAction(s, 1, level)).toEqual(play(hand('10')));
+  me.hand.pop();
+  s.finishOrder.push(5);
+  s.seats[5].finishRank = 1;
+  s.seats[5].hand = [];
+  expect(chooseBotAction(s, 1, level)).toEqual(pass);
+});
+
+it.each(['expert', 'master'] as const)('%s 对头单 2 抢先手，有双王就用小王拦，只有大王则留后手', level => {
+  const s = attack(hand('2'), hand('5', '6', '7', '8', '9', '10', '3'));
+  const me = s.seats[3];
+  me.hand = hand('5', '5', '7', '7', 'K', 'K', 'SJ', 'BJ', '4', '3');
+  expect(chooseBotAction(s, 3, 'regular')).toEqual(pass);
+  const move = chooseBotAction(s, 3, level);
+  expect(move).toEqual(play(hand('SJ')));
+  expect(applyAction(s, 3, move).state.seats[3].hand.some(c => c.rank === 'BJ')).toBe(true);
+  me.hand = me.hand.filter(c => c.rank !== 'SJ');
+  expect(chooseBotAction(s, 3, level)).toEqual(pass);
+});
+
+it.each(['expert', 'master'] as const)('%s 开点后有大王护尾，能把整组 K 贴 2 接走，不抢联邦', level => {
+  const s = attack(hand('9', '9', '9'));
+  const cards = hand('5', '5', '7', '7', 'K', 'K', '2', 'BJ', '3');
+  s.seats[1].openedPoint = true;
+  s.seats[1].hand = cards;
+  expect(chooseBotAction(s, 1, level)).toEqual(play(hand('K', 'K', '2')));
+  const ally = applyAction(s, 1, pass).state;
+  ally.seats[2].openedPoint = true;
+  ally.seats[2].hand = cards;
+  expect(chooseBotAction(ally, 2, level)).toEqual(pass);
+});
+
 it('首轮真人仍可纯够级争点，赢牌权后必须发 4 才开点', () => {
   const jacks = hand('J', 'J', 'J', 'J', 'J', 'J');
   const state = attack(jacks);
@@ -589,4 +632,72 @@ it.each(['expert', 'master'] as const)('%s 乱缠拿大王护尾时用单 2 争�
   expect(chooseBotAction(s, 1, level)).toEqual(pass);
   s.playedRanks.BJ = 4;
   expect(chooseBotAction(s, 1, level)).toEqual(level === 'master' ? play(hand('2')) : pass);
+});
+
+it.each(['expert', 'master'] as const)('%s 联邦落后时能贴 2 拦点，但不能贴掉自己最后一手纯够级', level => {
+  const s = attack(hand('Q','Q','Q'), hand('5','5','6','7','8','9','4','3'));
+  s.seats[2].openedPoint = s.seats[4].openedPoint = true;
+  const me = s.seats[3];
+  me.hand = hand('K','K','2','5','6','7','BJ','4','3');
+  expect(chooseBotAction(s, 3, level)).toEqual(pass);
+  me.hand.push(...hand('A','A'));
+  const move = chooseBotAction(s, 3, level);
+  expect(move).toEqual(play(hand('K','K','2')));
+  const next = applyAction(s, 3, move).state;
+  expect(next.seats[3].hand.filter(c => c.rank === 'A')).toHaveLength(2);
+  expect(next.seats[0].openedPoint).toBe(false);
+  s.seats[2].openedPoint = s.seats[4].openedPoint = false;
+  expect(chooseBotAction(s, 3, level)).toEqual(pass);
+});
+
+it.each(['expert', 'master'] as const)('%s 有大王封口才考虑带小王走整组，能顺低组时优先省王', level => {
+  const s = attack(hand('6','6','6'));
+  const me = s.seats[1];
+  me.openedPoint = true;
+  me.hand = hand('9','9','5','5','7','J','SJ','BJ','3');
+  expect(chooseBotAction(s, 1, level)).toEqual(play(hand('9','9','SJ')));
+  me.hand = me.hand.filter(c => c.rank !== 'BJ');
+  expect(chooseBotAction(s, 1, level)).toEqual(pass);
+  me.hand.push(...hand('BJ','8','8','8'));
+  expect(chooseBotAction(s, 1, level)).toEqual(play(hand('8','8','8')));
+});
+
+it.each(['expert', 'master'] as const)('%s 小王护尾还需第二次夺权机会，不能抢联邦的单张', level => {
+  const s = attack(hand('9'), hand('5','6','8','8','10','Q','A','3'));
+  const me = s.seats[1];
+  me.openedPoint = true;
+  me.hand = hand('5','5','6','6','8','8','2','2','SJ','3');
+  expect(chooseBotAction(s, 1, level)).toEqual(play(hand('2')));
+  me.hand.splice(6, 1);
+  expect(chooseBotAction(s, 1, level)).toEqual(pass);
+  const ally = applyAction(s, 1, pass).state;
+  ally.seats[2].openedPoint = true;
+  ally.seats[2].hand = hand('5','5','6','6','8','8','2','2','SJ','3');
+  expect(chooseBotAction(ally, 2, level)).toEqual(pass);
+});
+
+it.each(['expert','master'] as const)('%s 还一张贡先还低散牌，保留整组小牌和开点牌', level => {
+  const { state } = start();
+  state.phase = 'RETURNING_TRIB';
+  state.pendingTributes = [{ fromSeat: 1, toSeat: 0, reason: 'LUO', count: 1, submittedCards: hand('2'), returnedCards: [] }];
+  state.seats[0].hand = hand('3','4','5','5','5','8','K','K','2');
+  expect(chooseBotAction(state, 0, level)).toEqual({ type: 'RETURN_TRIBUTE', cardIds: [hand('8')[0]!.id] });
+});
+
+it.each(['expert','master'] as const)('%s 全桌在场等敌家领最后一张单，见到裸 3 就抓', level => {
+  const s = attack(hand('6'), hand('7','3'));
+  s.seats[1].openedPoint = true;
+  s.seats[1].hand = hand('9','10','J','A','2','3');
+  expect(chooseBotAction(s,1,level)).toEqual(pass);
+  const t = attack(hand('7'), hand('3'));
+  t.seats[1].openedPoint = true;
+  t.seats[1].hand = s.seats[1].hand;
+  expect(chooseBotAction(t,1,level).type).toBe('PLAY_CARDS');
+});
+
+it('秦琼手牌还长时不为抢点跳过便宜的整对', () => {
+  const s = attack(hand('6','6'));
+  s.seats[1].nickname = '秦琼';
+  s.seats[1].hand = hand('3','4','5','5','5','7','7','7','8','8','9','9','9','10','J','Q','K','K','2','BJ');
+  expect(chooseBotAction(s,1,'expert')).toEqual(play(hand('8','8')));
 });

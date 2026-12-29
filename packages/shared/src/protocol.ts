@@ -51,12 +51,12 @@ export const AVATAR_COUNT = 18;
 
 // The position in this list is the voice track, independent of seat changes.
 export const BOT_PROFILES = [
-  { nickname: '唐赛儿', avatar: 9 },
-  { nickname: '李清照', avatar: 11 },
-  { nickname: '秦琼', avatar: 6 },
-  { nickname: '吕雉', avatar: 7 },
-  { nickname: '王羲之', avatar: 8 },
-  { nickname: '鲁班', avatar: 10 },
+  { nickname: '唐赛儿', avatar: 9, style: 'burn' },
+  { nickname: '李清照', avatar: 11, style: 'patient' },
+  { nickname: '秦琼', avatar: 6, style: 'press' },
+  { nickname: '吕雉', avatar: 7, style: 'finish' },
+  { nickname: '王羲之', avatar: 8, style: 'assist' },
+  { nickname: '鲁班', avatar: 10, style: 'pin' },
 ] as const;
 
 export const WatchSpeedSchema = z.union([z.literal(1), z.literal(2), z.literal(4)]);
@@ -74,6 +74,8 @@ export const QUICK_SIGNALS: Readonly<Record<QuickSignalId, string>> = {
 };
 
 export interface SoloSummary {
+  arena?: import('./arena.js').Arena;
+  stage?: number;
   roomId: string;
   name: string;
   level: BotLevel;
@@ -112,6 +114,8 @@ export const C2SMessageSchema = z.discriminatedUnion('type', [
     botLevel: z.enum(BOT_LEVELS).optional(),
     botTurnSeconds: BotTurnSecondsSchema.optional(),
     seriesMode: z.enum(SERIES_MODES).optional(),
+    arena: z.enum(['endless','daily']).optional(),
+    stage: z.number().int().nonnegative().optional(),
     solo: z.boolean().optional(),
     privateRoom: z.boolean().optional(),
     customOverrides: LobbyRuleOverridesSchema.optional(),
@@ -150,6 +154,10 @@ export const C2SMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('room:start_next_round'),
+    prize: z.union([
+      z.object({ kind:z.enum(['lamp','shield']) }),
+      z.object({ kind:z.literal('partner'), profile:z.number().int().min(0).max(BOT_PROFILES.length-1) }),
+    ]).optional(),
   }),
   z.object({
     type: z.literal('game:action'),
@@ -204,6 +212,8 @@ export interface RoomPreview {
 }
 
 export interface RoomSnapshot {
+  arena?: import('./arena.js').Arena;
+  stage?: number;
   privateRoom?: boolean;
   serverTimeMs?: number;
   swap?: { id: string; from: SeatIndex; to: SeatIndex; expiresAtMs?: number };
@@ -233,7 +243,7 @@ export interface RoomSummary {
 
 export type S2CMessage =
   | { type: 'lobby:preview'; roomId: string; preview: RoomPreview | null }
-  | { type: 'lobby:saves'; saves: SoloSummary[] }
+  | { type: 'lobby:saves'; day?: string; lastArenas?: Partial<Record<import('./arena.js').ArenaMode,import('./arena.js').Arena>>; records?: import('./arena.js').ArenaRecords; cleared?: number; saves: SoloSummary[] }
   | {
       type: 'auth:ok';
       playerId: string;

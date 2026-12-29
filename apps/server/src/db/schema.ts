@@ -1,5 +1,5 @@
 import { PERSONAL_RECORD_VERSION, personalRecord, type PersonalRecord } from '@gouji/shared';
-import type { SoloSummary, ReplayEntry, ReplayGame, ReplayView, SeatIndex } from '@gouji/shared';
+import type { Arena, ArenaMode, SoloSummary, ReplayEntry, ReplayGame, ReplayView, SeatIndex } from '@gouji/shared';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -44,6 +44,17 @@ export class AppDb {
         nickname TEXT NOT NULL,
         token TEXT NOT NULL UNIQUE,
         created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS journey (
+        player_id TEXT PRIMARY KEY, cleared INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS arena_last (
+        player_id TEXT NOT NULL, mode TEXT NOT NULL, report TEXT NOT NULL,
+        PRIMARY KEY (player_id, mode)
+      );
+      CREATE TABLE IF NOT EXISTS arena_records (
+        player_id TEXT NOT NULL, category TEXT NOT NULL, best INTEGER NOT NULL,
+        PRIMARY KEY (player_id, category)
       );
       CREATE TABLE IF NOT EXISTS solo_saves (
         player_id TEXT NOT NULL, room_id TEXT NOT NULL, updated INTEGER NOT NULL,
@@ -115,6 +126,43 @@ export class AppDb {
         'INSERT INTO match_events (match_id, seq, seat, action_json, events_json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
       )
       .run(ev.matchId, ev.seq, ev.seat, ev.actionJson, ev.eventsJson, ev.createdAt);
+  }
+
+  arenaBest(playerId:string, category:string) {
+    return Number(this.db.prepare('SELECT best FROM arena_records WHERE player_id=? AND category=?')
+      .get(playerId,category)?.best ?? 0);
+  }
+
+  lastArenas(playerId:string):Partial<Record<ArenaMode,Arena>> {
+    const rows=this.db.prepare('SELECT mode,report FROM arena_last WHERE player_id=?').all(playerId);
+    return Object.fromEntries(rows.map(r=>[String(r.mode),JSON.parse(String(r.report))]));
+  }
+
+  recordArena(playerId:string, category:string, arena:Arena, roomId:string) {
+    const replays=this.db.prepare(`SELECT m.id FROM matches m JOIN replay_players r ON r.match_id=m.id
+      WHERE r.player_id=? AND m.room_id=? ORDER BY m.round_number`).all(playerId,roomId).map(r=>String(r.id));
+    this.db.exec('BEGIN');
+    try {
+      this.db.prepare(`INSERT INTO arena_records VALUES (?, ?, ?)
+        ON CONFLICT(player_id,category) DO UPDATE SET best=MAX(best,excluded.best)`).run(playerId,category,arena.played);
+      this.db.prepare('INSERT OR REPLACE INTO arena_last VALUES (?, ?, ?)').run(playerId,arena.mode,JSON.stringify({...arena,replays}));
+      this.db.exec('COMMIT');
+      return replays;
+    } catch(error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  journeyProgress(playerId: string): number {
+    const row = this.db.prepare('SELECT cleared FROM journey WHERE player_id = ?').get(playerId);
+    return Number(row?.cleared ?? 0);
+  }
+
+  winStage(playerId: string, stage: number) {
+    if (this.journeyProgress(playerId) !== stage) return;
+    this.db.prepare(`INSERT INTO journey VALUES (?, ?)
+      ON CONFLICT(player_id) DO UPDATE SET cleared = MAX(cleared, excluded.cleared)`).run(playerId, stage + 1);
   }
 
   saveSolo(playerId: string, summary: SoloSummary, checkpoint: unknown) {

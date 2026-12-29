@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BOT_LEVELS, RULE_PRESETS } from '@gouji/shared';
-import { actor, advance, deal, defaults, viewFor } from '../src/match.js';
+import { BOT_LEVELS, BOT_PROFILES, RULE_PRESETS } from '@gouji/shared';
+import { actor, advance, deal, defaults, delay, viewFor } from '../src/match.js';
 import { Table } from '../src/index.js';
 
 function device(w = 1250, h = 740, raw = '') {
@@ -28,6 +28,36 @@ describe('原生单机牌局', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
+  it('新场轮换五名牌友', () => {
+    const rosters = new Set<string>();
+    for (let seed = 0; seed < 10; seed++) {
+      const match = deal(defaults, undefined, seed);
+      rosters.add(match.avatars.join(','));
+      expect(new Set(match.avatars).size).toBe(6);
+      for (const p of match.state.seats.slice(1)) {
+        expect(BOT_PROFILES.find(q => q.nickname === p.nickname)?.avatar).toBe(match.avatars[p.seat]);
+      }
+    }
+    expect(rosters.size).toBeGreaterThan(1);
+  });
+
+  it('点击牌友头像不展示打法或改变牌局', () => {
+    const { tap, table, send } = device();
+    tap('start');
+    const match = table.model.match!;
+    const seq = match.seq;
+    for (const seat of match.state.seats.slice(1)) {
+      const { x, y } = table.board.metrics!.seatPos[seat.seat]!;
+      const scale = table.board.scale;
+      expect(table.board.hit(x * scale, y * scale)).toBe('');
+      send('down', x * scale, y * scale);
+      const frame = send('up', x * scale, y * scale);
+      expect(frame.ops.some(o => o[0] === 2 && o[5].startsWith(seat.nickname + ' · '))).toBe(false);
+      expect(frame.save).toBeUndefined();
+      expect(match.seq).toBe(seq);
+    }
+  });
+
   it('五套预设、两种副数、四档 AI 可在本机打完并带贡续局', () => {
     let tribute = false;
     for (let i = 0; i < RULE_PRESETS.length; i++)
@@ -39,6 +69,8 @@ describe('原生单机牌局', () => {
         expect(first.state.settlement?.rankings.length).toBe(6);
         const second = deal(options, first, 200 + i);
         expect(second.state.roundNumber).toBe(2);
+        expect(second.avatars).toEqual(first.avatars);
+        expect(second.state.seats.map(p => p.nickname)).toEqual(first.state.seats.map(p => p.nickname));
         expect(second.series.wins[0] + second.series.wins[1]).toBe(1);
         while (second.state.phase !== 'PLAYING' && second.seq < 60) {
           tribute = true;
@@ -48,6 +80,44 @@ describe('原生单机牌局', () => {
       }
     expect(tribute).toBe(true);
   }, 30000);
+
+  it('普通过牌留一拍，封顶展示一次，真人操作不限时', () => {
+    const match = deal(defaults, undefined, 0);
+    expect(delay(match, false, 1)).toBe(0);
+    const joker = match.state.seats[0].hand.find(c => c.rank === 'BJ')!;
+    advance(match, { type: 'PLAY_CARDS', cardIds: [joker.id] });
+    expect(delay(match, false, 1)).toBe(1700);
+    expect(delay(match, false, 4)).toBeGreaterThan(1200);
+    advance(match);
+    expect(delay(match, false, 1)).toBe(0);
+
+    const round = deal(defaults, undefined, 1);
+    for (let i = 0; i < 300 && !round.state.settlement; i++) {
+      advance(round);
+      if (round.previous !== 'PASS' || round.state.turnSubState.kind !== 'NORMAL_CLOCKWISE') continue;
+      expect(delay(round, true, 1)).toBe(1000);
+      expect(delay(round, true, 2)).toBe(800);
+      expect(delay(round, true, 4)).toBe(700);
+      return;
+    }
+    throw Error('未遇到普通过牌');
+  });
+
+  it('观战加速只在本局走科后生效，续局与重启保留自己的节奏', () => {
+    const match = deal(defaults, undefined, 4);
+    while (!match.state.seats[0].finishRank && !match.state.settlement) advance(match);
+    const save = JSON.stringify({ version: 1, match, settings: defaults, scene: 0, speed: 0.75, muted: false });
+    const { table, tap, send } = device(1250, 740, save);
+    const base = tap('resume').after;
+    expect(base).toBeGreaterThan(0);
+    expect(tap('watchSpeed').after).toBe(Math.round(base / 2));
+    expect(tap('watchSpeed').after).toBe(Math.round(base / 4));
+    const saved = send('tick').save!;
+    expect(device(1250, 740, saved).table.model).toMatchObject({ speed: 0.75, watchSpeed: 1 });
+    for (let i = 0; i < 300 && !table.model.match!.state.settlement; i++) send('tick');
+    tap('next');
+    expect(table.model).toMatchObject({ speed: 0.75, watchSpeed: 1 });
+  });
 
   it('暂停时自动动作失效，进程重启后继续同一局，操作栏不随选择挪动', () => {
     const { table, tap, send } = device();

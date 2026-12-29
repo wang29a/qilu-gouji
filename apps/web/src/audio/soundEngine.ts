@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { PlayerTableView, PublicGameEvent } from '@gouji/shared';
+import { turnAccent, type Accent } from '@gouji/table/impact';
 import { LANDING_CONTACT, landing } from '@gouji/table/motion';
 import { botVoice, cardCall, reaction, recordedCall, type SpeechOptions } from '@gouji/table/speech';
 import pass from '../assets/audio/pass.mp3?url';
@@ -15,6 +16,9 @@ import stack from '../assets/audio/stack.wav?url';
 import deal from '../assets/audio/deal.wav?url';
 import duel from '../assets/audio/duel.wav?url';
 import burn from '../assets/audio/burn.wav?url';
+import imprint from '../assets/audio/imprint.wav?url';
+import finish from '../assets/audio/finish.wav?url';
+import parry from '../assets/audio/parry.wav?url';
 import win from '../assets/audio/win.wav?url';
 import lake from '../assets/audio/lake.mp3?url';
 import table from '../assets/audio/table.mp3?url';
@@ -22,7 +26,7 @@ import table from '../assets/audio/table.mp3?url';
 const cues: Record<'calls' | 'voices', Record<string, number[]>> = { calls: callTimes, voices: voiceTimes };
 const passCues: Record<string, number[][]> = passTimes;
 export type MusicTrack = 'lake' | 'table';
-type Effect = 'single' | 'group' | 'stack' | 'deal' | 'duel' | 'burn' | 'win';
+type Effect = 'single' | 'group' | 'stack' | 'deal' | Accent | 'win';
 type Clip = 'pass' | MusicTrack | Effect | keyof typeof cues;
 type Play = Extract<PublicGameEvent, { type: 'CARDS_PLAYED' }>;
 type SpeechLine = {
@@ -53,6 +57,14 @@ const mix = {
 };
 
 export class SoundEngine {
+  private volume = { music: 100, voice: 100, effects: 100 };
+  private animationRate = 1;
+  setLevels(volume: typeof this.volume, animationRate: number) {
+    const changed = this.volume.music !== volume.music;
+    this.volume = volume;
+    this.animationRate = animationRate;
+    if (changed) this.updateMusic();
+  }
   private ctx?: AudioContext;
   private master?: GainNode;
   private effectsBus?: GainNode;
@@ -186,7 +198,7 @@ export class SoundEngine {
     if (this.scene === 'idle') this.musicOff = musicOff;
     if (this.muted || document.hidden) return;
     const order: readonly Clip[] = [
-      'deal', 'single', 'group', 'stack', 'pass', 'duel', 'burn', 'win',
+      'deal', 'single', 'group', 'stack', 'pass', 'duel', 'burn', 'win', 'parry', 'imprint', 'finish',
       'voices', 'calls', this.musicTrack,
     ];
     const queue = order.filter(clip =>
@@ -223,7 +235,7 @@ export class SoundEngine {
   private prepare() {
     if (!this.ctx || this.muted || document.hidden) return;
     // The deal starts before the first table render. Warm up just this cue in the lobby unless warmUp() was called.
-    for (const clip of ['deal', 'pass', 'single', 'group', 'stack', 'duel', 'burn', 'win', 'calls', 'voices', this.musicTrack] as const) {
+    for (const clip of ['deal', 'pass', 'single', 'group', 'stack', 'duel', 'burn', 'win', 'parry', 'imprint', 'finish', 'calls', 'voices', this.musicTrack] as const) {
       if (this.scene === 'idle' && !this.warmed && clip !== 'deal') continue;
       if (!this.shouldLoadClip(clip)) continue;
       const url = this.urls[clip];
@@ -332,7 +344,7 @@ export class SoundEngine {
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       const gain = ctx.createGain();
-      gain.gain.value = kind === 'pass' ? 0.59 : channel === 'calls' ? 0.76 : 0.68;
+      gain.gain.value = (kind === 'pass' ? 0.59 : channel === 'calls' ? 0.76 : 0.68) * (this.volume.voice / 100);
       source.connect(gain).connect(master);
       // Adjacent recordings each carry a short breath. Trim only the quiet
       // tail at an internal splice, leaving single ranks and final syllables intact.
@@ -354,10 +366,12 @@ export class SoundEngine {
     const canReact = line && !this.spoken.has(line.key) &&
       (result ? now - this.lastResult >= 1.5 : now - this.lastLine >= line.cooldown);
 
+    let contact = 0;
     if (play) {
       const { cards, impact } = cardSound(play, view);
+      contact = impact / this.animationRate;
       if (cards && this.speech.calls && play.seat !== view.viewerSeat && this.buffers.has('calls')) {
-        at = this.nextSpeechStart(now, 'rank', impact + 0.05)!;
+        at = this.nextSpeechStart(now, 'rank', contact + 0.05)!;
         const phrases = recordedCall(cardCall(cards, this.speech.ace), cues.calls);
         const first = phrases[0];
         // Rotate real takes on repeats without changing playback speed or pitch.
@@ -390,11 +404,11 @@ export class SoundEngine {
     if (line && canReact && at - now < 1.4) {
       if (queued) at += 0.14;
       else if (result) {
-        const start = this.nextSpeechStart(now, 'result');
+        const start = this.nextSpeechStart(now, 'result', contact + 0.05);
         if (start === undefined) return;
         at = start;
       } else if (this.speaking.size) return;
-      else at = now + 0.28;
+      else at = now + contact + 0.10;
       this.lastLine = at;
       if (result) this.lastResult = at;
       this.spoken.add(line.key);
@@ -452,7 +466,7 @@ export class SoundEngine {
     // Keep the same playhead through exchanges. Only open the filter and raise the mix.
     const { cutoff, gain } = mix[scene];
     this.track.filter.frequency.setTargetAtTime(cutoff, now, 0.28);
-    this.track.level.gain.setTargetAtTime(gain, now, 0.18);
+    this.track.level.gain.setTargetAtTime(gain * (this.volume.music / 100), now, 0.18);
   }
 
   playDeal() {
@@ -471,6 +485,7 @@ export class SoundEngine {
     const source = ctx.createBufferSource();
     const level = ctx.createGain();
     source.buffer = buffer;
+    volume *= this.volume.effects / 100;
     level.gain.value = volume;
     if (softenAt !== undefined) level.gain.setTargetAtTime(volume * 0.32, ctx.currentTime + softenAt, 0.035);
     source.connect(level).connect(this.effectsBus);
@@ -495,23 +510,25 @@ export class SoundEngine {
     this.effect(clip, 0.39 + weight * 0.23, delay);
   }
 
-  playEvents(events: readonly PublicGameEvent[], counter: boolean, view?: PlayerTableView) {
+  playEvents(events: readonly PublicGameEvent[], counter: boolean, view?: PlayerTableView, before?: PlayerTableView) {
     if (this.muted || this.speech.effects === false || document.hidden || view?.soloPause?.paused) return;
-    if (events.some(e => e.type === 'ROUND_ENDED')) {
-      this.effect('win', 0.46);
+    const end = events.find(e => e.type === 'ROUND_ENDED');
+    if (end) {
+      if (view && (view.series?.result ?? end.winningTeam) !== view.viewerSeat % 2) this.effect('stack', 0.28);
+      else this.effect('win', 0.46);
       return;
     }
     if ((view?.watchSpeed ?? 1) !== 1) return;
     const play = events.find(e => e.type === 'CARDS_PLAYED');
     const sound = play && cardSound(play, view);
+    if (sound) sound.impact /= this.animationRate;
     if (play && sound) this.playCard(play.count, sound);
     // Keep the initial accent and take its tail down under the caller.
     const soften = sound?.cards && play?.seat !== view?.viewerSeat && this.speech.calls && this.buffers.has('calls')
       ? sound.impact : undefined;
-    const burn = events.find(e => e.type === 'BURN_STARTED');
-    if (burn) this.effect('burn', burn.counter ? 0.29 : 0.23, 0, soften);
-    else if (events.some(e => e.type === 'GOUJI_TRIGGERED')) this.effect('duel', counter ? 0.46 : 0.34, 0, soften);
+    const accent = turnAccent(events, sound?.impact ?? 0, counter, before, view);
+    if (accent) this.effect(accent.clip, accent.gain, accent.delay, soften === undefined ? undefined : soften + 0.05);
   }
 }
 
-export const soundEngine = new SoundEngine({ lake, table, single, group, stack, deal, duel, burn, win, calls, voices, pass });
+export const soundEngine = new SoundEngine({ lake, table, single, group, stack, deal, duel, burn, win, parry, imprint, finish, calls, voices, pass });

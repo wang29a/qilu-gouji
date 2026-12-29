@@ -1,7 +1,16 @@
 import type { Binding, TablePreferences } from '@gouji/table/preferences';
 import { combatOpacity } from '@gouji/table/motion';
 import { canForfeitPoint } from '@gouji/engine';
-import type { Cursor } from './review.js';
+import { themes } from '@gouji/table/puzzles';
+import { arenaPage } from './arena.js';
+import { arenaHud, type ArenaMode, type ArenaRecords } from '@gouji/shared';
+import { coachPage } from './coach.js';
+import type { StudyLog } from '@gouji/table/coach';
+import { journeyPage } from './journey.js';
+import { challengePage, type Challenge } from './challenge.js';
+import { tier, type Career } from './career.js';
+import { careerPage, roundReport } from './report.js';
+import type { ArchivedRound, Cursor } from './review.js';
 import type { Preferences } from './audio.js';
 import { handPresentation, cardCenter, handLift } from '@gouji/table/handPresentation';
 import { quickGouji } from '@gouji/table/quickFollow';
@@ -21,14 +30,13 @@ import { groupCards } from '@gouji/table/groups';
 import {
   BOT_LEVEL_NAMES,
   RANK_LABELS,
-  RANK_DISPLAY,
   RULE_PRESETS,
   SERIES_NAMES,
   type Card,
   type PlayerTableView,
 } from '@gouji/shared';
-import { handPrompt, trickCardLabel, turnCue } from '@gouji/table/tableLabels';
-import { actor, playChoice, type Match, type Settings } from './match.js';
+import { handPrompt, trickCardLabel } from '@gouji/table/tableLabels';
+import { actor, playChoice, playPaces, type Match, type Settings } from './match.js';
 
 export const scenes = ['minghu', 'taishan', 'laoshan', 'autumn', 'snow'];
 const titles = ['明湖春晓', '泰山夜月', '崂山观海', '秋山红叶', '瑞雪山居'];
@@ -50,9 +58,23 @@ const ivory = 'FFF4D8',
   jade = '18715D',
   seal = 'A13C2E';
 
-export type Sheet = '' | 'preferences' | 'graphics' | 'restore' | 'confirmPlay' | 'controls' | 'quit' | 'presets' | 'rules' | 'audio' | 'options' | 'avatar' | 'replace' | 'history' | 'paused' | 'damaged';
+export type Sheet = 'arena' | 'arenaReplace' | 'prize' | 'partner' | 'lan' | 'coach' | 'journey' | 'saveFailed' | 'recovery' | 'archive' | 'challenges' | 'challengeEnd' | '' | 'preferences' | 'graphics' | 'restore' | 'confirmPlay' | 'controls' | 'quit' | 'presets' | 'rules' | 'audio' | 'options' | 'avatar' | 'replace' | 'career' | 'seals' | 'history' | 'paused' | 'damaged';
 export interface Model {
+  lan?: import('./lan.js').Lan;
   preferences: TablePreferences;
+  study: StudyLog;
+  studyArchive?: ArchivedRound;
+  cleared: number;
+  journeyMatch?: Match;
+  arenas:Partial<Record<ArenaMode,Match>>;
+  arenaMode:ArenaMode;
+  arenaRecords:ArenaRecords;
+  runCoach?:boolean;
+  career: Career;
+  solved: number[];
+  recent: ArchivedRound[];
+  archived?: boolean;
+  challenge?: Challenge;
   binding?: Binding;
   settings: Settings;
   scene: number;
@@ -60,6 +82,7 @@ export interface Model {
   audio: Preferences;
   motion: boolean;
   speed: number;
+  watchSpeed: number;
   zoom: number;
   lacquer: boolean;
   paperUI: boolean;
@@ -96,6 +119,7 @@ export class Board {
   metrics?: TableMetrics;
   quick: number[] = [];
   dialogStart = -1;
+  newSeal?: { start: number; count: number };
   // Anchor effects to the painted slots, not to the current viewport alone.
   dim = 0;
   veil(alpha: number): Op {
@@ -224,7 +248,7 @@ export class Board {
     this.photo(scenes[m.scene] + '.jpg', full.x + left, full.y + (full.h - sh) / 2, sw, sh);
     if (m.playing && v) this.table(m, v, !!customSheet);
     else this.lobby(m, !!customSheet);
-    if (m.sheet || (m.playing && v?.settlement)) {
+    if (m.sheet || (m.playing && v?.settlement && !m.challenge)) {
       this.dialogStart = this.ops.length;
       if (this.mobile && m.sheet === 'confirmPlay') this.confirmation = { hand: this.handBoxes, trick: this.trick };
       this.cardOps.length = 0;
@@ -234,7 +258,11 @@ export class Board {
       this.rect(full.x, full.y, full.w, full.h, 'A400181C');
       if (m.sheet) {
         if (!customSheet?.(dialog, m)) dialog.modal(m);
-      } else dialog.result(m.match!, !!m.practice);
+      } else roundReport(dialog, m);
+      if (dialog.newSeal) {
+        const { start, count } = dialog.newSeal;
+        this.newSeal = { start: this.ops.length + start, count };
+      }
       this.targets = dialog.targets.map((t) => ({
         ...t,
         x: t.x * factor,
@@ -286,9 +314,7 @@ export class Board {
   }
   lobby(m: Model, menuTools = false) {
     const { w, h, portrait: p } = this;
-    const night = this.night,
-      fg = night ? ivory : ink,
-      sub = night ? gold : '874C12';
+    const night = this.night, fg = night ? ivory : ink;
     const x = p ? w * 0.5 : w * 0.306,
       k = p ? Math.min(0.71, (w - 12) / 456) : Math.min(1, (h - 90) / 407),
       cy = p ? h * 0.56 : Math.max(80 + 194 * k, h * 0.39);
@@ -306,18 +332,18 @@ export class Board {
     const av = p ? 42 : 54,
       edge = p ? 13 : 36;
     this.photo('avatar' + a.avatar + '.png', edge, 9, av, av);
-    this.area('avatar', edge, 5, av + 100, av + 10);
-    this.text('齐鲁牌友', edge + av + (p ? 36 : 47), p ? 21 : 24, p ? 14 : 18, fg, 95, true);
-    this.text('更换头像', edge + av + (p ? 33 : 42), p ? 41 : 49, p ? 11 : 14, sub, 88);
+    this.area('avatar', edge, 5, av + (p ? 98 : 118), av + 10);
+    this.text(menuTools ? tier(m.career).title : '齐鲁牌友', edge + av + (p ? 40 : 50), 9 + av / 2,
+      p ? 14 : 18, fg, p ? 64 : 84, true);
+    this.icon('', 'UserRoundPen', edge + av + (p ? 83 : 104), 9 + av / 2, p ? 14 : 17, 0);
     if (menuTools) {
       this.ribbon(w - edge - 52, 14, [['sound', m.muted ? 'VolumeX' : 'Volume2', '', 52]], 42, 16);
-      const scale = Math.min(1.14, (h - 92) / 585, (w - 22) / 472);
+      const scale = Math.min(1.14, (h - 92) / 546, (w - 22) / 472);
       const cx = p ? w * 0.5 : w * 0.29;
-      const y = (h - 585 * scale + 68) * 0.5;
+      const y = (h - 546 * scale + 68) * 0.5;
       const paper = night ? 'ink-wash.png' : 'paper-wash.png';
       this.photo(paper, cx - 428 * scale, y - 256 * scale, 856 * scale, 1110 * scale);
-      this.photo((night ? 'night' : 'day') + '.png', cx - 223 * scale, y, 405 * scale, 116 * scale);
-      this.stamp(cx + 199 * scale, y + 57 * scale, '单机', 30 * scale);
+      this.photo((night ? 'night' : 'day') + '.png', cx - 202.5 * scale, y, 405 * scale, 116 * scale);
       this.photo('stroke.png', cx - 209 * scale, y + 129 * scale, 418 * scale, 82 * scale);
       this.photo(resume ? 'resume.png' : 'quick.png', cx - 98 * scale, y + 145 * scale, 196 * scale, 52 * scale);
       this.area(resume ? 'resume' : 'start', cx - 198 * scale, y + 129 * scale, 396 * scale, 82 * scale);
@@ -328,7 +354,11 @@ export class Board {
       this.text(summary.join('  ·  '), cx, y + 233 * scale, 17 * scale, fg, 450 * scale);
       const items = [
         ['options', 'RotateCcw', resume ? '另开新局' : '对局设置'],
-        ...(match ? [['history', 'History', '牌局记录']] : []),
+        ['lan', 'Users', '好友联机'],
+        ['arena', 'Trophy', '齐鲁守擂'],
+        ['journey', 'BookOpen', '山东够级江湖'],
+        ['challenges', 'Layers', '残局挑战'],
+        ['career', 'History', '牌友生涯'],
         ['rules', 'BookOpen', '玩法说明'],
         ['preferences', 'SlidersHorizontal', '设置'],
         ['quit', 'LogOut', '退出'],
@@ -338,10 +368,8 @@ export class Board {
         const row = y + (259 + step * (i + 0.5)) * scale;
         this.icon('', icon, cx - 92 * scale, row, 23 * scale, 0);
         this.text(label, cx + 14 * scale, row, 25 * scale, fg, 186 * scale, true);
-        this.area(key, cx - 154 * scale, row - 26 * scale, 308 * scale, 52 * scale);
+        this.area(key, cx - 154 * scale, row - (step-2)/2 * scale, 308 * scale, (step-2) * scale);
       }
-      this.rect(cx - 130 * scale, y + 550 * scale, 260 * scale, 1, night ? '718A78' : 'BC9B65');
-      this.text(this.mobile ? '轻触选择    ·    返回键逐层返回' : '↑ ↓  选择      回车  确定      Esc  返回', cx, y + 575 * scale, 15 * scale, sub, 380 * scale);
     } else {
       const top: [string, string, string, number][] = [
         ['sound', m.muted ? 'VolumeX' : 'Volume2', '', p ? 41 : 52],
@@ -358,7 +386,7 @@ export class Board {
       this.photo(resume ? 'resume.png' : 'quick.png', x - 104 * k, cy - 37 * k, 208 * k, 54 * k);
       this.area(resume ? 'resume' : 'start', x - 224 * k, cy - 52 * k, 448 * k, 86 * k);
       const status = resume
-        ? match.state.rules.name.split('·')[0] + '  ·  第 ' + match.state.roundNumber + ' 局  ·  已存档'
+        ? match.state.rules.name.split('·')[0] + '  ·  第 ' + match.state.roundNumber + ' 局'
         : RULE_PRESETS[a.preset].name +
           '  ·  ' +
           a.decks +
@@ -398,8 +426,8 @@ export class Board {
   }
   table(m: Model, v: PlayerTableView, menuTools = false) {
     const { w, h, portrait: p } = this,
-      match = m.match!,
-      a = actor(match.state);
+      match = m.lan?.board ?? m.match!,
+      a = m.lan?.board ? m.lan.board.actor : actor(m.match!.state);
     const finished = !!v.seats[0].finishRank;
     const metrics = computeTableMetrics(w, h, finished, 0, {
       mobile: this.mobile,
@@ -456,19 +484,21 @@ export class Board {
       const right = w - pad - pauseW - slot;
       this.ribbon(right, topBar, [
         ['sound', m.muted ? 'VolumeX' : 'Volume2', '', slot],
-        ['paused', 'Pause', small ? '' : '暂停', pauseW],
+        ['paused', 'Pause', small ? '' : m.lan ? '菜单' : '暂停', pauseW],
       ], toolbarH, 14);
       const room = (shareHeader ? (w - metrics.topSeatW) / 2 : right) - left - 8;
       const width = Math.min(room, small ? 115 : 162);
       if (width >= 45) {
         const title = (m.practice ? '重打  ·  ' : '') + '第 ' + v.roundNumber + ' 局';
         this.plaque(left, topBar, width, toolbarH);
-        this.text(width < 105 ? title : title + '  ·  ' + score.join(' ∶ '), left + width / 2,
+        const caption = !m.lan && m.match?.arena ? arenaHud(m.match.arena,v.roundNumber) : m.challenge ? (m.challenge.index+1)+'  ·  '+themes[m.challenge.goal][0]
+          : width < 105 ? title : title + '  ·  ' + score.join(' ∶ ');
+        this.text(caption, left + width / 2,
           topBar + toolbarH / 2, small ? 12 : 13, fg, width - 8, true);
       }
     } else if (!menuTools) {
       const tools: [string, string, string, number][] = [
-        ['speed', '', m.speed + '×', slot],
+        ['speed', '', playPaces.find(p => p.speed === m.speed)!.label, slot],
         ['scene', 'Images', '', slot],
         ['sound', m.muted ? 'VolumeX' : 'Volume2', '', slot],
         ['paused', 'Pause', showLabels ? '暂停' : '', showLabels ? 68 : slot],
@@ -531,7 +561,9 @@ export class Board {
             : active && kind === 'GOUJI_YIELDED'
               ? '接牌'
               : undefined;
-      const tag = s.finishRank ? RANK_LABELS[s.finishRank] : s.burningActive ? '烧牌' : roles[i];
+      const showCount = (m.practice || (m.challenge && m.challenge.goal !== 'point')) && i !== 0;
+      const tag = s.finishRank ? RANK_LABELS[s.finishRank] : s.burningActive ? '烧牌'
+        : showCount ? roles[i]+' '+s.handCount+'张' : roles[i];
       const horizontal = i === 3 && metrics.topSeatHorizontal;
       const sw = horizontal ? metrics.topSeatW : metrics.seatW,
         sh = horizontal ? metrics.topSeatH : metrics.seatH;
@@ -634,9 +666,11 @@ export class Board {
         'seat-' + (night ? 'night' : 'day') + '-' + role + '-' + state + '.png', opacity]);
       this.ops.push([1, left + 2, top + 2, side - 4, side - 4, 'avatar-seat-' + match.avatars[i] + '.png',
         (active || played || a == null ? 1 : 0.84) * opacity]);
-      this.rect(left + 2, top + side - strip, side - 4, strip, night ? 'DB071B1C' : 'DBF6EFE0');
-      this.text(i === 0 && s.nickname === '我' ? '齐鲁牌友' : s.nickname, x, top + side - strip / 2,
-        Math.max(10, Math.min(13, Math.round(sw * 0.145))) * zoom, fg, side - 6, true);
+      if (i !== 0 || s.nickname !== '我') {
+        this.rect(left + 2, top + side - strip, side - 4, strip, night ? 'DB071B1C' : 'DBF6EFE0');
+        this.text(s.nickname, x, top + side - strip / 2,
+          Math.max(10, Math.min(13, Math.round(sw * 0.145))) * zoom, fg, side - 6, true);
+      }
       const color = active ? '241504' : role === 3 ? 'FFECC8' : role === 2
         ? night ? gold : '6F4411' : night ? 'C8D8D2' : '3B4D49';
       this.text(footLabel || tag, x, top + height - foot / 2,
@@ -647,12 +681,11 @@ export class Board {
     const selected = v.myHand.filter((c) => m.selected.has(c.id));
     const deciding = v.allowedActions.length > 0,
       choice = playChoice(v, selected);
-    const cue = turnCue(v);
-    const prompt = deciding
-      ? (selected.length && choice.issue) || handPrompt(v, selected) || '轮到你了'
-      : a !== null && v.phase !== 'PLAYING'
-        ? v.seats[a].nickname + (v.phase === 'TRIBUTING' ? '进贡' : '还贡')
-        : (cue?.text ?? '');
+    // The active portrait already identifies the next seat. Reserve the
+    // hand toolbar for decisions the player can act on.
+    const prompt = deciding && !m.auto
+      ? (selected.length && choice.issue) || handPrompt(v, selected) || ''
+      : '';
     const { y: cy } = metrics.trickCenter;
     if (last && centerPile) {
       const pile = centerPile;
@@ -673,9 +706,11 @@ export class Board {
         ]);
         this.photo(face(c), tx - cardW * 0.5, ty - cardH * 0.5, cardW, cardH);
       });
-      const label = (last.seat === 0 ? '我' : v.seats[last.seat].nickname) + ' · ' + trickCardLabel(last.cards);
+      const who = last.seat === 0 ? '我' : v.seats[last.seat].nickname;
+      const pattern = trickCardLabel(last.cards);
       const mark = last.isBurn ? '烧' : last.isGouji ? '够' : '';
       if (this.mobile) {
+        const label = who + ' · ' + pattern;
         const bw = Math.min(metrics.trickCenter.maxW, ownerWidth);
         const x = pile.cx - bw / 2, y = topY + totalH + plaqueGap;
         const mid = y + bh / 2, right = x + bw;
@@ -699,50 +734,56 @@ export class Board {
         }
         this.ownerEnd = this.ops.length;
       } else {
-        const bw = Math.min(metrics.trickCenter.maxW, (small ? 108 : last.seat === 0 ? 106 : 135) + (mark ? 20 : 0));
+        const font = small ? 11.5 : 13;
+        const nameW = who.length * font + 4;
+        // Ranks and spaces need less room than full-width Chinese characters.
+        const narrow = pattern.match(/[A-Z0-9 ]/g)?.length ?? 0;
+        const patternW = Math.max(32, (pattern.length - narrow * 0.34) * font + 6);
+        const stamp = mark ? bh - 3 : 0;
+        const bw = Math.min(metrics.trickCenter.maxW, bh + nameW + patternW + stamp + 29);
         const y = topY + totalH + plaqueGap;
-        this.plaque((w - bw) / 2, y, bw, bh, last.isBurn ? 'alert' : undefined);
-        this.photo('avatar' + match.avatars[last.seat] + '.png', (w - bw) / 2 + 4, y + 3, bh - 6, bh - 6);
-        this.text(
-          label,
-          w / 2 + bh / 2 - (mark ? 12 : 3),
-          y + bh / 2,
-          small ? 11.5 : 13,
-          last.isBurn ? ivory : fg,
-          bw - bh - (mark ? 25 : 10),
-          true
-        );
+        const x = pile.cx - bw / 2, mid = y + bh / 2;
+        const left = x + bh + 4, right = x + bw - stamp - 8;
+        const divider = left + (right - left) * (nameW + 8) / (nameW + patternW + 16);
+        this.plaque(x, y, bw, bh, last.isBurn ? 'alert' : 'ink');
+        this.photo('avatar' + match.avatars[last.seat] + '.png', x + 4, y + 3, bh - 6, bh - 6);
+        this.text(who, (left + divider - 6) / 2, mid, font, ivory, divider - left - 6, true);
+        this.rect(divider, y + 7, 1, bh - 14, '99F6D28C');
+        this.text(pattern, (divider + 6 + right) / 2, mid, font, gold, right - divider - 6, true);
         if (mark) {
-          const sz = bh - 8, right = (w + bw) / 2 - 5;
-          this.rect(right - sz, y + 4, sz, sz, last.isBurn ? 'FFD678' : 'B83324', 1);
-          this.text(mark, right - sz / 2, y + bh / 2, small ? 9.5 : 10.5, last.isBurn ? ink : ivory, sz - 1, true);
+          const sz = bh - 8, end = x + bw - 5;
+          this.rect(end - sz, y + 4, sz, sz, last.isBurn ? gold : 'B83324', 2);
+          this.text(mark, end - sz / 2, mid, small ? 9.5 : 10.5, last.isBurn ? ink : ivory, sz - 1, true);
         }
       }
-    } else if (!v.settlement && (v.phase !== 'PLAYING' || m.cursor || finished)) {
+    } else if (v.phase === 'TRIBUTING' || v.phase === 'RETURNING_TRIB') {
+      const phase = v.phase === 'TRIBUTING' ? '进贡' : '还贡';
+      const label = a !== null && a !== 0 ? v.seats[a].nickname + ' · ' + phase : phase;
       this.photo(night ? 'ink-wash.png' : 'paper-wash.png', w / 2 - 146, cy - 75, 292, 150);
-      this.text(
-        v.phase === 'PLAYING' ? '第 ' + v.roundNumber + ' 局' : v.phase === 'TRIBUTING' ? '进 贡' : '还 贡',
-        w / 2,
-        cy - (compact ? 10 : 14),
-        compact ? 16 : p ? 20 : 26,
-        night ? gold : ink,
-        188,
-        true
-      );
-      this.text(prompt, w / 2, cy + (compact ? 10 : 18), compact ? 11 : p ? 13 : 17, fg, 200);
+      this.text(label, w / 2, cy, compact ? 16 : p ? 20 : 24, fg, 240, true);
     }
     if (m.cursor) {
       this.targets = [];
       const c = m.cursor;
       const status = '第 ' + (c.index + 1) + ' / ' + c.count + ' 手  ·  ' + c.description;
-      this.photo(plaque, (w - 236) / 2, 4, 236, compact ? 23 : 31);
-      this.text(status, w / 2, compact ? 15 : 19, compact ? 12 : 14, fg, 221, true);
+      const panelW = Math.min(554, w - (showTitle ? 258 : 16));
+      const panelX = (w - panelW)/2;
+      const textW = Math.min(224, panelW*0.61);
+      const left = panelX+textW+9, length = panelW-textW-30;
+      const cy = compact ? 15 : 21;
+      this.plaque(panelX, 2, panelW, compact ? 26 : 38);
+      this.text(status,panelX+textW/2+4,cy,small ? 12 : 14,fg,textW-10,true);
+      const pos = length*c.index/Math.max(1,c.count-1);
+      this.rect(left,cy-2,length,4,night ? '547770' : 'D9C399',2);
+      if (pos) this.rect(left,cy-2,pos,4,night ? gold : jade,2);
+      this.rect(left+pos-6,cy-6,12,12,night ? gold : seal,6);
+      this.area('seek',left-8,cy-13,length+16,26);
       const items = [
         ['earlier', '上一步'],
         ['later', '下一步'],
         ['myMove', '我的决策'],
         ['retry', c.retry ? '从此重打' : '待我出牌'],
-        ['endReview', '原战报'],
+        ['endReview', m.archived ? '返回牌谱' : '原战报'],
       ];
       const right = w - 7,
         available = p ? w - metrics.seatW - 24 : w - 2 * metrics.seatW - 30;
@@ -768,18 +809,24 @@ export class Board {
       }
       return;
     }
+    if (m.challenge?.done !== undefined) {
+      this.targets = [];
+      if (!finished) {
+        const columns = groupCards(v.myHand);
+        this.hand(v, m.selected, metrics, columns, handPresentation(v, columns));
+        this.targets = [];
+        this.handBoxes = [];
+      }
+      return;
+    }
+    if (v.settlement) return;
     if (finished) {
       const y = h - (p ? 66 : 44);
-      this.text(
-        '已获' + RANK_LABELS[v.seats[0].finishRank!] + '   ·   观战中',
-        w / 2,
-        y - 19,
-        small ? 13 : 17,
-        fg,
-        214,
-        true
-      );
-      this.button('speed', m.speed + '×  观战', w / 2 - 62, y + 15, 108, 31, 'light', 13);
+      if (m.lan) {
+        this.text('已走科  ·  等待其他牌友',w/2,y+12,16,fg,268,true);
+        return;
+      }
+      this.button('watchSpeed', '观战  ' + m.watchSpeed + '×', w / 2 - 62, y + 15, 108, 31, 'light', 13);
       this.button('finish', '直接结算', w / 2 + 62, y + 15, 108, 31, 'gold', 13);
       return;
     }
@@ -803,7 +850,8 @@ export class Board {
         buttons.push(['pass', v.allowedActions.includes('BURN_PLAY') ? '不烧' : '过']);
       if (!opening) buttons.push(['hint', '提示']);
     }
-    buttons.push(['auto', m.auto ? '取消托管' : '托管', m.auto ? 'gold' : 'light', m.auto ? 86 : 60]);
+    if (m.challenge) buttons.push(['retryPuzzle', '重试']);
+    else buttons.push(['auto', m.auto ? '取消托管' : '托管', m.auto ? 'gold' : 'light', m.auto ? 86 : 60]);
     const extras: typeof buttons = [];
     if (!opening && !m.auto) {
       if (this.quick.length) extras.push(['gouji', '选够级牌', 'light', 86]);
@@ -815,6 +863,7 @@ export class Board {
     const maxW = p ? w - (metrics.seatW + 21) : w - 2 * (metrics.seatW + 18);
     type Item = (typeof buttons)[number];
     const row = (items: typeof buttons, y: number) => {
+      if (!items.length) return;
       const ideal = (b: Item) => (b[3] ?? (small ? 52 : 58)) * (compact ? 0.93 : 1) + gap;
       const visible = items.filter(([key]) =>
         key === 'undo' ? m.undo.length > 0 : key === 'clear' ? selected.length > 0 : true
@@ -843,11 +892,11 @@ export class Board {
       }
     };
     const hint: Item = ['prompt', prompt, undefined, small ? (p ? 98 : 95) : 94];
+    const tools = prompt ? [hint, ...extras] : extras;
     if (p) {
       row(buttons, bottom - 48);
-      row([hint, ...extras], bottom - 15);
-    } else row(!deciding && !m.auto && !small && !selected.length && !m.undo.length && (duel || asking) ? buttons : [...buttons, hint, ...extras],
-      bottom - metrics.actionH * 0.5);
+      row(tools, bottom - 15);
+    } else row([...buttons, ...tools], bottom - metrics.actionH * 0.5);
     this.hand(v, m.selected, metrics, columns, style);
   }
   handBoxes: ExposedCardBox[] = [];
@@ -917,83 +966,36 @@ export class Board {
       this.ops.push([1, x + dir * (width * 0.36) - 30, top + 42, 60, 4, 'gold-ray.png', 0.9]);
     return top;
   }
-  result(m: Match, practice: boolean) {
-    const end = m.state.settlement!,
-      x = this.w / 2,
-      y = this.panel(
-        590,
-        506,
-        m.series.result !== null
-          ? m.series.result === 'draw'
-            ? '比赛平局'
-            : m.series.result === 0
-              ? '比赛获胜'
-              : '比赛失利'
-          : end.winningTeam === 0
-            ? '甲方胜出'
-            : '乙方胜出'
-      );
-    this.text(
-      '第 ' +
-        m.state.roundNumber +
-        ' 局    ·    ' +
-        SERIES_NAMES[m.series.mode] +
-        '    ·    胜局 ' +
-        m.series.wins.join(' ∶ '),
-      x,
-      y + 103,
-      18,
-      ink
-    );
-    const rows = [...end.rankings].sort((a, b) => a.finishRank - b.finishRank);
-    rows.forEach((s, i) => {
-      const cy = y + 146 + i * 42;
-      if (s.team === 0) this.rect(x - 247, cy - 19, 494, 38, 'DBE8D8', 6);
-      this.text(RANK_LABELS[s.finishRank], x - 194, cy, 20, s.team ? seal : jade, 80, true);
-      this.photo('avatar' + m.avatars[s.seat] + '.png', x - 135, cy - 16, 32, 32);
-      this.text(s.nickname, x - 52, cy, 18, ink, 96, true);
-      this.text(
-        [s.openedPoint ? '开点' : '', s.wasMened ? '被闷' : '', s.shaoCount ? '烧成' + s.shaoCount : '']
-          .filter(Boolean)
-          .join(' · '),
-        x + 90,
-        cy,
-        16,
-        ink,
-        159
-      );
-      this.text((s.scoreDelta > 0 ? '+' : '') + s.scoreDelta, x + 205, cy, 20, ink, 68, true);
-    });
-    this.text('累计积分  ' + m.series.points.join(' ∶ ') + '     甲方净贡  ' + m.series.netA, x, y + 399, 17, ink);
-    if (practice) {
-      this.button('endReview', '重打结束  ·  返回原战报', x, y + 454, 312, 53, 'green', 19);
-    } else {
-      this.button('home', '返回', x - 214, y + 454, 106, 52, 'light', 18);
-      this.button('history', '记录', x - 94, y + 454, 107, 52, 'light', 18);
-      if (m.tape?.actions.length) this.button('review', '逐手复盘', x + 40, y + 454, 132, 52, 'light', 18);
-      this.button(
-        m.series.result === null ? 'next' : 'start',
-        m.series.result === null ? '下一局' : '再来一场',
-        x + 193,
-        y + 454,
-        138,
-        52,
-        'green',
-        19
-      );
-    }
-  }
   modal(m: Model) {
     const x = this.w / 2,
       a = m.settings;
     const close = (y: number, text = '返回') => this.button('back', text, x, y, 189, 52, 'green', 21);
+    if (m.sheet === 'recovery') {
+      const y = this.panel(544, 274, '存档异常');
+      this.text('可恢复到上一次保存的进度', x, y+135, 19, ink, 480);
+      this.button('back','取消',x-172,y+216,126,50,'light',18);
+      this.button('overwrite','另开新局',x-20,y+216,154,50,'light',18);
+      this.button('recover','恢复备份',x+153,y+216,168,50,'green',18);
+      return;
+    }
+    if (m.sheet === 'saveFailed') {
+      const y = this.panel(524, 274, '保存失败');
+      this.text('退出会丢失未保存的进度',x,y+135,19,ink,470);
+      this.button('back','暂不保存',x-106,y+216,178,50,'light',18);
+      this.button('retrySave','重试',x+106,y+216,178,50,'green',18);
+      return;
+    }
+    if (['arena','arenaReplace','prize','partner'].includes(m.sheet)) return arenaPage(this,m);
+    if (m.sheet === 'coach') return coachPage(this,m);
+    if (m.sheet === 'journey') return journeyPage(this,m);
+    if (m.sheet === 'challenges' || m.sheet === 'challengeEnd') return challengePage(this,m);
+    if (m.sheet === 'career' || m.sheet === 'seals' || m.sheet === 'archive') return careerPage(this, m);
     if (m.sheet === 'confirmPlay') {
-      const cards = m.match!.state.seats[0].hand.filter(c => m.selected.has(c.id));
-      const ranks = [...new Set(cards.map(c => c.rank))].map(r => RANK_DISPLAY[r] + ' × ' + cards.filter(c => c.rank === r).length);
-      const y = this.panel(530, 274, '确认打出这 ' + cards.length + ' 张牌？');
-      this.text(ranks.join('   '), x, y + 133, 20, ink, 455);
+      const cards = (m.lan?.board?.view.myHand ?? m.match!.state.seats[0].hand).filter(c => m.selected.has(c.id));
+      const y = this.panel(530, 274, '确认出牌？');
+      this.text(trickCardLabel(cards), x, y + 133, 22, ink, 455);
       this.button('back', '取消', x - 106, y + 217, 163, 50, 'light', 18);
-      this.button('playNow', '确认出牌', x + 106, y + 217, 163, 50, 'green', 18);
+      this.button('playNow', '出牌', x + 106, y + 217, 163, 50, 'green', 18);
     } else if (m.sheet === 'options') {
       const y = this.panel(620, 514, '对局设置');
       const row = (title: string, kind: string, labels: string[], active: number, cy: number) => {
@@ -1076,7 +1078,7 @@ export class Board {
       }
       close(y + 461, '完成');
     } else if (m.sheet === 'rules') {
-      const y = this.panel(620, 498, '齐鲁够级  ·  玩法');
+      const y = this.panel(620, 498, '玩法说明');
       const rule = m.playing && m.match ? m.match.state.rules : RULE_PRESETS[a.preset];
       this.text(rule.name, x, y + 120, 22, seal, 544, true);
       const lines = [
@@ -1122,7 +1124,7 @@ export class Board {
       const bad = m.sheet === 'damaged',
         y = this.panel(530, 274, bad ? '无法读取存档' : '另开新局');
       this.text(
-        bad ? '可返回退出并保留原文件，或确认重开。' : '新对局会替换本机当前的这份存档。',
+        bad ? '重开将覆盖原存档，取消可保留。' : '新对局将覆盖当前存档。',
         x,
         y + 133,
         20,

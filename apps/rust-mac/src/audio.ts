@@ -1,4 +1,5 @@
-import type { PlayerTableView, PublicGameEvent } from '@gouji/shared';
+import type { PlayerTableView, PublicGameEvent, SeriesScore } from '@gouji/shared';
+import { turnAccent } from '@gouji/table/impact';
 import { botVoice, cardCall, reaction, recordedCall } from '@gouji/table/speech';
 import { landing, LANDING_CONTACT } from '@gouji/table/motion';
 import calls from '../../web/src/assets/audio/calls.json';
@@ -52,7 +53,9 @@ export class AudioDirector {
     accelerated = false,
     counter = false,
     animationRate = 1,
-    mobile = false
+    mobile = false,
+    seriesResult: SeriesScore['result'] = null,
+    before?: PlayerTableView
   ): Part[] {
     const mix: Part[] = [];
     if (v.matchId !== this.id) {
@@ -71,14 +74,13 @@ export class AudioDirector {
     }
     if (v.settlement) {
       this.clear();
-      effect('win', 0.46);
+      if ((seriesResult ?? v.settlement.winningTeam) === v.viewerSeat % 2) effect('win', 0.46);
+      else effect('stack', 0.28);
       return mix;
     }
     if (accelerated || v.phase !== 'PLAYING') return mix;
     const play = events.find((e) => e.type === 'CARDS_PLAYED');
     const pass = events.find((e) => e.type === 'PLAYER_PASSED');
-    const burn = events.find((e) => e.type === 'BURN_STARTED');
-    const duel = events.some((e) => e.type === 'GOUJI_TRIGGERED');
     const result = events.some(
       (e) =>
         e.type === 'MEN_EXECUTED' ||
@@ -94,16 +96,15 @@ export class AudioDirector {
       !this.spoken.has(line.key) &&
       now >= (result ? this.lastResult + 1500 : this.lastLine + line.cooldown * 1000);
     let at = 0;
+    let impact = 0;
     if (play) {
       const last = v.currentTrick.lastPlay ?? v.currentTrick.uncontestedBurn;
       const cards = last?.seat === play.seat && last.cards.length === play.count ? last.cards : undefined;
       const feel = cards && landing(cards, play.isBurn, mobile);
-      const impact = motion ? (feel ? feel.duration * LANDING_CONTACT : play.isBurn ? 0.3 : 0.23) / animationRate : 0;
+      impact = motion ? (feel ? feel.duration * LANDING_CONTACT : play.isBurn ? 0.3 : 0.23) / animationRate : 0;
       const weight = feel?.weight ?? Math.min(1, (play.count - 1) / 5);
       const clip = play.count === 1 ? 'single' : weight >= 0.8 ? 'stack' : 'group';
       effect(clip, 0.39 + weight * 0.23, Math.max(0, impact - { single: 0.03, group: 0.04, stack: 0.07 }[clip]));
-      if (burn) effect('burn', burn.counter ? 0.29 : 0.23);
-      else if (duel) effect('duel', counter ? 0.46 : 0.34);
       if (pref.calls && play.seat !== v.viewerSeat && cards) {
         const phrases = recordedCall(cardCall(cards, pref.hat ? '帽' : '尖'), times);
         const first = phrases[0];
@@ -120,7 +121,10 @@ export class AudioDirector {
           at += samples(times[phrase][1]) - trim;
         });
       }
-    } else if (pass && !(react && result) && pref.passes) {
+    }
+    const accent = turnAccent(events, impact, counter, before, v);
+    if (accent) effect(accent.clip, accent.gain, accent.delay);
+    if (!play && pass && !accent && !(react && result) && pref.passes) {
       const key = String((pref.voices ? botVoice(v, pass.seat) : undefined) ?? 'narrator');
       const available = takes[key] ?? takes.narrator;
       const n = this.sequence.get(key + '-pass') ?? 0;
@@ -133,7 +137,7 @@ export class AudioDirector {
     if (line && react && at < samples(1.4) && (at || result || now >= this.speechEnd)) {
       const idx = lines.indexOf(line.key);
       if (idx >= 0) {
-        at += samples(at ? 0.14 : result ? 0.05 : 0.28);
+        at += samples(at ? 0.14 : impact + (result ? 0.05 : 0.10));
         mix.push(['voice' + idx, at, 0.68, 0]);
         this.spoken.add(line.key);
         this.lastLine = now + at / 24;
@@ -141,7 +145,7 @@ export class AudioDirector {
         at += samples(voices[line.key as keyof typeof voices][1]);
       }
     }
-    if (mix.length) this.speechEnd = now + at / 24;
+    if (at) this.speechEnd = now + at / 24;
     return mix;
   }
 }

@@ -1,3 +1,4 @@
+import { keyLabel } from '@gouji/table/preferences';
 import {
   computeRemainingRanks,
   isGuaranteedTopPlay,
@@ -44,6 +45,7 @@ export function RuleInspectorDrawer({
   const { ledger: ledgerEnabled, setLedger } = useLedger();
   const [tab, setTab] = useState<DrawerTab>(() => (!ledgerEnabled && initialTab === 'ledger' ? 'rules' : initialTab));
   const selectedCardIds = useGameStore((s) => s.selectedCardIds);
+  const { enterPlay, keys } = useGameStore(s => s.preferences);
   const sendSignal = useGameStore((s) => s.sendSignal);
 
   useEffect(() => {
@@ -275,12 +277,12 @@ export function RuleInspectorDrawer({
                 <small>局内直接生效</small>
               </div>
               <div className="shortcut-grid">
-                {ledgerEnabled && <span><kbd>M</kbd> 开关牌记</span>}
-                <span><kbd>H</kbd> 循环提示</span>
-                <span><kbd>G</kbd> 选够级牌</span>
-                <span><kbd>P</kbd> 过牌</span>
-                <span><kbd>Z</kbd> 撤回选牌</span>
-                <span><kbd>Enter</kbd> 确认出牌</span>
+                {ledgerEnabled && <span><kbd>{keyLabel(keys.history)}</kbd> 开关牌记</span>}
+                <span><kbd>{keyLabel(keys.hint)}</kbd> 循环提示</span>
+                <span><kbd>{keyLabel(keys.gouji)}</kbd> 选够级牌</span>
+                <span><kbd>{keyLabel(keys.pass)}</kbd> 过牌</span>
+                <span><kbd>{keyLabel(keys.undo)}</kbd> 撤回选牌</span>
+                {enterPlay && <span><kbd>{keyLabel(keys.play)}</kbd> 确认出牌</span>}
               </div>
             </section>
           </div>

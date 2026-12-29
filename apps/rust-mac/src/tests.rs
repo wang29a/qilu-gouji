@@ -105,6 +105,10 @@ fn smoke(mut g: Game, mut gpu: Gpu, target: wgpu::Texture, dir: PathBuf) {
     if saved.exists() {
         std::fs::remove_file(&saved).unwrap();
     }
+    let backup = saved.with_extension("bak");
+    if backup.exists() {
+        std::fs::remove_file(backup).unwrap();
+    }
     g = Game::new(&resources(), saved.clone(), g.size);
     g.send("load", [0.; 2], now);
     click(&mut g, "quick.png", now);

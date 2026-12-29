@@ -48,6 +48,15 @@ public final class Main extends Activity {
             send("frame",0,0);
         }
     };
+    private boolean polling;
+    private final Runnable poll=()->{
+        polling=false;
+        if(!sleeping&&!destroyed&&board.ready)send("network",0,0);
+    };
+    private void schedulePoll(boolean active){
+        if(!active){ui.removeCallbacks(poll);polling=false;}
+        else if(!polling&&!destroyed&&!sleeping){polling=true;ui.postDelayed(poll,35);}
+    }
     private String turn="";
     private final Runnable tick=()->{ticking=false; send("tick",0,0);};
 
@@ -135,6 +144,7 @@ public final class Main extends Activity {
                     .put(raw).put(edges).put(SystemClock.uptimeMillis()).put(density).put(true);
                 JSONObject frame=new JSONObject(step(script,args.toString(),left,top));
                 initialized=true;
+                if(frame.optBoolean("idleNetwork")){ui.post(()->schedulePoll(true));return;}
                 if(frame.optBoolean("unchangedDrag"))return;
                 if(frame.has("save")) {
                     FileOutputStream stream=null;
@@ -189,6 +199,7 @@ public final class Main extends Activity {
         if(destroyed) return;
         if(frame.optBoolean("requestExit")) {finish();return;}
         if(layout!=board.revision) return;
+        schedulePoll(frame.optBoolean("online"));
         JSONObject display=frame.optJSONObject("display");
         if(display!=null) fps=display.optInt("fps",60);
         boolean render=frame.optBoolean("repaintOnly");
@@ -248,6 +259,7 @@ public final class Main extends Activity {
     }
     @Override protected void onPause() {
         sleeping=true;
+        schedulePoll(false);
         board.removeCallbacks(drawNext);
         ui.removeCallbacks(tick); ticking=false;
         silence();
@@ -262,6 +274,7 @@ public final class Main extends Activity {
     @Override public void onBackPressed(){send("key:escape",0,0);}
     @Override protected void onDestroy(){
         destroyed=true;
+        schedulePoll(false);
         ui.removeCallbacks(tick);
         queue.execute(this::close);
         queue.shutdown();

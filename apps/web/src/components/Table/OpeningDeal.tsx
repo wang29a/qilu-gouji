@@ -1,3 +1,4 @@
+import { useGameStore } from '../../store/useGameStore.js';
 import { useLayoutEffect, useRef, useState } from 'react';
 
 function center(element: Element) {
@@ -54,6 +55,7 @@ export function OpeningDeal() {
       easing: 'cubic-bezier(0.18, 0.89, 0.32, 1)', fill: 'backwards',
     }));
 
+    for (const animation of [...flights, ...spread]) animation.playbackRate = useGameStore.getState().preferences.animationRate;
     const finish = () => setDone(true);
     const controller = new AbortController();
     const options = { signal: controller.signal };

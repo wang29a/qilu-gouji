@@ -21,7 +21,7 @@ it('keeps the public seal about the play, never the opening rule', () => {
   expect(goujiLabel([...take('7'), ...take('SJ')], rules)).toBe('挂王够级');
   expect(goujiLabel(take('BJ'), rules)).toBe('纯王够级');
   expect(goujiLabel(take('2'), rules)).toBe('纯 2 够级');
-  expect(goujiLabel(take('Q', 3), rules)).toBe('Q × 3 够级');
+  expect(goujiLabel(take('Q', 3), rules)).toBe('三张 Q 够级');
   expect(goujiLabel(take('7'), rules)).toBeNull();
 });
 
@@ -97,7 +97,7 @@ it('牌桌操作区只显示当前一手的牌型、领牌义务或自己的待�
   v.turnSubState = { ...v.turnSubState, kind: 'LEAD', actor: 0, mustPlayFour: false, mustHangJoker: false };
   v.allowedActions = ['PLAY_CARDS'];
   expect(handPrompt(v, [])).toBe('你领牌');
-  expect(handPrompt(v, take('Q', 3))).toBe('Q×3 · 够级');
+  expect(handPrompt(v, take('Q', 3))).toBe('三张 Q · 够级');
   v.pendingTributes = [
     { fromSeat: 1, toSeat: 0, count: 2, submittedCount: 2, returnedCount: 1, reason: 'LUO' },
     { fromSeat: 0, toSeat: 2, count: 3, submittedCount: 1, returnedCount: 0, reason: 'DIAN' },

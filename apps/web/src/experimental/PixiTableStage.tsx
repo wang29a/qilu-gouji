@@ -1,4 +1,5 @@
 import { TableEffects } from './tableEffects.js';
+import { landing, LANDING_CONTACT } from '@gouji/table/motion';
 import { tableCues } from '@gouji/table/tableCues';
 import { canForfeitPoint } from '@gouji/engine';
 import type { PlayerTableView } from '@gouji/shared';
@@ -90,7 +91,7 @@ function sameIdList(a: readonly number[], b: readonly number[]): boolean {
 export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const selectedCardIds = useGameStore(s => s.selectedCardIds);
-  const dealMatchId = useGameStore(s => s.dealMatchId);
+  const dealMatchId = useGameStore(s => s.preferences.openingDeal ? s.dealMatchId : null);
   const seq = useGameStore(s => s.seq);
   const banners = useGameStore(s => s.banners);
   const seatSignal = useGameStore(s => s.seatSignal);
@@ -184,6 +185,11 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       if (cancelled || !initialized || document.hidden) return;
 
       const m = stateRef.current.motion;
+      const { fps, animationRate } = useGameStore.getState().preferences;
+      if (fps && lastRenderMs > 0 && now-lastRenderMs < 1000/fps - 0.8) {
+        scheduleFrame();
+        return;
+      }
       const active = isActiveGameplay() || now - lastPointerAt < 1200;
 
       if (!m) {
@@ -222,12 +228,13 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       lastRenderMs = now;
       dirty = false;
 
-      effects.update(dt, true);
+      const animationDt = dt * animationRate;
+      effects.update(animationDt, true);
       scenery.update(dt);
-      arena.update(dt, true);
-      seats.update(dt, true);
-      trick.update(dt, metrics, true);
-      hand.update(dt, true);
+      arena.update(animationDt, true);
+      seats.update(animationDt, true);
+      trick.update(animationDt, metrics, true);
+      hand.update(animationDt, true);
       app.renderer.render(app.stage);
       renderCount++;
 
@@ -337,13 +344,6 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       arena.sync(metrics, day, surface, !last && v.phase === 'PLAYING', focusOffset, duelPair, st.motion);
 
       const avatars = v.seats.map((s, idx) => st.roomSnapshot?.seats[idx]?.avatar ?? s.seat);
-      if (st.motion && st.seq === prevMeta.seq + 1 && before.matchId === v.matchId) {
-        for (const cue of tableCues(before, v, st.freshMarks?.marks ?? []))
-          effects.play(cue, v.viewerSeat, metrics);
-      } else if (!st.motion || before.matchId !== v.matchId || st.seq !== prevMeta.seq) {
-        effects.update(0, false);
-      }
-      before = v;
       const isContinuous =
         prevMeta.matchId === v.matchId &&
         prevMeta.seq + 1 === st.seq &&
@@ -353,6 +353,21 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
         (v.watchSpeed ?? 1) === 1;
       const cardId = last?.cards[0]?.id;
       const played = last !== undefined && cardId !== prevMeta.cardId;
+
+      const contact = st.motion && isContinuous && played && last
+        ? landing(last.cards, last.isBurn).duration * LANDING_CONTACT : 0;
+      if (st.motion && st.seq === prevMeta.seq + 1 && before.matchId === v.matchId &&
+          !v.soloPause?.paused && (v.watchSpeed ?? 1) === 1) {
+        const marks = st.freshMarks?.marks ?? [];
+        for (const cue of tableCues(before, v, marks)) {
+          // The seat stamp already includes first place, trapped and failed burns.
+          if (cue.kind === 'rank' && marks.some(mark => mark.seat === cue.seat)) continue;
+          effects.play(cue, v.viewerSeat, metrics, contact);
+        }
+      } else if (!st.motion || before.matchId !== v.matchId || st.seq !== prevMeta.seq) {
+        effects.update(0, false);
+      }
+      before = v;
 
       if (isContinuous && !played && actor !== prevMeta.actor && prevMeta.actor !== null) {
         const passerOffset = (prevMeta.actor - v.viewerSeat + 6) % 6;
@@ -371,7 +386,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
         seats.triggerPass(sigOffset, st.seatSignal.text, day, 1.85);
       }
 
-      seats.sync(v, metrics, avatars, day, st.freshMarks, st.motion);
+      seats.sync(v, metrics, avatars, day, st.freshMarks, st.motion, contact);
       trick.sync(
         v,
         metrics,
@@ -552,7 +567,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
             mayForfeit: canForfeitPoint(st.view, st.view.viewerSeat),
             opening: st.view.turnSubState.actor === st.view.viewerSeat && st.view.turnSubState.mustPlayFour,
             locked: startBox.locked,
-            responses: quickFollows(st.view, columns),
+            responses: useGameStore.getState().preferences.smartFollow ? quickFollows(st.view, columns) : new Map(),
           });
           if (!sameIdList(next, st.selectedCardIds)) {
             st.onPushUndo?.([...st.selectedCardIds]);

@@ -1,3 +1,4 @@
+import { arenaHud } from '@gouji/shared';
 import { TurnGuide } from './components/Table/TurnGuide.js';
 import { ThemeSwitch, useEdition, useLedger } from './components/ThemeSwitch.js';
 import { SERIES_NAMES, type RuleConfig } from '@gouji/shared';
@@ -119,7 +120,7 @@ export function App({ largeHand = false, previewControls }: { largeHand?: boolea
         backLabel={draft ? '返回设置' : tableView ? '返回牌桌' : roomSnapshot ? '返回房间' : '返回大厅'}
         onBack={() => history.back()} />}
       <div hidden={reading} className={`${tableView ? 'game-shell playing' : 'game-shell'}${isRenew ? ' exp-shell' : ''}`}>
-        {!tableView && <ClubHeader onRead={() => readRules()} />}
+        {!tableView && <ClubHeader onRead={() => readRules()} musicOff={musicOff} onMusic={setMusicOff} />}
         {/* Global Error Toast */}
         {errorMsg && (
           <div className="qilu-toast fixed left-1/2 top-4 z-[60] -translate-x-1/2 px-4 py-2 text-sm font-semibold shadow-xl">
@@ -151,7 +152,7 @@ export function App({ largeHand = false, previewControls }: { largeHand?: boolea
             {/* Top Bar */}
             <header className="table-tools">
               <div className="table-identity">
-                {scoring ? <span className="table-score" title={SERIES_NAMES[series.mode]}>
+                {roomSnapshot.arena ? <span className="table-score arena-score">{arenaHud(roomSnapshot.arena,tableView.roundNumber)}</span> : scoring ? <span className="table-score" title={SERIES_NAMES[series.mode]}>
                   第{tableView.roundNumber}局 · 甲{(series.mode === 'points6' ? series.points : series.wins).join('∶')}乙
                 </span> : <span className="brush text-xl sm:text-2xl">齐鲁够级</span>}
                 <span className="hidden truncate text-xs text-slate-400 sm:inline">{roomSnapshot.name}</span>

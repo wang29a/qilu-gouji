@@ -1,9 +1,12 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod gpu;
 mod host;
+#[cfg(test)]
+mod lan_test;
 #[cfg(windows)]
 #[path = "../windows/platform.rs"]
 mod platform;
+mod storage;
 mod tests;
 use gpu::Gpu;
 use host::Game;
@@ -71,6 +74,7 @@ struct Table {
     sleeping: bool,
     hidden: bool,
     last_hover: f64,
+    poll_at: f64,
     live: Option<tests::Live>,
 }
 impl Table {
@@ -191,6 +195,7 @@ impl Table {
                 "q" | "w" => ev.exit(),
                 _ => (),
             },
+            Key::Named(NamedKey::Backspace) => self.send("key:delete"),
             Key::Named(NamedKey::Escape) => self.send("key:escape"),
             Key::Named(NamedKey::Enter) => {
                 self.send("key:enter");
@@ -202,7 +207,9 @@ impl Table {
             Key::Named(NamedKey::ArrowDown | NamedKey::ArrowRight) => self.send("key:next"),
             Key::Character(s) if !self.mods.control_key() && !self.mods.alt_key() => {
                 let ch = s.to_lowercase();
-                if ch.len() == 1 && ch.as_bytes()[0].is_ascii_alphanumeric() {
+                if ch.len() == 1
+                    && (ch.as_bytes()[0].is_ascii_alphanumeric() || ".-:".contains(&ch))
+                {
                     self.send(&format!("key:{ch}"))
                 }
             }
@@ -226,11 +233,7 @@ impl ApplicationHandler for App {
             LogicalSize::new(1220., 740.)
         };
         let attr = Window::default_attributes()
-            .with_title(if cfg!(windows) {
-                "齐鲁够级"
-            } else {
-                "齐鲁够级 · Metal"
-            })
+            .with_title("齐鲁够级")
             .with_inner_size(size)
             .with_min_inner_size(LogicalSize::new(820., 510.))
             .with_visible(false)
@@ -289,6 +292,7 @@ impl ApplicationHandler for App {
             sleeping: false,
             hidden: false,
             last_hover: 0.,
+            poll_at: 0.,
             live: self.bench.as_ref().map(|_| tests::Live::new()),
         };
         t.send("load");
@@ -374,6 +378,19 @@ impl ApplicationHandler for App {
                 t.schedule(now);
             }
             due = t.live.as_ref().map(|a| a.next);
+        }
+        if t.game.network.active() {
+            if now >= t.poll_at {
+                t.poll_at = now + 30.;
+                // Idle polls must not restart animations or reschedule a bot turn.
+                if t.game.poll() {
+                    t.send("network");
+                }
+            }
+            if (t.sleeping || t.hidden) && t.game.next_tick.is_some_and(|tick| now >= tick) {
+                t.send("tick");
+            }
+            due = Some(t.poll_at);
         }
         if !t.sleeping && !t.hidden {
             if t.game.next_tick.is_some_and(|tick| now >= tick) {

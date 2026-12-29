@@ -1,3 +1,5 @@
+import { Coach, useCoach } from '../Replay/Coach.js';
+import { Dialog } from '../Dialog.js';
 import { useEffect, useState } from 'react';
 import { personalRecord, type ReplayView } from '@gouji/shared';
 import { useGameStore } from '../../store/useGameStore.js';
@@ -23,16 +25,23 @@ export function useRoundReview(match: string, ended: boolean) {
     return () => controller.abort();
   }, [match, token, ended]);
   const current = game?.summary.matchId === match ? game : undefined;
+  const coach = useCoach(current,true);
+  const [coaching,setCoaching] = useState<string>();
   const moment = current && keyMoment(current);
   const decision = current && moment ? myKeyDecision(current, moment) : undefined;
   const badges = current ? personalRecord(current, current.viewer)?.badges ?? [] : [];
   return {
     show: (index = 0) => setOpen({ match, index }),
     tryDecision: (stepIndex: number) => setOpen({ match, index: stepIndex, practice: stepIndex, backLabel: '返回战报' }),
+    coach: current?.rules && current.settlement && !current.partial ? {
+      open: () => setCoaching(match), count: coach?.lessons?.length,
+    } : undefined,
     moment,
     decision,
     badges,
-    dialog: open?.match === match && <ReplayDialog matchId={match} initial={open.index}
+    dialog: coaching===match && current ? <Dialog label="私人教练" onClose={()=>setCoaching(undefined)}>
+      <div className="review-shell"><Coach game={current} report={coach} back={()=>setCoaching(undefined)}/></div>
+    </Dialog> : open?.match === match && <ReplayDialog matchId={match} initial={open.index}
       practice={open.practice} practiceBackLabel={open.backLabel} loaded={current} close={() => setOpen(undefined)} />,
   };
 }

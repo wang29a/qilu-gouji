@@ -79,7 +79,10 @@ it('出牌摘要逐点计数，挂王和贴 2 不会冒充整手的点数', () =
   const two = deck.find(c => c.rank === '2')!;
   const joker = deck.find(c => c.rank === 'BJ')!;
   expect(trickCardLabel([])).toBe('');
-  expect(trickCardLabel(kings)).toBe('K×2');
-  expect(trickCardLabel([joker, kings[0]!])).toBe('K+大王');
-  expect(trickCardLabel([joker, two, ...kings])).toBe('K×2+2+大王');
+  expect(trickCardLabel([kings[0]!])).toBe('单 K');
+  expect(trickCardLabel(kings)).toBe('对 K');
+  expect(trickCardLabel([joker])).toBe('大王');
+  expect(trickCardLabel([joker, kings[0]!])).toBe('K挂大王');
+  expect(trickCardLabel([joker, two, ...kings])).toBe('对K贴2挂大王');
+  expect(trickCardLabel(deck.filter(c => c.rank === '10').slice(0, 4))).toBe('四张 10');
 });

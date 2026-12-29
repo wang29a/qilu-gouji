@@ -1,3 +1,6 @@
+import { createPortal } from 'react-dom';
+import { Dialog } from '../Dialog.js';
+import { RANK_DISPLAY } from '@gouji/shared';
 import { canForfeitPoint, returnTributeIssue, suggestedTribute } from '@gouji/engine';
 import type { PlayerTableView } from '@gouji/shared';
 import { burnActionLabel } from '@gouji/table/tableLabels';
@@ -11,7 +14,7 @@ interface ActionBarProps {
 }
 
 export function ActionBar({ view, onPushUndo }: ActionBarProps) {
-  const { selectedCardIds, sendGameAction, setSelectedCardIds, toggleTrustee, connected, actionState } = useGameStore();
+  const { selectedCardIds, pendingPlay, requestPlay, finishPlay, sendGameAction, setSelectedCardIds, toggleTrustee, connected, actionState } = useGameStore();
   const sending = actionState === 'sending';
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -61,6 +64,17 @@ export function ActionBar({ view, onPushUndo }: ActionBarProps) {
   return (
     <div className="play-actions flex min-h-12 flex-wrap items-center justify-center gap-2 py-1"
       data-deciding={isMyTurn} data-burn={allowed.has('BURN_PLAY')} aria-busy={sending}>
+      {pendingPlay && createPortal(
+        <Dialog label="确认出牌" onClose={() => finishPlay(false)}>
+          <section className="lobby-settings">
+            <h2>确认{pendingPlay.asBurn ? '烧牌' : '出牌'}？</h2>
+            <p>{selectedCards.map(c => RANK_DISPLAY[c.rank]).join('、')}　共 {selectedCards.length} 张</p>
+            <footer>
+              <button type="button" onClick={() => finishPlay(false)}>取消</button>
+              <button type="button" className="settings-primary" onClick={() => finishPlay(true)}>确认出牌</button>
+            </footer>
+          </section>
+        </Dialog>, document.body)}
       {allowed.has('SUBMIT_TRIBUTE') && (
         <button
           type="button"
@@ -87,7 +101,7 @@ export function ActionBar({ view, onPushUndo }: ActionBarProps) {
       {allowed.has('PLAY_CARDS') && (
         <button
           type="button"
-          onClick={() => sendGameAction({ type: 'PLAY_CARDS', cardIds: selectedCardIds })}
+          onClick={() => requestPlay({ type: 'PLAY_CARDS', cardIds: selectedCardIds })}
           disabled={sending || !selectedCards.length || !!issue}
           aria-live="polite"
           data-issue={issue}
@@ -102,7 +116,7 @@ export function ActionBar({ view, onPushUndo }: ActionBarProps) {
         <button
           type="button"
           onClick={() =>
-            sendGameAction({ type: 'PLAY_CARDS', cardIds: selectedCardIds, asBurn: true })
+            requestPlay({ type: 'PLAY_CARDS', cardIds: selectedCardIds, asBurn: true })
           }
           disabled={sending || !selectedCards.length || !!issue}
           aria-live="polite"

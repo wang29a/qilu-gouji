@@ -91,7 +91,8 @@ for (const [w, h] of [[820, 510], [1100, 650], [1440, 900]]) {
   assert.equal(tap('素笺').paperUI, true);
   tap('游戏');
   assert.equal(tap('牌桌动画').motion, false);
-  assert.equal(tap('2×').speed, 2);
+  assert.equal(tap('舒缓').speed, 0.75);
+  assert.equal(tap('轻快').speed, 2);
   tap('声音');
   assert.equal(tap('全部声音').muted, true);
   assert.equal(tap('读作帽').audio.hat, true);
@@ -179,4 +180,36 @@ for (const [w, h] of [[820, 510], [1100, 650], [1440, 900]]) {
   expectPage('Pause.png');
   assert.deepEqual(JSON.parse(save).match,savedMatch);
   console.log('OK fresh profile, keyboard start, pause, save and restart');
+}
+
+// Exercise the packaged opening positions through ordinary controls. Do not
+// inject a solution or expose the player's real checkpoint to the test.
+{
+  const game = vm.runInNewContext(code + ';Qilu');
+  let frame, now = 0, saved;
+  function send(type) {
+    const args = [type,1100,650,0,0,type==='load' ? fixture : '',[0,0,0,0],now+=1800,1,false];
+    frame = JSON.parse(game.dispatch(JSON.stringify(args)));
+    if (frame.save) saved = JSON.parse(frame.save);
+  }
+  const visible = label => frame.ops.some(o => o[0] === 2 && o[5] === label);
+  send('load');
+  send('key:menu-challenges');
+  send('key:menu-puzzle-0');
+  send('key:enter');
+  for (let i=0; i<35; i++) {
+    for (let n=0; n<45 && !visible('破局') && !visible('未破局'); n++) {
+      if (frame.after) send('tick');
+      else {
+        if (visible('提示')) send('key:h');
+        send(visible('过牌') ? 'key:p' : 'key:enter');
+      }
+    }
+    assert.ok(visible('破局'), '未能破局 '+(i+1));
+    assert.deepEqual(saved.solved,Array.from({length:i+1},(_,n)=>n));
+    assert.deepEqual(saved.match,JSON.parse(fixture).match);
+    if (i<34) send('key:enter');
+  }
+  assert.ok(!visible('下一关'));
+  console.log('OK all 35 packaged challenges and unchanged primary match');
 }

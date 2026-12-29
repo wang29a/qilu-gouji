@@ -62,6 +62,8 @@ export interface PendingTributeState {
 }
 
 export interface GameState {
+  /** Authored exercises depend on replaying the same neutral decisions. */
+  neutralBots?: boolean;
   matchId: string;
   readonly soloViewerSeat: SeatIndex | null;
   roundNumber: number;

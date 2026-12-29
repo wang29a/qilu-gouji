@@ -1,16 +1,24 @@
 import { canForfeitPoint, canOpenPoint, isPureGouji, parsePlay } from '@gouji/engine';
 import { ALL_RANKS_ASC, RANK_DISPLAY, type Card, type PlayerTableView, type PublicSeatState, type Rank, type RuleConfig } from '@gouji/shared';
 
-// The engine may sort a joker or a 2 ahead of the actual base rank.
+const countNames = ['', '单', '对', '三张', '四张', '五张', '六张', '七张', '八张', '九张', '十张'];
+
+// Read the natural rank first, even when a joker or a 2 sorts ahead of it.
 export function trickCardLabel(cards: readonly Card[]): string {
   const counts = new Map<Rank, number>();
   for (const { rank } of cards) counts.set(rank, (counts.get(rank) ?? 0) + 1);
-  const parts: string[] = [];
+  let label = '';
+  let hasJoker = false;
   for (const rank of ALL_RANKS_ASC) {
     const n = counts.get(rank);
-    if (n) parts.push(RANK_DISPLAY[rank] + (n > 1 || counts.size === 1 ? '×' + n : ''));
+    if (!n) continue;
+    const joker = rank === 'SJ' || rank === 'BJ';
+    if (label) label += joker && !hasJoker ? '挂' : rank === '2' ? '贴' : '、';
+    const prefix = n === 1 && (joker || counts.size > 1) ? '' : countNames[n] ?? n + '张';
+    label += prefix + (prefix && !joker && counts.size === 1 ? ' ' : '') + RANK_DISPLAY[rank];
+    hasJoker ||= joker;
   }
-  return parts.join('+');
+  return label;
 }
 
 export function burnActionLabel(view: PlayerTableView) {
@@ -38,7 +46,7 @@ export function goujiLabel(cards: readonly Card[], rules: RuleConfig): string | 
   if (!play?.isGouji) return null;
   if (play.hasJoker) return play.isPureJoker ? '纯王够级' : '挂王够级';
   if (play.twoCount) return play.baseRank === '2' ? '纯 2 够级' : '贴 2 够级';
-  return `${play.baseRank} × ${play.baseCount} 够级`;
+  return `${trickCardLabel(cards)} 够级`;
 }
 
 // Only the player who can still change this decision needs the reminder.

@@ -6,6 +6,7 @@ import {
   dayNumber,
   makeDaily,
   makePuzzle,
+  nextUnsolved,
   markPuzzleSolved,
   puzzles,
   readSolvedPuzzles,
@@ -67,6 +68,7 @@ export function DailyChallenge() {
 
   const todayIdx = ((day % puzzles.length) + puzzles.length) % puzzles.length;
   const goal = puzzles[todayIdx]![0];
+  const next = daily && nextUnsolved(daily.index, solvedSet);
   const filtered = puzzles
     .map((entry, idx) => ({ idx, goal: entry[0] }))
     .filter(item => filterGoal === 'all' || item.goal === filterGoal);
@@ -82,12 +84,9 @@ export function DailyChallenge() {
         <header className="daily-heading">
           <h2>
             {viewMode === 'catalog'
-              ? `残局专修题库 · 已破 ${solvedSet.size}/${puzzles.length}`
-              : `${daily?.game.summary.room === '每日残局' ? '每日残局' : `专修 #${(daily?.index ?? 0) + 1}`} · ${daily ? themes[daily.goal][0] : ''}`}
+              ? `残局挑战 · ${solvedSet.size}/${puzzles.length}`
+              : `${daily?.game.summary.room === '每日残局' ? '每日残局' : `第 ${(daily?.index ?? 0) + 1} 关`} · ${daily ? themes[daily.goal][0] : ''}`}
           </h2>
-          {viewMode === 'play' && daily && (
-            <small>{daily.goal === 'safe' ? '确定解' : '实战权衡'}<span> · 山东单3单4</span></small>
-          )}
           <button
             type="button"
             className="secondary puzzle-bank-toggle"
@@ -101,7 +100,7 @@ export function DailyChallenge() {
             }}
           >
             <span className="jinshi-slip-mark" aria-hidden="true" />
-            {viewMode === 'catalog' ? '返回残局' : `专修题库 (${solvedSet.size}/${puzzles.length})`}
+            {viewMode === 'catalog' ? '返回残局' : `专修题库 ${solvedSet.size}/${puzzles.length}`}
           </button>
           <button aria-label="关闭残局" onClick={close}><X size={20}/></button>
         </header>
@@ -152,7 +151,7 @@ export function DailyChallenge() {
               start={daily.game.steps.length}
               back={close}
               daily={daily}
-              onNextPuzzle={() => openPuzzle((daily.index + 1) % puzzles.length)}
+              onNextPuzzle={next == null ? undefined : () => openPuzzle(next)}
               solved={() => {
                 const updated = markPuzzleSolved(player, daily.index);
                 setSolvedSet(updated);

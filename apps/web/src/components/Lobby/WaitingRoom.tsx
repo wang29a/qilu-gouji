@@ -3,7 +3,6 @@ import { Bot, CheckCircle2, LogOut, Plus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 import { Avatar } from '../Avatar.js';
-import { BotMark } from '../BotMark.js';
 import { relation } from '../Replay/review.js';
 import { TableSurface } from '../Table/TableSurface.js';
 import { ReadyDial } from './ReadyDial.js';
@@ -127,7 +126,7 @@ export function WaitingRoom({ room }: { room: RoomSnapshot }) {
               <span className="identity-lines">
                 <strong>{s.nickname || (s.seat + 1) + ' 号空位'}</strong>
                 <span data-ready={s.ready}>
-                  {s.isBot && <><BotMark player={s}/>AI</>}
+                  {s.isBot && 'AI'}
                   {s.playerId === room.hostId && '房主 '}
                   {s.ready && <CheckCircle2 size={13}/>}
                   {s.reservedUntilMs && !s.connected

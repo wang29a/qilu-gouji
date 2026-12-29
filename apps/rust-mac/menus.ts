@@ -1,6 +1,9 @@
 import { channels, shortcuts, frameRates, animationRates, windowSizes, keyLabel } from '@gouji/table/preferences';
-import { RULE_PRESETS } from '@gouji/shared';
+import { themes } from '@gouji/table/puzzles';
+import { arenaBout, RULE_PRESETS } from '@gouji/shared';
+import { lanMenu } from './src/lanMenu.js';
 import { Table } from './src/index.js';
+import { playPaces } from './src/match.js';
 import type { Board, Model } from './src/paint.js';
 
 const ink = '153C38', jade = '146352', warm = '815F32', muted = '526D63', line = 'CDB78E';
@@ -8,14 +11,18 @@ const scenes = ['明湖春晓', '泰山夜月', '崂山观海', '秋山红叶', 
 
 // The engine still owns navigation, hit testing, saves and all setting changes.
 // These sheets only emit the same portable drawing ops and action keys.
-function settings(b: Board, m: Model) {
+export function paintMenu(b: Board, m: Model) {
+  if (m.lan && (m.sheet === 'lan' || m.sheet === 'paused')) {
+    lanMenu(b,m);
+    return true;
+  }
   if (m.sheet === 'presets') {
     const notes: Record<string, string> = {
-      shandong_biesan: '每人各留一张 3 和 4，憋三买三，发 4 开点',
+      shandong_biesan: '单 3 单 4，憋三买三，发 4 开点',
       qingdao_classic: '保留全牌，不憋三、不买三，烧漏判大落',
       jinan_tie2: '可用 2 贴牌，三户乱缠，闷贡加重',
-      fast_168: '去掉 3 和 4，不憋三、不闷牌，节奏快',
-      shandong_no4: '去掉 4 和一半的 6，禁用 2 贴牌，四户乱缠',
+      fast_168: '去 3 去 4，不憋三、不闷牌',
+      shandong_no4: '去 4，6 减半，禁贴 2，四户乱缠',
     };
     const x = b.w / 2, y = (b.h - 520) / 2;
     b.photo('ledger.png', x - 307, y, 614, 520);
@@ -35,12 +42,13 @@ function settings(b: Board, m: Model) {
   if (m.sheet === 'quit' || m.sheet === 'restore') {
     const x = b.w / 2, y = b.h / 2;
     const reset = m.sheet === 'restore';
-    b.photo('ledger.png', x - 255, y - 135, 510, 270);
-    b.text(reset?'恢复默认设置？':'退出游戏？', x, y - 73, 28, ink, 396, true);
-    b.text(reset?'重置全部四页设置，保留头像、规则和存档。':'下次打开时，仍可使用本机存档和设置。', x, y - 18, 17, warm, 424);
-    b.rect(x - 202, y + 17, 404, 1, line);
-    b.button('back', '取消', x - 109, y + 68, 184, 48, 'light', 18);
-    b.button(reset?'applyReset':'confirmQuit',reset?'确认恢复':'退出游戏', x + 101, y + 68, 200, 48, 'seal', 18);
+    const height = reset ? 246 : 208;
+    b.photo('ledger.png', x - 240, y - height/2, 480, height);
+    b.text(reset?'恢复默认设置？':'退出游戏？', x, y - (reset ? 65 : 42), 27, ink, 396, true);
+    if (reset) b.text('保留头像、规则和存档', x, y - 18, 17, warm, 396);
+    const cy = y + height/2 - 62;
+    b.button('back', '取消', x - 99, cy, 174, 48, 'light', 18);
+    b.button(reset?'applyReset':'confirmQuit',reset?'确认恢复':'退出游戏', x + 94, cy, 184, 48, 'seal', 18);
     return true;
   }
   const lobby = ['preferences','graphics','audio','controls'].includes(m.sheet);
@@ -49,15 +57,19 @@ function settings(b: Board, m: Model) {
   const x = b.w / 2, y = (b.h - 508) / 2, left = x - 254;
   b.photo('ledger.png', x - 307, y, 614, 508);
   const heading = lobby ? '游戏设置' : pause ? '牌局暂停' : '开局准备';
-  const note = pause ? '第 ' + m.match!.state.roundNumber + ' 局   ·   ' + m.match!.state.rules.name.split('·')[0] + '   ·   ' + m.match!.settings.decks + ' 副牌'
-    : '以下规则在新对局生效';
   b.text(heading, x, y + 49, 29, ink, 235, true);
-  if (!lobby) b.text(note, x, y + 82, 15, warm, 490);
+  if (pause) {
+    const match = m.match!;
+    if (m.challenge) b.text(themes[m.challenge.goal][1],x,y+82,16,warm,520);
+    else if (match.arena) b.text(arenaBout(match.state.roundNumber)+'    剩余 '+match.arena.lights+' 盏灯'+(match.arena.shield?' · 护灯符':''),x,y+82,16,warm,510);
+    else b.text('第 ' + match.state.roundNumber + ' 局   ·   ' + match.state.rules.name.split('·')[0] +
+      '   ·   ' + match.settings.decks + ' 副牌', x, y + 82, 15, warm, 490);
+  }
   for (const dir of [-1, 1]) {
     b.photo('gold-ray.png', x + dir * 142 - 46, y + 47, 92, 4);
     b.rect(x + dir * 87 - 2, y + 47, 4, 4, 'B18A4D', 2);
   }
-  for (const dy of lobby ? [406] : [103, 406]) b.rect(left, y + dy, 508, 1, line);
+  for (const dy of lobby ? [406] : [pause ? 103 : 85, 406]) b.rect(left, y + dy, 508, 1, line);
   const divider = (dy: number) => b.rect(left, y + dy, 508, 1, '6EB7A17C');
   const label = (s: string, cy: number) => b.text(s, left + 45, y + cy, 17, ink, 91, true);
   function item(key:string, title:string, icon:string, cx:number, cy:number, width=244) {
@@ -70,7 +82,6 @@ function settings(b: Board, m: Model) {
     b.area(key,l,t,width,44);
   }
   function drawSwitch(on: boolean, u: number, v: number) {
-    b.text(on?'开':'关',u-42,v,14,on?jade:muted,25,true);
     b.rect(u-24,v-13,48,26,on?jade:'A8A698',13);
     b.rect(u+(on?1:-21),v-10,20,20,'FFF9E7',10);
   }
@@ -115,14 +126,12 @@ function settings(b: Board, m: Model) {
       toggle('motion','牌桌动画',m.motion,x-132,198);
       toggle('openingDeal','开局发牌动画',pref.openingDeal,x+132,198);
       divider(222);
-      row('动画速度','rate',animationRates.map(r=>r+'×'),animationRates.indexOf(pref.animationRate),253);
-      row('出牌速度','speed',['1×','2×','4×'],[1,2,4].indexOf(m.speed),306);
-      b.text(m.motion?'出牌速度只调整电脑牌友的等待时间':'牌桌动画已关闭，开启动画后应用发牌和速度设置',x,y+344,15,muted,490);
-      item('rules','玩法说明','BookOpen',x,378,508);
+      row('动画速度','rate',animationRates.map(r=>r+'×'),animationRates.indexOf(pref.animationRate),256);
+      row('出牌节奏','speed',playPaces.map(p=>p.label),playPaces.findIndex(p=>p.speed===m.speed),311);
+      item('rules','玩法说明','BookOpen',x,369,508);
     } else if (m.sheet === 'graphics') {
       if (b.mobile) {
-        row('帧率上限','fps',frameRates.map(n=>n?String(n):'自动'),frameRates.indexOf(pref.fps),158);
-        b.text('实际帧率取决于屏幕刷新率和设备性能',x,y+197,16,muted,490);
+        row('帧率上限','fps',frameRates.map(n=>n?String(n):'自动'),frameRates.indexOf(pref.fps),173);
         divider(223);
         b.text('牌桌场景',x,y+254,20,ink,320,true);
       } else {
@@ -130,7 +139,7 @@ function settings(b: Board, m: Model) {
         toggle('vsync','垂直同步',pref.vsync,x+132,146);
         if (pref.fullscreen) {
           label('分辨率',191);
-          b.text('跟随显示器，退出全屏后可调整窗口大小',x+51,y+191,16,muted,400);
+          b.text('跟随显示器',x+51,y+191,16,muted,400);
         } else row('窗口分辨率','resolution',windowSizes.map(([w,h])=>w+'×'+h),pref.resolution,191);
         row('帧率上限','fps',frameRates.map(n=>n?String(n):'不限'),frameRates.indexOf(pref.fps),238);
         zoomControl(284);
@@ -158,50 +167,51 @@ function settings(b: Board, m: Model) {
       choices(['audio-hat','audio-hat'],['读作尖','读作帽'],+m.audio.hat,left,380,244);
       choices(['audio-table','audio-table'],['泉边夜局','双流'],+m.audio.table,x+10,380,244);
     } else {
-      toggle('enterPlay','出牌快捷键',pref.enterPlay,x-132,154);
-      b.text(b.mobile?'外接键盘 · Esc 返回':'Esc 取消或逐层返回',x+117,y+154,16,muted,256);
+      b.text('出牌快捷键',left+56,y+154,17,ink,118,true);
+      drawSwitch(pref.enterPlay,x+222,y+154);
+      b.area('enterPlay',left,y+131,508,46);
+      if (m.binding) b.text('Esc 取消',x,y+154,16,muted,160);
       divider(181);
       shortcuts.forEach(([id,title],i)=>{
-        const cx=x+(i%2?132:-132), cy=218+Math.floor(i/2)*59;
+        const cx=x+(i%2?132:-132), cy=221+Math.floor(i/2)*71;
         b.text(title,cx-65,y+cy,17,ink,104,true);
         b.button('bind-'+id,m.binding===id?'按下新键':keyLabel(pref.keys[id]),cx+52,y+cy,122,41,m.binding===id?'green':'light',17);
       });
-      b.text(m.binding?'等待按键，按 Esc 取消':'点击键位，再按字母、数字或回车键',x,y+383,15,warm,480);
     }
     b.button('restore','恢复默认',x-147,y+449,204,52,'light',18);
     b.button('back','完成',x+108,y+449,290,54,'green',21);
   }else if(pause){
     b.button('back','继续对局',x,y+156,410,60,'green',23);
-    item('preferences','设置','SlidersHorizontal',x,222,404);
-    item('history','牌局记录','History',x-105,278,194);
-    item('rules','玩法说明','BookOpen',x+105,278,194);
+    item('preferences','设置','SlidersHorizontal',x,232,404);
+    item('history','牌局记录','History',x-105,296,194);
+    item('rules','玩法说明','BookOpen',x+105,296,194);
     const canReplay = !m.match!.state.seats[0].finishRank;
-    if(canReplay) item('redeal','重播发牌','RotateCcw',x-105,334,194);
-    item('speed','出牌速度   '+m.speed+'×','Layers',canReplay?x+105:x,334,canReplay?194:404);
-    b.text(m.practice?'重打不会改动原存档':'每次出牌后自动保存到本机',x,y+383,15,muted,455);
-    b.button('home',m.practice?'退出重打':'存档返回',x,y+449,404,50,'light',18);
+    if(m.challenge) item('retryPuzzle','重新挑战','RotateCcw',x-105,360,194);
+    else if(canReplay) item('redeal','重播发牌','RotateCcw',x-105,360,194);
+    if(canReplay) item('speed','节奏  '+playPaces.find(p=>p.speed===m.speed)!.label,'Layers',x+105,360,194);
+    else item('watchSpeed','观战速度   '+m.watchSpeed+'×','Layers',x,360,404);
+    b.button('home',m.challenge?'返回选关':m.practice?'退出重打':'存档返回',x,y+449,404,50,'light',18);
   }else{
     const a=m.settings;
-    item('presets',RULE_PRESETS[a.preset].name,'BookOpen',x,143,508);
-    label('副数',205);
-    choices(['deck0','deck1'],['四副牌','六副牌'],+(a.decks===6),left+109,205,399);
-    label('难度',257);
-    choices(['level0','level1','level2','level3'],['新手','熟手','高手','大师'],['beginner','regular','expert','master'].indexOf(a.level),left+109,257,399);
-    label('赛制',309);
-    choices(['series0','series1','series2','series3'],['连局','三局两胜','五局三胜','六局积分'],['free','best3','best5','points6'].indexOf(a.series),left+109,309,399);
-    b.text('六人对局   ·   无倒计时   ·   本机自动存档',x,y+368,16,muted,490);
+    item('presets',RULE_PRESETS[a.preset].name,'BookOpen',x,137,508);
+    label('副数',209);
+    choices(['deck0','deck1'],['四副牌','六副牌'],+(a.decks===6),left+109,209,399);
+    label('难度',276);
+    choices(['level0','level1','level2','level3'],['新手','熟手','高手','大师'],['beginner','regular','expert','master'].indexOf(a.level),left+109,276,399);
+    label('赛制',343);
+    choices(['series0','series1','series2','series3'],['连局','三局两胜','五局三胜','六局积分'],['free','best3','best5','points6'].indexOf(a.series),left+109,343,399);
     b.button('back','返回',x-147,y+449,204,52,'light',18);
     b.button('launch','开始比赛',x+108,y+449,290,54,'green',21);
   }
   return true;
 }
 
-const table = new Table(settings);
+const table = new Table(paintMenu);
 // Use the same hit regions for the keyboard and the pointer. A selection is
 // scoped to its sheet, so an Enter on a new confirmation defaults to Cancel.
 function menu() {
   const m = table.model;
-  return m.sheet || (!m.playing ? 'lobby' : m.match?.state.settlement && !m.cursor ? 'result' : '');
+  return m.sheet || (!m.playing ? 'lobby' : (m.lan ? m.lan.board?.view.settlement : m.match?.state.settlement) && !m.cursor ? 'result' : '');
 }
 function targets(page: string) {
   const list = table.board.targets;
@@ -209,8 +219,20 @@ function targets(page: string) {
 }
 function defaultKey(page: string) {
   if (page === 'lobby') return targets(page)[0]?.key;
-  if (page === 'result') return targets(page).find(t => t.key === 'next')?.key ?? targets(page)[0]?.key;
+  if (page === 'lan') {
+    const lan = table.model.lan!;
+    if (lan.phase === 'join') return lan.field === 'address' ? 'code' : 'connect';
+    if (lan.phase === 'menu') return 'lanHost';
+    return lan.host && lan.phase === 'waiting' ? 'dealLan' : '';
+  }
+  if (page === 'result' && table.model.lan) return table.model.lan.host ? 'dealLan' : '';
+  if (page === 'result') return targets(page).find(t => t.key === 'next' || t.key === 'prizes' || t.key === 'runCoach' || t.key === 'route' || t.key === 'start')?.key ?? targets(page)[0]?.key;
   if (page === 'confirmPlay') return 'playNow';
+  if (page === 'arena') return 'enterArena';
+  if (page === 'journey') return targets(page).some(t => t.key === 'enterStage') ? 'enterStage' : 'back';
+  if (page === 'archive') return 'round-0';
+  if (page === 'challenges') return 'playPuzzle';
+  if (page === 'challengeEnd') return targets(page).at(-1)?.key;
   if (page === 'options') return 'launch';
   if (page === 'presets') return 'preset-' + table.model.settings.preset;
   return 'back';
@@ -219,6 +241,7 @@ let focus = '', since = 0, keyboard = false;
 export function dispatch(input: string) {
   const [type,width,height,x,y,raw,edges,time,density,mobile] = JSON.parse(input);
   const before = menu();
+  const phase = table.model.lan?.phase, field = table.model.lan?.field;
   let action = type;
   if (before && !table.model.binding) {
     const list = targets(before);
@@ -238,10 +261,18 @@ export function dispatch(input: string) {
       const key = keyboard && list.some(t => t.key === focus) ? focus : defaultKey(before);
       action = key ? 'key:menu-' + key : 'frame';
     }
-  } else if (type === 'key:prev' || type === 'key:next') action = 'frame';
-  const f = table.event(action,width,height,x,y,raw,edges,time,density,mobile);
+  } else if (!table.model.cursor && (type === 'key:prev' || type === 'key:next')) action = 'frame';
+  let f;
+  try {
+    f = table.event(action,width,height,x,y,raw,edges,time,density,mobile);
+  } catch (error) {
+    // A malformed host update must not escape into the native renderer.
+    if (!table.model.lan || table.model.lan.host) throw error;
+    table.model.lan.fail('牌桌数据异常，已断开');
+    f = table.event('resize',width,height,0,0,'',edges,time,density,mobile);
+  }
   const page = menu();
-  if (page !== before || type === 'load') {
+  if (page !== before || type === 'load' || phase !== table.model.lan?.phase || field !== table.model.lan?.field) {
     keyboard = type.startsWith('key:');
     focus = keyboard ? defaultKey(page) || '' : '';
     since = time;

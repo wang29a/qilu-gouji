@@ -43,7 +43,10 @@ export function useTableShortcuts({ view, reading, onToggleLedger, onUndo, onPus
       const openDialog = document.querySelector('dialog[open]');
       const openPopover = document.querySelector(':popover-open');
 
-      if (key === 'm') {
+      const store = useGameStore.getState();
+      const { keys } = store.preferences;
+      if (key === 'enter' && (tag === 'BUTTON' || tag === 'A')) return;
+      if (key === keys.history) {
         if (!onToggleLedger) return;
         if (openPopover) return;
         if (openDialog && !openDialog.querySelector('.rule-drawer')) return;
@@ -53,11 +56,22 @@ export function useTableShortcuts({ view, reading, onToggleLedger, onUndo, onPus
       }
 
       if (openDialog || openPopover) return;
+      if (key === 'escape' && view.phase !== 'ROUND_END' && view === store.tableView) {
+        const forced = view.turnSubState.actor === view.viewerSeat && view.turnSubState.mustPlayFour;
+        if (!view.soloPause?.paused && store.selectedCardIds.length && !forced) {
+          e.preventDefault();
+          onPushUndo?.(store.selectedCardIds);
+          store.clearSelection();
+        } else if (view.soloPause && store.connected && view.watchSpeed !== 'finish') {
+          e.preventDefault();
+          store.setPaused(!view.soloPause.paused);
+        }
+        return;
+      }
       if (view.soloPause?.paused) return;
       const me = view.seats[view.viewerSeat];
       if (me.finishRank !== null) return;
 
-      const store = useGameStore.getState();
       if (!store.connected || store.actionState !== 'ready' || view !== store.tableView) return;
       const select = (ids: number[]) => {
         if (ids.length === store.selectedCardIds.length && ids.every(id => store.selectedCardIds.includes(id))) return;
@@ -68,13 +82,13 @@ export function useTableShortcuts({ view, reading, onToggleLedger, onUndo, onPus
       const isMyTurn = allowed.size > 0;
       const opening = isMyTurn && view.turnSubState.mustPlayFour;
 
-      if (key === 'z' && onUndo && !opening) {
+      if (key === keys.undo && onUndo && !opening) {
         e.preventDefault();
         onUndo();
         return;
       }
 
-      if (key === 'h' && isMyTurn && !opening) {
+      if (key === keys.hint && isMyTurn && !opening) {
         e.preventDefault();
         const ids = new Set(store.selectedCardIds);
         const next = hintCards(view, view.myHand.filter(c => ids.has(c.id)));
@@ -82,7 +96,7 @@ export function useTableShortcuts({ view, reading, onToggleLedger, onUndo, onPus
         return;
       }
 
-      if (key === 'g' && view.phase === 'PLAYING' && !opening && (allowed.has('PLAY_CARDS') || allowed.has('BURN_PLAY'))) {
+      if (key === keys.gouji && view.phase === 'PLAYING' && !opening && (allowed.has('PLAY_CARDS') || allowed.has('BURN_PLAY'))) {
         const cards = quickGouji(view, groupCards(view.myHand));
         if (cards?.length) {
           e.preventDefault();
@@ -91,13 +105,13 @@ export function useTableShortcuts({ view, reading, onToggleLedger, onUndo, onPus
         return;
       }
 
-      if (key === 'p' && allowed.has('PASS') && store.selectedCardIds.length === 0) {
+      if (key === keys.pass && allowed.has('PASS') && store.selectedCardIds.length === 0) {
         e.preventDefault();
         store.sendGameAction({ type: 'PASS' });
         return;
       }
 
-      if (e.key === 'Enter' && tag !== 'BUTTON' && tag !== 'A' && isMyTurn) {
+      if (store.preferences.enterPlay && key === keys.play && isMyTurn) {
         const idSet = new Set(store.selectedCardIds);
         const picked = view.myHand.filter((c) => idSet.has(c.id));
         if (!picked.length) return;
@@ -122,7 +136,7 @@ export function useTableShortcuts({ view, reading, onToggleLedger, onUndo, onPus
           if (canForfeitPoint(view, view.viewerSeat) && picked.some((c) => c.rank === '4') && !opening) return;
           if (!selectionIssue(view, picked)) {
             e.preventDefault();
-            store.sendGameAction({
+            store.requestPlay({
               type: 'PLAY_CARDS',
               cardIds: store.selectedCardIds,
               ...(allowed.has('BURN_PLAY') ? { asBurn: true } : {}),

@@ -11,8 +11,8 @@ import { analyzeMasterDecision } from './advisor.js';
 import { outcome, themes, type Daily } from './daily.js';
 import { advance, divergence, rememberPractice, type Branch } from './practice.js';
 
-export function PracticeBoard({ game, start, back, backLabel = '返回复盘', daily, solved, onNextPuzzle }: {
-  game: ReplayView; start: number; back: () => void; backLabel?: string; daily?: Daily; solved?: () => void; onNextPuzzle?: () => void;
+export function PracticeBoard({ game, start, back, backLabel = '返回复盘', coached, daily, solved, onNextPuzzle }: {
+  game: ReplayView; start: number; back: () => void; backLabel?: string; coached?: boolean; daily?: Daily; solved?: () => void; onNextPuzzle?: () => void;
 }) {
   const { viewer, steps, summary } = game;
   const player = useGameStore(s => s.playerId);
@@ -109,10 +109,10 @@ export function PracticeBoard({ game, start, back, backLabel = '返回复盘', d
     </div>
     {daily && result !== undefined ? <div className="practice-target" role="status">
       <strong>{result ? '挑战成功' : '未达目标'}</strong>
-      <p>{themes[daily.goal][2]}</p>
+      {!result && <p>{themes[daily.goal][2]}</p>}
       <div className="flex flex-wrap justify-center gap-2">
-        <button className="primary" onClick={() => reset(index)}>换一手再试</button>
-        {result && onNextPuzzle && <button type="button" className="secondary" onClick={onNextPuzzle}>下一关</button>}
+        <button className={result && onNextPuzzle ? 'secondary' : 'primary'} onClick={() => reset(index)}>重试</button>
+        {result && onNextPuzzle && <button type="button" className="primary" onClick={onNextPuzzle}>下一关</button>}
       </div>
     </div> : !view || !current ? <p>无法还原此步，请换一个回合。</p> : settled ?
       <Comparison game={game} index={index} branch={current}/> :
@@ -121,7 +121,7 @@ export function PracticeBoard({ game, start, back, backLabel = '返回复盘', d
           {(daily ? [2,3,4,1,0,5].map(n=>view.seats[(viewer+n)%6]) : view.seats).map(s =>
           <div key={s.seat} data-finished={!!s.finishRank} data-current={view.turnSubState.actor === s.seat}>
             {daily && <Avatar id={game.players[s.seat].avatar ?? 0}/>}
-            <b>{name(s.seat)}</b><small>{s.seat !== viewer && relation(s.seat, viewer) + ' · '}{s.finishRank ? RANK_LABELS[s.finishRank] : daily && daily.goal !== 'point' ? '余 '+s.handCount+' 张' : s.openedPoint ? '已开点' : s.forfeitedPoint ? '弃点' : view.rules.kaiDian.enabled ? '未开点' : '在场'}</small>
+            <b>{name(s.seat)}</b><small>{s.seat !== viewer && relation(s.seat, viewer) + ' · '}{s.finishRank ? RANK_LABELS[s.finishRank] : (daily && daily.goal !== 'point') || coached ? '余 '+s.handCount+' 张' : s.openedPoint ? '已开点' : s.forfeitedPoint ? '弃点' : view.rules.kaiDian.enabled ? '未开点' : '在场'}</small>
           </div>)}
         </div>
         {(!daily || last || forced || view.turnSubState.mustHangJoker) && <div className="practice-target">

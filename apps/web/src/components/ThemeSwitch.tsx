@@ -26,6 +26,10 @@ const Theme = createContext({
   setLedger: (_v: boolean) => {},
 });
 
+export function useAppearance() {
+  return useContext(Theme);
+}
+
 export function useEdition() {
   const { edition, setEdition } = useContext(Theme);
   return { edition, setEdition };
@@ -159,7 +163,7 @@ export function ThemeSwitch({ compact = false }: { compact?: boolean }) {
       <strong onClick={onSecretTap}>齐鲁风光</strong>
       {(Object.keys(scenes) as Scene[]).map(s =>
         <button type="button" key={s} onClick={() => choose(s)} aria-pressed={scene === s}>
-          <img src={'/' + s + '.webp'} alt="" decoding="async" />{scenes[s]}{s === scene && <Check size={17} />}
+          <img src={'/' + s + '.webp'} alt="" loading="lazy" decoding="async" />{scenes[s]}{s === scene && <Check size={17} />}
         </button>)}
       <div role="group" aria-label="界面版本">
         <span>版本</span>

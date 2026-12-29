@@ -626,3 +626,112 @@ export async function review({ context, url, screenshot, save }) {
   await lostReply({ context, url, screenshot, save });
   return '战报第 ' + step + ' 步重打，返回、关闭、Esc 和普通复盘的滚动位置及焦点均正确。联邦分析对照 ' + count + ' 手，第 ' + turn + ' 步重打和回看正确。下一局收到手牌，进局后零延迟加载静态资源。丢回执后恢复成功，未重复提交';
 }
+
+export async function journeyCoach({ context,url,screenshot }) {
+  const p = await (await context(390,844)).newPage();
+  await enter(p,url,'江湖验收');
+  await click(p,'山东够级江湖');
+  await p.locator('.journey-route button').last().click();
+  assert.ok(await button(p,'尚未解锁').isDisabled());
+  await p.locator('.journey-route button').first().click();
+  await screenshot(p,'journey-phone');
+  for (const [width,height] of [[320,568],[1220,740]]) {
+    await p.setViewportSize({width,height});
+    assert.ok(await p.locator('.journey-book').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await screenshot(p,'journey-'+width);
+  }
+  await click(p,'登台应战');
+  await playRound(p);
+  await p.locator('.round-report').getByText(/槐树下的首局/).waitFor();
+  await p.locator('.round-report').getByText('私人教练').click();
+  const drills=p.locator('.coach-page article');
+  await drills.first().waitFor();
+  await screenshot(p,'coach-1220');
+  await p.setViewportSize({width:320,height:568});
+  await screenshot(p,'coach-320');
+  assert.equal(await drills.count(),3);
+  await drills.first().getByText('重练此手').click();
+  await p.locator('.practice-nav').waitFor();
+  await click(p,'返回教练');
+  await click(p,'返回');
+  await click(p,'存档退出');
+  await click(p,'山东够级江湖');
+  await click(p,'继续第 1 局');
+  await p.locator('.round-report').waitFor();
+  await click(p,'下一局');
+  await p.waitForSelector('.hand-rack [data-card]');
+  return '锁站、开局、三手讲解、重练返回、续局与下一局';
+}
+
+export async function arenaRun({context,url,screenshot}) {
+  const p=await (await context(390,844)).newPage();
+  await enter(p,url,'同牌验收');
+  await p.waitForTimeout(450);
+  await screenshot(p,'arena-lobby');
+  await click(p,'齐鲁守擂');
+  await p.locator('.arena-book').waitFor();
+  await p.waitForTimeout(300);
+  await screenshot(p,'arena-endless');
+  await click(p,'每日同牌挑战');
+  await p.waitForTimeout(250);
+  for(const [width,height] of [[320,568],[1220,740]]){
+    await p.setViewportSize({width,height});
+    assert.ok(await p.locator('.arena-book').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+    await screenshot(p,'arena-daily-'+width);
+  }
+  await click(p,'挑战今日牌局');
+  await p.locator('.arena-score').waitFor();
+  await screenshot(p,'arena-play');
+  await playRound(p);
+  await p.locator('.arena-panel').getByText(/每日同牌挑战/).waitFor();
+  await screenshot(p,'arena-result');
+  await click(p,'存档退出');
+  await click(p,'齐鲁守擂');
+  await click(p,'每日同牌挑战');
+  await click(p,'继续守擂');
+  await p.locator('.arena-panel').waitFor();
+  await click(p,'下一擂');
+  await p.locator('.arena-score').filter({hasText:'2擂'}).waitFor();
+  const auto=async()=>{
+    await p.locator('.round-report').waitFor({state:'detached'});
+    await click(p,'托管');
+    await p.locator('.arena-panel').waitFor({timeout:30000});
+  };
+  for(let i=2;i<=20;i++){
+    await auto();
+    if(await button(p,'全程教练').count()) break;
+    assert.ok(i<20,'固定每日牌没有结束');
+    await click(p,'下一擂');
+  }
+  await screenshot(p,'arena-over');
+  await click(p,'全程教练');
+  await p.locator('.coach-page article').first().waitFor();
+  await p.getByText(/正在逐擂比较/).waitFor({state:'hidden'});
+  await screenshot(p,'arena-lessons');
+  await click(p,'重练此手');
+  await click(p,'返回全程教练');
+  await click(p,'返回战报');
+  await click(p,'返回大厅');
+  await click(p,'齐鲁守擂');
+  await click(p,'每日同牌挑战');
+  await p.getByText(/当日最佳 · [1-9]/).waitFor();
+  await p.locator('.arena-last').click();
+  await p.locator('.arena-panel').getByText(/三灯尽灭/).waitFor();
+  await click(p,'全程教练');
+  await p.locator('.coach-page article').first().waitFor();
+  await click(p,'返回战报');
+  await click(p,'返回擂台');
+  await click(p,'无尽守擂');
+  await click(p,'登擂迎战');
+  for(let i=1;i<=5;i++){
+    await auto();
+    if(i!==5) await click(p,'下一擂');
+  }
+  await click(p,'选择奖励');
+  await screenshot(p,'arena-reward');
+  await p.getByText('点将助阵',{exact:true}).click();
+  await screenshot(p,'arena-ally');
+  await click(p,'鲁班');
+  await p.locator('.arena-score').filter({hasText:'6擂'}).waitFor();
+  return '每日同牌、存档重载、带贡续擂、全程教练与重练、当日纪录、无尽五擂和点将';
+}

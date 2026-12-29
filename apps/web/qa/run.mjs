@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { build, preview } from 'vite';
-import { layouts, multiplayer, publicLobby, review } from './flows.mjs';
+import { arenaRun, journeyCoach, layouts, multiplayer, publicLobby, review } from './flows.mjs';
 import { motion } from './motion.mjs';
 import { experimental } from './experimental.mjs';
 
@@ -79,14 +79,29 @@ async function serve(solo, tag = solo ? 'solo' : 'multi') {
     symlinkSync(join(source, 'node_modules'), join(cwd, 'node_modules'), 'dir');
     source = cwd;
     const room = join(cwd, 'src/room/GameRoom.ts');
+    // Two fixed days for reproducible daily losses and a fifth-bout prize.
+    // Only the temporary server sees these dates.
+    if (tag === 'arenaRun') {
+      const manager=join(cwd,'src/room/RoomManager.ts');
+      writeFileSync(manager,readFileSync(manager,'utf8').replace('const day=arenaDay();',
+        "const day=mode==='daily'?'2026-12-04':'2026-12-01';"));
+      const entry=join(cwd,'src/index.ts');
+      writeFileSync(entry,readFileSync(entry,'utf8').replace('const day = arenaDay();',"const day = '2026-12-04';"));
+    }
     const code = readFileSync(room, 'utf8');
     const timer = /this\.botTimer = setTimeout\([\s\S]*?\}, delay\);/g;
     if (code.match(timer)?.length !== 1) throw Error('AI 计时器已变化，请核对临时副本的加速范围');
     // Seed 1 has a non-trustee decision in the key trick for the default quick game.
     const seed = 'const seed = Math.floor(Math.random() * 1_000_000_000);';
     if (!code.includes(seed)) throw Error('请核对单人牌例的发牌种子');
+    // The hand alone no longer determines the replay. Keep the original
+    // roster in this isolated fixture so the decision under test is stable.
+    const lineup = 'Math.random, empty[0]?.seat';
+    if (!code.includes(lineup)) throw Error('请核对单人牌例的牌友顺序');
     writeFileSync(room, code.replace(seed, 'const seed = 1;')
-      .replace(timer, s => s.replace('}, delay);', '}, 25);')));
+      .replace(lineup, '() => 0, empty[0]?.seat')
+      .replace('FORCED_PASS_HOLD_MS / this.speed',tag==='arenaRun'?'6 / this.speed':'FORCED_PASS_HOLD_MS / this.speed')
+      .replace(timer, s => s.replace('}, delay);', tag==='arenaRun'? '}, 6);':'}, 25);')));
   }
   const port = await freePort();
   const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), join(source, 'src/index.ts')], {
@@ -140,16 +155,20 @@ async function game(fn) {
     try { return await session(fn, server.resolvedUrls.local[0]); }
     finally { await server.close(); }
   }
-  const { server, child, url } = await serve(fn === review || fn === experimental, fn.name);
+  const { server, child, url } = await serve(fn === arenaRun || fn === journeyCoach || fn === review || fn === experimental, fn.name);
   try { return await session(fn, url); }
   finally { child.kill(); await server.close(); }
 }
 
 async function main() {
-  await check('类型', () => command('typecheck', 'pnpm', '-r', 'typecheck'));
-  await check('单元与组件测试', () => command('tests', 'pnpm', '-r', 'test'));
-  await check('正式构建', () => command('build', 'pnpm', '--filter', '@gouji/web', 'build'));
-  await check('变更格式', () => command('diff', 'git', 'diff', '--check', 'HEAD'));
+  const journeyOnly = process.argv.includes('--journey-only');
+  const arenaOnly = process.argv.includes('--arena-only');
+  if (!journeyOnly && !arenaOnly) {
+    await check('类型', () => command('typecheck', 'pnpm', '-r', 'typecheck'));
+    await check('单元与组件测试', () => command('tests', 'pnpm', 'test'));
+    await check('正式构建', () => command('build', 'pnpm', '--filter', '@gouji/web', 'build'));
+    await check('变更格式', () => command('diff', 'git', 'diff', '--check', 'HEAD'));
+  }
   process.chdir(web);
   // Only the isolated preview entry exposes the store for frame timing.
   await build({ root: web, logLevel: 'error', plugins: [{
@@ -161,7 +180,11 @@ async function main() {
   const executablePath = process.env.QA_CHROME;
   const channel = existsSync(chromium.executablePath()) ? undefined : 'chrome';
   browser = await chromium.launch(executablePath ? { executablePath } : { channel });
+  if (arenaOnly) return check('守擂和每日同牌', () => game(arenaRun));
+  if (journeyOnly) return check('江湖与教练', () => game(journeyCoach));
   await Promise.all([
+    check('守擂和每日同牌', () => game(arenaRun)),
+    check('江湖与教练', () => game(journeyCoach)),
     check('三会话公开桌选座、腾座和准备', () => game(publicLobby)),
     check('双会话换座、掉线、重连、超时释放及开局', () => game(multiplayer)),
     check('双主题布局及特殊牌例', () => game(layouts)),

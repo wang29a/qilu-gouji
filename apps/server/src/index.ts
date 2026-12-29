@@ -1,6 +1,6 @@
 import cors from '@fastify/cors';
 import {
-  C2SMessageSchema,
+  arenaDay, C2SMessageSchema,
   RULE_PRESETS,
   type RuleConfigOverrides,
   type S2CMessage,
@@ -33,7 +33,9 @@ function sendToPlayer(playerId: string, msg: S2CMessage) {
 }
 
 function sendSaves(playerId: string) {
-  sendToPlayer(playerId, { type: 'lobby:saves', saves: db.listSolo(playerId) });
+  const day = arenaDay();
+  const records = { endless:db.arenaBest(playerId,'endless'), [day]:db.arenaBest(playerId,day) };
+  sendToPlayer(playerId, { type: 'lobby:saves', day, records, lastArenas:db.lastArenas(playerId), saves: db.listSolo(playerId), cleared: db.journeyProgress(playerId) });
 }
 
 // Keep seat changes on the socket that explicitly opened this preview.
@@ -190,7 +192,7 @@ wss.on('connection', (ws) => {
             msg.botLevel,
             msg.botTurnSeconds,
             msg.seriesMode,
-            msg.solo, msg.privateRoom
+            msg.solo, msg.privateRoom, msg.stage, msg.arena
           );
           sendWs(ws, { type: 'room:snapshot', room: room.getSnapshot() });
           break;
@@ -263,7 +265,7 @@ wss.on('connection', (ws) => {
         case 'room:start_next_round': {
           const room = roomManager.getPlayerRoom(identity.playerId);
           if (!room) throw new Error('不在房间中');
-          room.startNextRound(identity.playerId);
+          room.startNextRound(identity.playerId, msg.prize);
           break;
         }
 

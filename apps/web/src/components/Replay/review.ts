@@ -151,35 +151,13 @@ export function settlementHeadline(view: PlayerTableView): { main: string; serie
   const main = `本局我方${roundWon ? '胜' : '负'}${myRank ? ` · 我是${RANK_LABELS[myRank]}` : ''}`;
 
   const series = view.series;
-  if (!series) return { main, seriesLine: `第 ${s.roundNumber} 局` };
-  const myWins = series.wins[myTeam];
-  const oppWins = series.wins[1 - myTeam];
-  const myPoints = series.points[myTeam];
-  const oppPoints = series.points[1 - myTeam];
-  const complete = series.result != null;
-
-  if (series.mode === 'points6') {
-    const seriesLine = complete
-      ? `${SERIES_NAMES.points6}${series.result === 'draw' ? '平局' : series.result === myTeam ? '我方夺冠' : '对方夺冠'} · ${myPoints} 分对 ${oppPoints} 分`
-      : `${SERIES_NAMES.points6}第 ${s.roundNumber}/6 局 · 我方 ${myPoints} 分，对方 ${oppPoints} 分`;
-    return { main, seriesLine };
+  if (series?.result != null) {
+    const result = series.result === 'draw' ? '平局' : series.result === myTeam ? '我方夺冠' : '对方夺冠';
+    return { main, seriesLine: SERIES_NAMES[series.mode] + result };
   }
-  if (series.mode === 'best3' || series.mode === 'best5') {
-    const targetWins = series.mode === 'best3' ? 2 : 3;
-    if (complete) {
-      return {
-        main,
-        seriesLine: `本场我方${series.result === myTeam ? '夺冠' : '落败'} · ${myWins} 比 ${oppWins}`,
-      };
-    }
-    const need = Math.max(1, targetWins - myWins);
-    return {
-      main,
-      seriesLine: `本场 ${myWins} 比 ${oppWins} · ${need === 1 ? '还差一胜' : `还差 ${need} 胜`}`,
-    };
+  if (series?.mode === 'best3' || series?.mode === 'best5') {
+    const need = (series.mode === 'best3' ? 2 : 3) - series.wins[myTeam];
+    return { main, seriesLine: need === 1 ? '再胜一局夺冠' : `还差 ${need} 胜` };
   }
-  return {
-    main,
-    seriesLine: `${SERIES_NAMES.free}第 ${s.roundNumber} 局 · 我方 ${myWins} 胜 ${oppWins} 负`,
-  };
+  return { main, seriesLine: series ? null : `第 ${s.roundNumber} 局` };
 }

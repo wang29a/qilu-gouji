@@ -1,3 +1,4 @@
+import { Coach, useCoach } from './Coach.js';
 import { restoreDecision } from '@gouji/engine';
 import { CourtBook } from '../Hand/CourtBook.js';
 import { portraitIndex } from '../Hand/court.js';
@@ -14,6 +15,8 @@ import { describeCards, describeStep, frame, highlight, relation } from './revie
 
 export function ReplayBoard({ game, initial = 0, blind, initialPractice, onExitPractice, practiceBackLabel }: { game: ReplayView; initial?: number; blind?: boolean; initialPractice?: number; onExitPractice?: () => void; practiceBackLabel?: string }) {
   const { summary, steps, viewer, players, partial } = game;
+  const [coaching, setCoaching] = useState(false);
+  const coach = useCoach(coaching ? game : undefined);
   const [analyzing, setAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState<MatchAnalysis>();
   const [position, setPosition] = useState(0);
@@ -83,6 +86,7 @@ export function ReplayBoard({ game, initial = 0, blind, initialPractice, onExitP
     <p>本局没有可盲打的出牌回合。</p>
     {onExitPractice && <button type="button" className="primary" onClick={onExitPractice}>{practiceBackLabel ?? '返回列表'}</button>}
   </section>;
+  if (coaching) return <Coach game={game} report={coach} back={()=>setCoaching(false)}/>;
   if (analyzing) return <AllianceReview game={game} names={names} report={analysis} save={setAnalysis}
     position={position} select={setPosition} back={() => setAnalyzing(false)}
     jump={step => { jump(step + 1); setAnalyzing(false); }} practice={setPractice} />;
@@ -109,6 +113,7 @@ export function ReplayBoard({ game, initial = 0, blind, initialPractice, onExitP
       <strong>{summary.room} {summary.round ? '· 第 ' + summary.round + ' 局' : ''}</strong>
       <span>{summary.rules} {summary.level && BOT_LEVEL_NAMES[summary.level] + ' AI'}</span>
       {game.settlement && !partial && decision != null && <div className="review-actions">
+        {game.rules && summary.level && <button onClick={()=>{ setPlaying(false); setCoaching(true); }}>私人教练</button>}
         {game.rules && mine.some(i => !steps[i].auto) &&
           <button onClick={() => { setPlaying(false); setAnalyzing(true); }}>联邦分析</button>}
         {game.rules && summary.level ?

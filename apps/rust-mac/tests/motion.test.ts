@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Table } from '../src/index.js';
 import type { Insets, Op } from '../src/paint.js';
-import { viewFor } from '../src/match.js';
+import { applyAction } from '@gouji/engine';
+import { deal, defaults, viewFor } from '../src/match.js';
 
 const face = (op: Op) => op[0] === 1 && op[5].startsWith('card');
 const has = (ops: Op[], name: string) => ops.some((op) => op[5] === name);
@@ -71,6 +72,25 @@ describe('原生全屏和触控', () => {
 });
 
 describe('原生牌局的动画和逻辑使用不同的时钟', () => {
+  it('快速对局也等慢速发牌落稳，换人时高光留在座位上', () => {
+    const { table, tap, send, frame } = screen();
+    table.model.speed = 4;
+    table.model.preferences.animationRate = 0.75;
+    const start = tap('start');
+    expect(start.after).toBeGreaterThan(1400 / 0.75);
+    frame(start.after);
+    const old = table.board.focus!.actor;
+    const turn = send('tick');
+    expect(turn.after).toBeGreaterThan(1200);
+    const seats = table.board.metrics!.seatPos;
+    const next = table.board.focus!.actor;
+    expect(old).not.toBe(next);
+    const lights = frame(150).ops.filter(o => o[5] === 'glow.png' && o[3] > table.board.metrics!.seatW * 1.8);
+    for (const seat of [old, next]) {
+      const { x, y } = seats[seat];
+      expect(lights.some(o => Math.hypot(o[1] + o[3] / 2 - x, o[2] + o[4] / 2 - y) < 1)).toBe(true);
+    }
+  });
   it('关闭开局发牌后直接显示完整手牌，山水动效仍然播放', () => {
     const { table, tap, frame } = screen();
     table.model.preferences.openingDeal = false;
@@ -164,6 +184,29 @@ describe('原生牌局的动画和逻辑使用不同的时钟', () => {
     expect(first.ops.filter(face).length).toBe(other.table.board.handBoxes.length);
     expect(other.frame(123).ops).toEqual(first.ops);
   });
+  it.each([[1220, 760], [390, 844], [568, 320]])('够级无人接时在原出牌人旁短暂盖领牌印 %i × %i', (w, h) => {
+    const match = deal(defaults, undefined, 3);
+    const two = match.state.seats[3].hand.find(c => c.rank === '2')!;
+    const action = { type: 'PLAY_CARDS' as const, cardIds: [two.id] };
+    match.state = applyAction(match.state, 3, action).state;
+    match.tape!.actions.push(action);
+    match.seq++;
+    const raw = JSON.stringify({ version: 1, match, settings: defaults, motion: true, scene: 0, speed: 1, muted: true });
+    const { table, tap, frame } = screen(w, h, [0, 0, 0, 0], raw);
+    tap('resume');
+    frame(1200);
+    tap('pass');
+    expect(table.model.match!.state.turnSubState).toMatchObject({ kind: 'LEAD', actor: 3 });
+    const ops = frame(260).ops;
+    const stamps = ops.filter(op => op[5] === 'stamp-lead.png');
+    expect(stamps).toHaveLength(1);
+    const m = table.board.metrics!;
+    const seat = m.seatPos[3];
+    expect(stamps[0][1]).toBeGreaterThan(seat.x);
+    expect(stamps[0][1] + stamps[0][3]).toBeLessThan(m.width);
+    expect(has(frame(800).ops, 'stamp-lead.png')).toBe(false);
+  });
+
   it('加速整局可收牌、走科、进还贡，动画结束后仍能直接下一局', () => {
     const { table, tap, send, frame } = screen();
     tap('start');
@@ -204,4 +247,39 @@ it('两倍动画速度提前完成发牌，不改变 AI 思考计时和手牌', 
   const fast = b.frame(735).ops.filter(face);
   expect(a.frame(735).ops.filter(face).length).toBeLessThan(fast.length);
   expect(fast).toEqual(a.frame(735).ops.filter(face));
+});
+
+it.each([0.75, 1, 2])('拦点双击与朱笔在第一张牌着桌时对齐，动画倍率 %s', animationRate => {
+  const match = deal(defaults, undefined, 1);
+  const kings = match.state.seats[1].hand.filter(c => c.rank === 'K').slice(0, 2);
+  const action = { type: 'PLAY_CARDS' as const, cardIds: kings.map(c => c.id) };
+  match.state = applyAction(match.state, 1, action).state;
+  match.tape!.actions.push(action);
+  match.seq++;
+  const save = { version: 1, match, settings: defaults, motion: true, scene: 0, speed: 1, muted: false,
+    preferences: { animationRate } };
+  function reply(options: object) {
+    const ui = screen(1220, 760, [0, 0, 0, 0], JSON.stringify({ ...save, ...options }));
+    ui.tap('resume');
+    ui.frame(1000);
+    return { ...ui, parts: ui.send('tick').mix ?? [] };
+  }
+  const { parts, frame } = reply({});
+  const parry = parts.find(p => p[0] === 'parry')!;
+  const drop = parts.find(p => p[0] === 'group')!;
+  const at = parry[1] / 24 + 38;
+  expect(at).toBeCloseTo(drop[1] / 24 + 40, 1);
+  expect(parts.some(p => p[0] === 'duel' || p[0].startsWith('voice'))).toBe(false);
+  expect(has(frame(at - 10).ops, 'brush.png')).toBe(false);
+  expect(frame(100 / animationRate).ops.filter(o => o[5] === 'brush.png')).toHaveLength(2);
+  expect(has(frame(600 / animationRate).ops, 'brush.png')).toBe(false);
+  const still = reply({ motion: false });
+  expect(still.parts.find(p => p[0] === 'parry')![1]).toBe(0);
+  expect(has(still.frame(260).ops, 'brush.png')).toBe(false);
+  const quiet = reply({ audio: { effects: false } });
+  expect(quiet.parts.every(p => p[0].startsWith('call'))).toBe(true);
+  match.state.seats[1].openedPoint = true;
+  const ordinary = reply({});
+  expect(ordinary.parts.some(p => p[0] === 'parry')).toBe(false);
+  expect(has(ordinary.frame(at + 60).ops, 'brush.png')).toBe(false);
 });

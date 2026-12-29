@@ -1,9 +1,11 @@
 import type { PlayerTableView, PlayerFinishRank } from '@gouji/shared';
+import { blockedPoint } from './impact.js';
 import type { InkMark } from './ink.js';
 
 export type TableCue =
   | { kind: 'wind' | 'duel' | 'tribute' | 'return'; from: number; to: number }
-  | { kind: 'point' | 'yield' | 'seal' | 'counter'; seat: number }
+  | { kind: 'point' | 'yield' | 'lead' | 'trapped' | 'counter'; seat: number }
+  | { kind: 'parry'; count: number }
   | { kind: 'rank'; seat: number; rank: PlayerFinishRank };
 
 // Compare adjacent public views only. No hidden cards, elapsed timers or guesses
@@ -28,7 +30,8 @@ export function tableCues(before: PlayerTableView, after: PlayerTableView, marks
   const prev = before.currentTrick.lastPlay;
   const last = after.currentTrick.lastPlay;
   const turn = after.turnSubState;
-  if (last && turn.actor != null && turn.kind === 'GOUJI_OPPONENT' &&
+  if (last && blockedPoint(before, after)) cues.push({ kind: 'parry', count: last.cards.length });
+  else if (last && turn.actor != null && turn.kind === 'GOUJI_OPPONENT' &&
       (last.cards[0]?.id !== prev?.cards[0]?.id || before.turnSubState.kind === 'BURN_WINDOW'))
     cues.push({ kind: 'duel', from: last.seat, to: turn.actor });
   if (before.turnSubState.kind === 'GOUJI_OPPONENT' && before.turnSubState.actor != null &&
@@ -37,14 +40,13 @@ export function tableCues(before: PlayerTableView, after: PlayerTableView, marks
   for (const {kind, seat} of marks) {
     if (kind === 'wind' && prev && seat !== prev.seat)
       cues.push({ kind: 'wind', from: prev.seat, to: seat });
-    if (kind === 'point' || kind === 'counter') cues.push({kind, seat});
-    if (kind === 'trapped') cues.push({ kind: 'seal', seat });
+    if (kind === 'point' || kind === 'counter' || kind === 'trapped') cues.push({kind, seat});
   }
   for (const seat of after.seats) {
     if (seat.finishRank && !before.seats[seat.seat].finishRank)
       cues.push({kind: 'rank', seat: seat.seat, rank: seat.finishRank});
   }
   if (prev?.isGouji && !last && turn.kind === 'LEAD' && turn.actor === prev.seat &&
-      !cues.some(c => 'seat' in c && c.seat === prev.seat)) cues.push({kind: 'seal', seat: prev.seat});
+      !cues.some(c => 'seat' in c && c.seat === prev.seat)) cues.push({kind: 'lead', seat: prev.seat});
   return cues;
 }

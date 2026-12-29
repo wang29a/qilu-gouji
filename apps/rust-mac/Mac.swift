@@ -9,6 +9,7 @@ private let mixer = TurnMixer()
 private var music: AVAudioPlayer?
 private var voice: AVAudioPlayer?
 private var song = ""
+private var paused = false
 private var restore: DispatchWorkItem?
 
 @_cdecl("qilu_open")
@@ -46,16 +47,25 @@ public func audio(_ name: UnsafePointer<CChar>, _ stop: Bool, _ mix: UnsafePoint
     voice = nil
   }
   let next = stop ? "" : String(cString: name)
-  if next != song {
+  // Menus, mute and focus changes suspend the same track. Keep its position
+  // and decoder instead of reopening the file on each return to the table.
+  if next.isEmpty {
+    if !paused { music?.pause() }
+    paused = true
+  } else if next != song {
+    restore?.cancel()
     music?.stop()
-    music = nil
     song = next
-    if !song.isEmpty {
-      music = try? AVAudioPlayer(contentsOf: assets.appendingPathComponent(song + ".mp3"))
-      music?.numberOfLoops = -1
-      music?.volume = level
-      music?.play()
-    }
+    music = try? AVAudioPlayer(contentsOf: assets.appendingPathComponent(song + ".mp3"))
+    music?.numberOfLoops = -1
+    music?.volume = level
+    music?.play()
+    paused = false
+  } else if paused {
+    music?.volume = 0
+    music?.play()
+    music?.setVolume(level, fadeDuration: 0.12)
+    paused = false
   }
   if let mix, let parts = try? JSONSerialization.jsonObject(with: Data(String(cString: mix).utf8)) as? [[Any]],
     let wav = mixer.mix(parts, assets: assets)

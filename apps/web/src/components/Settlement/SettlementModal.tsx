@@ -1,11 +1,13 @@
+import { ArenaPanel, Prizes } from './ArenaPanel.js';
+import { RunCoach } from '../Replay/RunCoach.js';
 import { Avatar } from '../Avatar.js';
 import { useRoundReview } from './RoundReview.js';
 import { ACHIEVEMENT_SEAL_GLYPHS } from '../Replay/career.js';
 import { settlementHeadline } from '../Replay/review.js';
 import { tableName } from '@gouji/table/tableLabels';
 import { Dialog } from '../Dialog.js';
-import { ACHIEVEMENTS, SERIES_NAMES, RANK_LABELS, type PlayerTableView } from '@gouji/shared';
-import { useEffect, useRef } from 'react';
+import { journeyReward, ACHIEVEMENTS, SERIES_NAMES, RANK_LABELS, type PlayerTableView } from '@gouji/shared';
+import { useEffect, useRef, useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 
 interface SettlementModalProps {
@@ -18,6 +20,8 @@ export function SettlementModal({ view }: SettlementModalProps) {
   const { startNextRound, leaveRoom, saveExit, connected, actionState } = useGameStore();
   const review = useRoundReview(view.matchId, !!view.settlement);
   const room = useGameStore(s => s.roomSnapshot);
+  const [screen,show]=useState<{id:string;page:'reward'|'run'}>();
+  const arena=room?.arena;
   const bodyRef = useRef<HTMLDivElement>(null);
   const momentRef = useRef<HTMLButtonElement>(null);
   const decisionRef = useRef<HTMLButtonElement>(null);
@@ -61,11 +65,20 @@ export function SettlementModal({ view }: SettlementModalProps) {
   if (!s || view.phase !== 'ROUND_END') return null;
 
   if (review.dialog) return review.dialog;
+  if (arena && screen?.id===view.matchId) {
+    const back=()=>show(undefined);
+    if (screen.page==='reward' && arena.pending) return <Dialog label="守擂有赏" onClose={back}>
+      <Prizes a={arena} take={prize=>{startNextRound(prize);back();}} back={back}/>
+    </Dialog>;
+    if (screen.page==='run' && !arena.lights) return <Dialog label="全程教练" onClose={back}>
+      <div className="review-shell"><RunCoach ids={arena.replays} back={back}/></div>
+    </Dialog>;
+  }
   const moment = review.moment;
   const decision = review.decision;
   const myTeam = view.seats[view.viewerSeat].team;
   const series = view.series;
-  const complete = series?.result != null;
+  const complete = series?.result != null || arena?.lights===0;
   const roundWon = s.winningTeam === myTeam;
   const canContinue = connected && actionState !== 'syncing';
   const rankSums = [0, 0];
@@ -78,7 +91,7 @@ export function SettlementModal({ view }: SettlementModalProps) {
   const multiHuman = connectedHumans.length >= 2;
   const myReady = multiHuman && !!room?.seats[view.viewerSeat]?.ready;
   const readyCount = multiHuman ? connectedHumans.filter(p => p.ready).length : 0;
-  const nextLabel = complete ? '再赛一场' : series?.mode === 'free' ? '再来一局' : '下一局';
+  const nextLabel = arena ? !arena.lights?'全程教练':arena.pending?'选择奖励':'下一擂' : complete ? '再赛一场' : series?.mode === 'free' ? '再来一局' : '下一局';
   const nextButtonText = myReady
     ? `已准备 (${readyCount}/${connectedHumans.length})`
     : multiHuman && readyCount > 0
@@ -110,6 +123,8 @@ export function SettlementModal({ view }: SettlementModalProps) {
                 <h2 className="text-base sm:text-xl font-black">
                   {headline.main}
                 </h2>
+                {room?.stage != null && <p className="mt-1 text-sm">{room.name}
+                  {complete && ' · ' + journeyReward(room.stage, series?.result === myTeam)}</p>}
                 {headline.seriesLine && (
                   <p className="mt-0.5 text-xs font-semibold">{headline.seriesLine}</p>
                 )}
@@ -121,10 +136,12 @@ export function SettlementModal({ view }: SettlementModalProps) {
             </div>
           </div>
 
+          {arena && <ArenaPanel a={arena}/>}
           {series && <section className="scorecard" aria-label="累计战报">
-            <div><strong>{SERIES_NAMES[series.mode]}</strong><span>{series.streak >= 2
-              ? (series.lastWinner === 0 ? '甲' : '乙') + '联邦 ' + series.streak + ' 连胜'
-              : '已赛 ' + s.roundNumber + ' 局'}</span></div>
+            <div>
+              <strong>{!complete && !arena && SERIES_NAMES[series.mode] + ' · '}第 {s.roundNumber} 局</strong>
+              {series.streak >= 2 && <span>{series.lastWinner === myTeam ? '我方' : '对方'} {series.streak} 连胜</span>}
+            </div>
             <div className="score-teams">
               {([0, 1] as const).map(team => <div key={team} data-mine={team === myTeam}>
                 <span>{team === 0 ? '甲' : '乙'}联邦{team === myTeam && ' · 我方'}</span>
@@ -132,18 +149,13 @@ export function SettlementModal({ view }: SettlementModalProps) {
                 <span>{series.mode === 'points6' ? series.wins[team] + ' 胜' : '累计 ' + series.points[team] + ' 分'}</span>
               </div>)}
             </div>
-            <small>积分另按名次{view.rules.kaiDian.enabled && '、开点'}{view.rules.shaoPai.enabled && '、烧牌'}{view.rules.menPai.enabled && '、被闷'}计算</small>
-            {view.rules.tribute.enabled && <div>我方累计净贡 {net > 0 ? '+' : ''}{net} 张
+            {view.rules.tribute.enabled && <div>我方净贡 {net > 0 ? '+' : ''}{net} 张
               <small>{complete ? '按应贡统计 · 新比赛清零' : '按应贡统计，未扣抗贡'}</small>
             </div>}
           </section>}
 
           {review.badges.length > 0 && (
             <div className="report-achievements" aria-label="本局达成成就">
-              <div className="report-ach-head">
-                <span className="jinshi-seal jinshi-seal-sm" data-unlocked="true" aria-hidden="true">印</span>
-                <strong>本局达成金石印</strong>
-              </div>
               <div className="report-badge-list">
                 {review.badges.map((key) => (
                   <button
@@ -157,19 +169,21 @@ export function SettlementModal({ view }: SettlementModalProps) {
                       {ACHIEVEMENT_SEAL_GLYPHS[key]}
                     </span>
                     <b>{ACHIEVEMENTS[key][0]}</b>
-                    <span>{ACHIEVEMENTS[key][1]}</span>
                   </button>
                 ))}
               </div>
             </div>
           )}
 
+          {review.coach && <button type="button" className="report-moment w-full" onClick={review.coach.open}>
+            <strong>私人教练</strong><span>{review.coach.count == null ? '比较两种走法' : review.coach.count ? '本局精选 '+review.coach.count+' 手' : '本局没有可比较的手动决策'}</span><b>查看 ›</b>
+          </button>}
           {(moment || decision) && <div className="report-moments">
             {moment && <button ref={momentRef} type="button" className="report-moment" onClick={() => openFrom('moment', () => review.show(moment.index))}>
-              <strong>本局关键一手</strong><span>{moment.text}</span><b>第 {moment.index} 步 ›</b>
+              <strong>关键一手</strong><span>{moment.text}</span><b>第 {moment.index} 步 ›</b>
             </button>}
             {decision && <div className="report-decision">
-              <div><strong>我的一次决定</strong><span>{decision.text}</span></div>
+              <div><strong>我的决策</strong><span>{decision.text}</span></div>
               <button ref={decisionRef} type="button" className="secondary" onClick={() => openFrom('decision', () => review.tryDecision(decision.stepIndex))}>换一手试试</button>
             </div>}
           </div>}
@@ -194,7 +208,7 @@ export function SettlementModal({ view }: SettlementModalProps) {
 
           {!complete && s.nextTributes.length > 0 && (
             <div className="report-dues mt-4 p-3 text-xs">
-              <div className="mb-1 font-bold">下局应贡 · 实交以开局手牌为准，王和 2 交完即止</div>
+              <div className="mb-1 font-bold">下局应贡 · 王和 2 交完即止</div>
               <div className="flex flex-wrap gap-2">
                 {s.nextTributes.map((t, idx) => (
                   <span key={idx} className="break-all px-2 py-1">
@@ -219,7 +233,8 @@ export function SettlementModal({ view }: SettlementModalProps) {
           <button
             type="button"
             disabled={!canContinue || myReady}
-            onClick={startNextRound}
+            onClick={()=>arena && (!arena.lights||arena.pending)
+              ?show({id:view.matchId,page:arena.pending?'reward':'run'}):startNextRound()}
             className="gold"
           >
             {canContinue ? nextButtonText : connected ? '同步中' : '重连中'}

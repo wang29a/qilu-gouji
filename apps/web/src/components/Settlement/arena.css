@@ -1,0 +1,36 @@
+.arena-heading,.arena-lamps { display:flex; align-items:center; gap:8px; justify-content:space-between; }
+.arena-lamps { padding:9px 0 12px; gap:10px; flex:none; }
+.arena-lamps i { display:block; width:25px; height:22px; border-radius:47%; position:relative; background:#9e876844; border:1px solid #a9916577; }
+.arena-lamps i::before,.arena-lamps i::after { position:absolute; content:''; width:50%; left:25%; height:3px; background:#927138; }
+.arena-lamps i::before { top:-3px; }
+.arena-lamps i::after { bottom:-3px; box-shadow:0 4px 0 -1px #a87b40; }
+.arena-lamps i[data-lit=true] { background:radial-gradient(ellipse,#ffbc57,#bc341f 62%,#802811); box-shadow:0 0 10px #d4813144; border-color:#a8451f; }
+.arena-panel { margin:10px 0; padding:10px 16px; background:var(--card); border:1px solid var(--edge-line); border-radius:6px; }
+.arena-panel b { font:700 20px var(--song); color:var(--focus); }
+.arena-panel p { margin:4px 0; font-size:15px; }
+.arena-panel small { font-size:14px; }
+.arena-book .arena-tabs { grid-template-columns:1fr 1fr; gap:8px; font-weight:700; }
+.arena-book .arena-tabs button[aria-pressed=false] { background:#ebdfc4; color:#173e38; }
+.arena-book .arena-tabs button[aria-pressed=true] { background:#16594f; color:#fff6dc; }
+.arena-book footer,.arena-prizes footer { margin-top:18px; padding-top:14px; border-top:1px solid #d1ba90; }
+.arena-prizes>button,.arena-heroes button { display:flex; padding:14px; align-items:center; gap:16px; background:#ecdfc0; color:#174338; border-radius:5px; }
+.arena-prizes>button { width:100%; margin-top:10px; }
+.arena-prizes button:disabled { opacity:.52; }
+.arena-heroes { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:12px 0; }
+.arena-heroes button { flex-direction:column; gap:5px; }
+.arena-heroes .avatar { width:54px; height:54px; }
+.arena-prizes button:enabled:hover { background:#1c554b; color:#fff8e5; }
+@media(max-width:520px) {
+ .arena-panel { padding:7px 10px; }
+ .arena-lamps { gap:5px; }
+ .arena-lamps i { width:19px; height:17px; }
+ .arena-panel b { font-size:16px; }
+ .arena-heroes button { padding:8px 2px; }
+ .arena-book .arena-heading h3 { font-size:19px; }
+ .hall-links:has(.lobby-actions button:nth-child(5)) { gap:1%; }
+ .hall-links:has(.lobby-actions button:nth-child(5)) .daily-entry { width:35%; padding-left:0; }
+ .hall-links .lobby-actions button { padding-inline:0; min-width:0; font-size:13px; }
+}
+.arena-book .arena-last { margin-top:12px; text-align:left; width:100%; border-left:3px solid #af4933; padding:7px 12px; background:#e9dbba; color:#174338; font-weight:700; }
+.arena-book .arena-panel { color:#173e38; border-color:#cab083; background:#f0e5cb; }
+.arena-book .arena-panel b { color:inherit; }

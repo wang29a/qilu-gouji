@@ -6,6 +6,8 @@ const icons = fromWeb('lucide-react');
 
 export function glyphs() {
   const names = [
+    'Users',
+    'Trophy',
     'BookOpen',
     'SlidersHorizontal',
     'Volume2',

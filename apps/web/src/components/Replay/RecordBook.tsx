@@ -89,7 +89,7 @@ function Overview({
       </section>
       <section className="career-form">
         <h3>
-          近 {recent.length} 局 <small>左旧右新 · 点按复盘</small>
+          近 {recent.length} 局
         </h3>
         <div>
           {recent.map((g) => (
@@ -230,14 +230,14 @@ function AchievementHall({
               {TIER_SEAL_GLYPHS[tier.level - 1] ?? '印'}
             </span>
             <div>
-              <small>齐鲁牌阶 · 第 {tier.level} 阶</small>
+              <small>第 {tier.level} 阶</small>
               <h3>{tier.title}</h3>
             </div>
           </div>
           <div className="tier-actions">
             <span className="tier-exp">
               历练 <b>{tier.exp}</b>
-              {tier.nextAt != null ? ` / ${tier.nextAt}（下一阶：${tier.nextTitle}）` : ' · 已至宗师'}
+              {tier.nextAt != null && ` / ${tier.nextAt} → ${tier.nextTitle}`}
             </span>
             <button
               type="button"
@@ -253,18 +253,14 @@ function AchievementHall({
           <i style={{ width: `${tier.progressPct}%` }} />
         </div>
         <div className="tier-meta">
-          <span>
-            当前佩戴雅号：<b>{honorTitle ?? '未佩戴（点下方已解锁印记可佩戴）'}</b>
-          </span>
-          <span>
-            单局成就 {stats.uniqueBadges.size}/{totalSingle} · 生涯里程碑 {unlockedMilestones}/{milestones.length} · 残局破 {solvedPuzzles} 关
-          </span>
+          <span>雅号 <b>{honorTitle ?? '未佩戴'}</b></span>
+          <span>残局通关 {solvedPuzzles}</span>
         </div>
       </section>
 
       <section className="ach-section" aria-label="生涯里程碑">
         <h3>
-          生涯里程碑 <small>累计达成 {unlockedMilestones} / {milestones.length}</small>
+          生涯里程碑 <small>{unlockedMilestones} / {milestones.length}</small>
         </h3>
         <div className="milestone-grid">
           {milestones.map((m) => {
@@ -303,7 +299,7 @@ function AchievementHall({
 
       <section className="ach-section" aria-label="单局实战印谱">
         <h3>
-          单局实战印谱 <small>四大谱系 · 已点亮 {stats.uniqueBadges.size} / {totalSingle}</small>
+          单局实战印谱 <small>{stats.uniqueBadges.size} / {totalSingle}</small>
         </h3>
         {ACHIEVEMENT_GROUPS.map((group) => (
           <div key={group.id} className="ach-group">
@@ -446,7 +442,7 @@ export default function RecordBook({ open, hidden }: { open: Open; hidden: boole
       </div>
       {tab === '本机练习' ? (
         <>
-          <small>仅保留最近 50 次重打结果，点击查看原局。</small>
+          <small>保留最近 50 次重打</small>
           {!saved.length && <p>在已完局的新牌谱中选择「换一手」开始练习。</p>}
           {saved.map((r) => (
             <button className="record-row" key={r.id} onClick={() => open(r.matchId)}>

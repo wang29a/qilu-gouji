@@ -1,12 +1,12 @@
 import { sortCardsDesc, type Card, type GameAction, type SeatIndex } from '@gouji/shared';
 import { shuffleCards } from '../deck.js';
 import { canForfeitPoint, canYieldToTeam, hasOpeningGroup, isFourLocked } from '../gouji.js';
-import { findLeadPlays } from '../pattern.js';
+import { findLeadPlays, groupHandByRank } from '../pattern.js';
 import { applyAction } from '../reducer.js';
 import type { GameState } from '../state.js';
 import { isSafe, unseenCards } from './memory.js';
 import { canWaitForTrap, solveDuel } from './duel.js';
-import { teamLeads } from './partnership.js';
+import { struggled, teamLeads } from './partnership.js';
 
 type Policy = (state: GameState, seat: SeatIndex) => GameAction;
 
@@ -144,20 +144,35 @@ export function planEndgame(state: GameState, seat: SeatIndex, base: GameAction,
     rules.bieSan.enabled && !me.exemptBieSan && me.hand.filter(c => c.rank === '3').length === 1 &&
     options.some(a => a.type === 'PLAY_CARDS' && me.hand.length - a.cardIds.length <= 2);
   const samples = known ? 1 : (nearTrap || atTransition) ? 12 : 5;
+  // Two low passes of the same width are weak evidence, never a void.
+  // A sampled hand with a cheap intact answer is less plausible. Halve
+  // its influence for ALL moves together. Never inspect real hidden ranks.
+  const misses: { player: SeatIndex; width: number }[] = [];
+  if (teamEndgame && active.length >= 3) {
+    const widths = new Set(state.recentTricks.map(t => t.count));
+    for (const p of active) if (p.seat !== seat) {
+      for (const width of widths) {
+        if (p.hand.length >= width && struggled(state, p.seat, width)) misses.push({ player: p.seat, width });
+      }
+    }
+  }
   for (let i = 0; i < samples; i++) {
     const deal = sample(state, seat, unseen, i);
     if (!deal) return base;
+    const weight = misses.some(({player, width}) =>
+      [...groupHandByRank(deal.seats[player].hand).values()].some(g =>
+        g.length === width && g[0]!.weight >= 11 && g[0]!.weight <= 13)) ? 0.5 : 1;
     const outcomes = options.map(a => score(deal, seat, a, policy));
     // Never compare a completed result with a rollout cut off mid-trick.
     if (outcomes.some(outcome => !outcome)) continue;
     outcomes.forEach((outcome, j) => {
-      scores[j]!.wins += outcome!.win;
-      scores[j]!.rankSum += outcome!.rankSum;
-      scores[j]!.last += outcome!.last;
-      scores[j]!.net += outcome!.net;
-      scores[j]!.trapped += outcome!.trapped;
-      scores[j]!.trapMargin += outcome!.trapMargin;
-      scores[j]!.margin += outcome!.margin;
+      scores[j]!.wins += weight * outcome!.win;
+      scores[j]!.rankSum += weight * outcome!.rankSum;
+      scores[j]!.last += weight * outcome!.last;
+      scores[j]!.net += weight * outcome!.net;
+      scores[j]!.trapped += weight * outcome!.trapped;
+      scores[j]!.trapMargin += weight * outcome!.trapMargin;
+      scores[j]!.margin += weight * outcome!.margin;
     });
   }
   // One extra team win always takes precedence. For equal wins, a place

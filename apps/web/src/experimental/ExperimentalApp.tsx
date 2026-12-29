@@ -121,7 +121,7 @@ export function ExperimentalApp({ previewControls }: { previewControls?: ReactNo
         hidden={reading}
         className={`${tableView ? 'game-shell playing' : 'game-shell'}${classicTable ? '' : ' exp-shell'}`}
       >
-        {!tableView && <ClubHeader onRead={() => readRules()} />}
+        {!tableView && <ClubHeader onRead={() => readRules()} musicOff={musicOff} onMusic={setMusicOff} />}
         {errorMsg && (
           <div className="qilu-toast fixed left-1/2 top-4 z-[60] -translate-x-1/2 px-4 py-2 text-sm font-semibold shadow-xl">
             {errorMsg}

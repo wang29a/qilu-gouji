@@ -43,13 +43,14 @@ cat > "$c/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.qilugouji.metal</string>
-<key>CFBundleName</key><string>齐鲁够级 Metal</string>
-<key>CFBundleDisplayName</key><string>齐鲁够级 Metal</string>
+<key>CFBundleName</key><string>齐鲁够级</string>
+<key>CFBundleDisplayName</key><string>齐鲁够级</string>
 <key>CFBundleExecutable</key><string>qilu-metal</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Qilu.icns</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>1</string>
+<key>NSLocalNetworkUsageDescription</key><string>开房或加入好友的够级牌桌时连接局域网设备。</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict></plist>

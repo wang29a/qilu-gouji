@@ -72,19 +72,19 @@ it('战报主副标题分开表述本局胜负、个人名次与不同赛制进�
 
   expect(settlementHeadline(withSettlement({
     series: { mode: 'best3', wins: [1, 0], points: [30, -30], streak: 1, lastWinner: 0, netA: 0, result: null },
-  }))).toEqual({ main: '本局我方胜 · 我是二科', seriesLine: '本场 1 比 0 · 还差一胜' });
+  }))).toEqual({ main: '本局我方胜 · 我是二科', seriesLine: '再胜一局夺冠' });
 
   expect(settlementHeadline(withSettlement({
     series: { mode: 'points6', wins: [1, 1], points: [40, 20], streak: 1, lastWinner: 0, netA: 1, result: null },
-  }))).toEqual({ main: '本局我方胜 · 我是二科', seriesLine: '六局积分赛第 2/6 局 · 我方 40 分，对方 20 分' });
+  }))).toEqual({ main: '本局我方胜 · 我是二科', seriesLine: null });
 
   expect(settlementHeadline(withSettlement({
     series: { mode: 'points6', wins: [3, 3], points: [60, 60], streak: 1, lastWinner: 0, netA: 0, result: 'draw' },
-  }))).toEqual({ main: '本局我方胜 · 我是二科', seriesLine: '六局积分赛平局 · 60 分对 60 分' });
+  }))).toEqual({ main: '本局我方胜 · 我是二科', seriesLine: '六局积分赛平局' });
 
   expect(settlementHeadline(withSettlement({
     series: { mode: 'free', wins: [2, 1], points: [50, -50], streak: 2, lastWinner: 0, netA: 0, result: null },
-  }))).toEqual({ main: '本局我方胜 · 我是二科', seriesLine: '无限连局第 2 局 · 我方 2 胜 1 负' });
+  }))).toEqual({ main: '本局我方胜 · 我是二科', seriesLine: null });
 });
 
 function recordedGame(rules = PRESET_SHANDONG_BIESAN, level: BotLevel = 'master', viewer: SeatIndex = 0) {

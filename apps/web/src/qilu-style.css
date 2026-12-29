@@ -1885,18 +1885,6 @@
   border: 1px solid var(--scroll-border);
   border-left: 3px solid var(--cinnabar-seal);
 }
-.report-ach-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-bottom: 8px;
-}
-.report-ach-head strong {
-  font-size: 13px;
-  font-family: var(--song);
-  color: var(--cinnabar-seal);
-}
-:root[data-paper='scene'][data-theme='night'] .report-ach-head strong { color: #f2ca7e; }
 .report-badge-list {
   display: flex;
   flex-wrap: wrap;
@@ -1916,7 +1904,6 @@
 }
 .report-badge-chip b { color: var(--cinnabar-seal); font-family: var(--song); }
 :root[data-paper='scene'][data-theme='night'] .report-badge-chip b { color: #f2ca7e; }
-.report-badge-chip span:not(.jinshi-seal) { font-size: 11px; color: var(--scroll-muted); }
 .court-progress {
   margin-left: 10px;
   padding: 2px 9px;

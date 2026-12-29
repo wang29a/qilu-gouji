@@ -1,23 +1,6 @@
-import { applyAction, chooseBotAction, type GameState } from '@gouji/engine';
-import { teamNet, type GameAction, type ReplayStep, type ReplayView } from '@gouji/shared';
-
-export interface Branch {
-  state: GameState;
-  moves: ReplayStep[];
-}
-
-export function advance(game: ReplayView, branch: Branch, input?: GameAction): Branch {
-  const { state, moves } = branch;
-  const { actor, kind } = state.turnSubState;
-  if (input && actor !== game.viewer) throw Error('请等待其他牌友出牌');
-  const action = input ?? chooseBotAction(state, actor, game.summary.level);
-  if (action.type === 'RETURN_TRIBUTE' || action.type === 'SUBMIT_TRIBUTE') throw Error('练习只支持打牌阶段');
-  const result = applyAction(state, actor, action);
-  const cards = action.type === 'PLAY_CARDS' ? state.seats[actor].hand.filter(c => action.cardIds.includes(c.id)) : [];
-  return { state: result.state, moves: [...moves, {
-    seat: actor, lead: kind === 'LEAD', kind: action.type, cards, events: result.events,
-  }] };
-}
+import type { GameState } from '@gouji/engine';
+import { teamNet, type ReplayStep, type ReplayView } from '@gouji/shared';
+export { advance, type Branch } from '@gouji/table/puzzles';
 
 export function divergence(original: ReplayStep[], practice: ReplayStep[]) {
   const key = (s: ReplayStep) => [

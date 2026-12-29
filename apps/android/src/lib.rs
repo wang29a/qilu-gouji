@@ -153,6 +153,7 @@ impl Display {
 }
 #[derive(Default)]
 struct Game {
+    network: qilu_table_net::Network,
     context: Option<Context>,
     display: Option<Display>,
 }
@@ -176,6 +177,16 @@ impl Game {
             self.context = Some(ctx);
         }
         let args: String = env.get_string(&input).map_err(|e| e.to_string())?.into();
+        let args = if args.starts_with("[\"network\"") {
+            let Some(event) = self.network.poll() else {
+                return Ok(r#"{"idleNetwork":true}"#.into());
+            };
+            let mut input: Value = serde_json::from_str(&args).map_err(|e| e.to_string())?;
+            input[5] = Value::String(event.to_string());
+            input.to_string()
+        } else {
+            args
+        };
         let output: String = self.context.as_ref().unwrap().with(|c| {
             let game: Object = c.globals().get("Qilu").map_err(|e| e.to_string())?;
             let send: Function = game.get("dispatch").map_err(|e| e.to_string())?;
@@ -184,6 +195,9 @@ impl Game {
                 .map_err(|e| e.to_string())
         })?;
         let mut frame: Value = serde_json::from_str(&output).map_err(|e| e.to_string())?;
+        self.network.commands(&frame);
+        frame["online"] = Value::Bool(self.network.active());
+        frame.as_object_mut().ok_or("bad frame")?.remove("net");
         if let Some(display) = self
             .display
             .as_mut()

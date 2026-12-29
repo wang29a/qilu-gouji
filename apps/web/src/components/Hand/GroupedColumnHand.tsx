@@ -29,6 +29,7 @@ export function GroupedColumnHand({ view, large = false }: { view: PlayerTableVi
   }, [large]);
 
   const [scrollable, setScrollable] = useState(false);
+  const smartFollow = useGameStore(s => s.preferences.smartFollow);
   const motion = useMotion() && !view.soloPause?.paused && (view.watchSpeed ?? 1) === 1;
   const handKey = hand.map(c => c.id).join(',');
   const prevHandRef = useRef<{ matchId: string; count: number; rects: Map<number, CardPoint> } | null>(null);
@@ -101,7 +102,7 @@ export function GroupedColumnHand({ view, large = false }: { view: PlayerTableVi
               { transform: `translate3d(${dx}px, ${dy}px, 0)` },
               { transform: 'translate3d(0, 0, 0)' },
             ],
-            { id: 'hand-reflow', duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+            { id: 'hand-reflow', duration: 240 / useGameStore.getState().preferences.animationRate, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
           );
           animations.push(anim);
         }
@@ -116,17 +117,6 @@ export function GroupedColumnHand({ view, large = false }: { view: PlayerTableVi
     for (const anim of flipsRef.current) anim.cancel();
     flipsRef.current = [];
   }, []);
-
-  useEffect(() => {
-    if (!selectedCardIds.length || opening) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (document.querySelector('dialog[open], :popover-open')) return;
-      clearSelection();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedCardIds.length, opening, clearSelection]);
 
   const selectedSet = useMemo(() => new Set(selectedCardIds), [selectedCardIds]);
 
@@ -161,7 +151,7 @@ export function GroupedColumnHand({ view, large = false }: { view: PlayerTableVi
       }
     }
     const response = responses.get(cards[0]!.rank);
-    if (response) {
+    if (response && (!clicked || smartFollow)) {
       const ids = response.map(c => c.id);
       if (!clicked) {
         const alreadyPicked = selectedSet.size === ids.length &&
@@ -254,7 +244,7 @@ export function GroupedColumnHand({ view, large = false }: { view: PlayerTableVi
           )) : (
             <>
               <span className="font-semibold text-amber-300">手牌 {hand.length} 张</span>
-              {responses.size > 0 ? <span className="text-emerald-200">点绿列跟 {needed} 张</span>
+              {smartFollow && responses.size > 0 ? <span className="text-emerald-200">点绿列跟 {needed} 张</span>
                 : scrollable ? <span>↔ 滑动</span>
                 : null}
             </>

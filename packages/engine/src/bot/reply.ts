@@ -1,8 +1,8 @@
 import type { BotSkills } from './skills.js';
-import type { Card, GameAction, SeatIndex } from '@gouji/shared';
-import { canOpenPoint, canYieldToTeam, isPureGouji } from '../gouji.js';
+import type { BotStyle, Card, GameAction, SeatIndex } from '@gouji/shared';
+import { canOpenPoint, canYieldToTeam, hasOpeningGroup, isPureGouji } from '../gouji.js';
 import { groupHandByRank, parsePlay } from '../pattern.js';
-import { allyCanReceive, changeWidth, rescueOptions, supportReply } from './partnership.js';
+import { allyCanReceive, behindOnPoints, changeWidth, needsOpening, rescueOptions, supportReply } from './partnership.js';
 import { jieFengRecipient } from '../router.js';
 import { isSafe } from './memory.js';
 import { cappedByBigJokers, finishLine } from './finish.js';
@@ -56,7 +56,7 @@ function takeSingleLead(state: GameState, seat: SeatIndex, skills: BotSkills,
 
 // Compare complete burn lines, counting the jokers left after the first
 // response. With wild twos we can fold them into the final hanging group.
-function chooseBurn(state: GameState, seat: SeatIndex, beating: Card[][], skills: BotSkills): GameAction {
+function chooseBurn(state: GameState, seat: SeatIndex, beating: Card[][], skills: BotSkills, style?: BotStyle): GameAction {
   const sub = state.turnSubState;
   if (sub.kind !== 'BURN_WINDOW') return { type: 'PASS' };
   const target = state.seats[sub.lastPlay.seat];
@@ -94,7 +94,12 @@ function chooseBurn(state: GameState, seat: SeatIndex, beating: Card[][], skills
     // require a short, safe exit, even when we have first refusal.
     if (!skills.planBurn && (moves || !safeFirst)) continue;
     const exposed = Number(!safeFirst) + (protectedRun ? 0 : Math.max(0, groups.size - big));
-    if (exposed > 1 || (ally && (exposed || moves > 1))) continue;
+    // Take a short burn against a closing enemy only if one complete
+    // hanging hand remains. Never raise the risk for an ally's play.
+    const race = style === 'burn' && !ally && target.finishRank === null &&
+      capacity(state, target.seat) <= first.totalCount && moves === 1 && small > 0 &&
+      !shaoPai.allowCounterBurn && !shaoPai.firstHandJieShao;
+    if ((exposed > 1 && !race) || (ally && (exposed || moves > 1))) continue;
     // In first-hand-only rooms prefer protecting the entry to the run.
     const risk = exposed * 10 + moves * 2 + Number(!safeFirst) * (shaoPai.firstHandJieShao ? 6 : 1);
     if (risk < bestRisk) {
@@ -105,7 +110,7 @@ function chooseBurn(state: GameState, seat: SeatIndex, beating: Card[][], skills
   return best ? { type: 'PLAY_CARDS', cardIds: best.map(c => c.id), asBurn: true } : { type: 'PASS' };
 }
 
-export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][], skills: BotSkills, replies?: Card[][]): GameAction {
+export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][], skills: BotSkills, replies?: Card[][], style?: BotStyle): GameAction {
   const { turnSubState: sub, rules } = state;
   const player = state.seats[seat];
   const pass = { type: 'PASS' } as const;
@@ -113,8 +118,9 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
   const target = state.seats[sub.lastPlay.seat];
   const { hand } = player;
   const { teamwork, guardFinish, flexibleReplies, countCards } = skills;
-  if (sub.kind === 'BURN_WINDOW') return chooseBurn(state, seat, beating, skills);
+  if (sub.kind === 'BURN_WINDOW') return chooseBurn(state, seat, beating, skills, style);
   if (target.burningActive && target.team === player.team) return pass;
+  const behind = skills.teamPoints && behindOnPoints(state, seat);
   // A teammate who has gone out no longer needs the lead. Their last
   // three can still be intercepted before our team gets the wind.
   const protectWind = teamwork && target.finishRank !== null && sub.kind === 'NORMAL_CLOCKWISE' &&
@@ -123,7 +129,7 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
     if (skills.teamEndgame && replies && !player.burningActive) {
       replies.push(...rescueOptions(state, seat, beating));
     }
-    const support = teamwork && supportReply(state, seat, beating, countCards);
+    const support = teamwork && supportReply(state, seat, beating, countCards, behind);
     if (support) {
       // With three seats left, spending the last stopper to cover a 3
       // can give the enemy the very place needed to win the match.
@@ -158,6 +164,35 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
   const jokers = (groups.get('SJ')?.length ?? 0) + (groups.get('BJ')?.length ?? 0);
   const urgent = trap || target.burningActive;
   const close = hand.length <= 6 || (target.finishRank === null && target.hand.length <= 4);
+  // Leave short endings to the search. While the table is crowded, a
+  // rival with two cards in single4 must lead a single before their 3.
+  // Save a high single for that turn instead of taking this trick.
+  const crowded = !state.luanChanActive && !state.seats.some(p => p.finishRank === 1);
+  if (teamwork && crowded && !urgent && !denyPoint && !opening && !player.burningActive &&
+      rules.bieSan.enabled && rules.menPai.enabled && rules.menPai.condition === 'last_three' &&
+      target.team !== player.team && target.finishRank === null && !target.exemptBieSan &&
+      rules.deckMode === 'single4' && target.hand.length === 2 && hand.length > 4 && sub.kind === 'NORMAL_CLOCKWISE' &&
+      beating.length && hand.some(c => c.weight >= 14) && !beating.some(g => g.length === hand.length)) return pass;
+  // Before first place is settled a single 2 usually buys the lead for
+  // free if the opposite seat always saves every joker. Contest it with
+  // a spare joker, or trade the small one late if a 2 can win back a lead.
+  const racing = skills.raceForFirst && crowded &&
+    target.team !== player.team && rules.goujiThreshold.pureTwosMinCount === 1;
+  const counterTwo = racing && sub.kind === 'GOUJI_OPPONENT' &&
+    sub.lastPlay.baseRank === '2' && sub.lastPlay.totalCount === 1 &&
+    (jokers > 1 || (hand.length > 6 && groups.has('SJ') && groups.has('2') && target.hand.length <= 10));
+  // Keep a big joker for the finish. Admit a single 2 as a fallback
+  // after the opening exchanges, without preferring it to a cheap single.
+  const covered = racing && groups.has('BJ');
+  const spareTwo = (groups.get('2')?.length ?? 0) > 1;
+  const spare = jokers > 1 || spareTwo;
+  // A small joker alone is not a cap. With two 2s after opening we can
+  // lose one contest and still have a second entry and a covered group.
+  const secondEntry = racing && !opening && groups.has('SJ') && spareTwo;
+  const raceSingle = (covered || secondEntry) && sub.kind === 'NORMAL_CLOCKWISE' &&
+    (spare || hand.length > 10 || target.hand.length < hand.length) &&
+    (player.hasPlayedNonThree || target.hand.length <= 10 || hand.length <= 16);
+  const raceGroup = covered && !opening && hand.length <= 16;
   // Only contest an enemy's ordinary play when a different low group
   // will remain to lead. Don't spend control cards or derail a point plan.
   const redirect = teamwork && !urgent && !close && !opening && sub.kind === 'NORMAL_CLOCKWISE' &&
@@ -167,10 +202,22 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
   const takeLead = !urgent && !close && takeSingleLead(state, seat, skills, groups, jokers, opening);
   // Keep a point hand in reserve when our first chance to act is just
   // a low ordinary play. A live challenge from the opposite seat takes priority.
-  const lowOpener = opening && !player.hasPlayedNonThree && !sub.lastPlay.isGouji &&
+  const challenge = opening && !urgent && target.team !== player.team;
+  const catchUp = challenge && (behind || (style && (!teamwork || hand.length < 16) && behindOnPoints(state, seat))) && needsOpening(state, seat);
+  const press = challenge && style === 'press' && (!teamwork || hand.length < 20) && !close && (jokers > 0 || groups.has('2') || denyPoint);
+  const prepareBurn = challenge && style === 'burn' && skills.planBurn && rules.shaoPai.enabled &&
+    !close && groups.has('BJ') && groups.has('SJ');
+  const seekPoint = catchUp || press || prepareBurn;
+  const patient = style === 'patient' && challenge && !seekPoint && !close &&
+    !sub.lastPlay.isGouji && (jokers > 0 || groups.has('2'));
+  const lowOpener = opening && !seekPoint && !player.hasPlayedNonThree && !sub.lastPlay.isGouji &&
     sub.kind === 'NORMAL_CLOCKWISE' && sub.lastPlay.cards.every(c => c.weight < 10);
+  // Only extend the defence budget against a live opposing opening.
+  // The last natural opening group and the final stopper stay reserved.
+  const defend = denyPoint && (behind || (teamwork && behindOnPoints(state, seat)));
   let best: Card[] | undefined;
   let bestCost = Infinity;
+  let bestPreferred = false;
   for (const cards of beating) {
     if (cards.length === hand.length) return play(cards);
     const p = parsePlay(cards, rules)!;
@@ -179,9 +226,21 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
     const natural = isPureGouji(p);
     const breaksOpening = opening && !natural && !p.isPureJoker && isPureGouji(parsePlay(pool, rules)!);
     const control = p.hasJoker || p.twoCount > 0;
+    // A natural overcall can both stop their point and earn ours. When
+    // spending wildcards, retain a way to open and a stopper for later.
+    const pointBlock = defend && control && !p.bigJokerCount &&
+      !p.isPureTwo && !p.isPureJoker && (!p.hasJoker || p.smallJokerCount < jokers) &&
+      jokers + (groups.get('2')?.length ?? 0) > p.twoCount + p.smallJokerCount &&
+      (!opening || hasOpeningGroup(hand.filter(c => !cards.includes(c)), rules));
     // Do not turn a low pair into a stray single to cover our own wind.
     // A triple can still leave a playable pair behind.
     if (receivingWind && cards.length === 1 && pool.length === 2 && !control && p.baseWeight <= 10) continue;
+    // A lone small joker can still protect an entire low group. Even
+    // when short, avoid volunteering it on an ordinary exchange.
+    if (guardFinish && crowded && !urgent && !counterTwo && !pointBlock &&
+        rules.bieSan.enabled && !player.exemptBieSan && p.hasJoker &&
+        p.smallJokerCount + p.bigJokerCount === jokers &&
+        hand.some(c => c.weight >= 4 && c.weight < 12 && !cards.includes(c))) continue;
     const regain = redirect && !split && !control && p.baseWeight >= 12;
     const singleTwo = p.isPureTwo && cards.length === 1;
     const claim = singleTwo && (takeLead || (cutWind && target.team !== player.team && jokers > 0));
@@ -195,18 +254,19 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
     }
     // Keep potentially useful opening combinations intact even against a
     // short opponent, unless this is a direct rescue or our own last few cards.
-    if (!urgent && hand.length > 6 && breaksOpening) continue;
+    if (!urgent && hand.length > 6 && breaksOpening && !pointBlock) continue;
     if (!flexibleReplies && !urgent && hand.length > 6 && !control && split && !natural) continue;
     if (skills.saveBigJoker && !urgent && !denyPoint &&
         p.bigJokerCount && groups.get('BJ')!.length === p.bigJokerCount &&
         hand.some(c => c.rank !== '3' && c.weight < 15 && !cards.includes(c))) continue;
     if (guardFinish && !urgent && !denyPoint) {
-      // With a spare 2 we can still regain the lead later. Save the
-      // last small joker to cover a weak group then. Without that 2
-      // passing every time can strand the joker and the entire group.
+      // Even with no 2 left, spending our last joker can expose the
+      // reserved 3 behind a low group. A high group may stand on its own.
       const lastCover = rules.bieSan.enabled && !player.exemptBieSan && p.hasJoker &&
-        p.smallJokerCount + p.bigJokerCount === jokers && (groups.get('2')?.length ?? 0) > p.twoCount;
-      if (lastCover && hand.some(c => c.rank !== '3' && c.weight < 15 && !cards.includes(c))) continue;
+        p.smallJokerCount + p.bigJokerCount === jokers;
+      const canReenter = (groups.get('2')?.length ?? 0) > p.twoCount;
+      if (lastCover && !counterTwo && hand.some(c => c.rank !== '3' && !cards.includes(c) &&
+          (canReenter ? c.weight < 15 : !state.luanChanActive && c.weight < 12))) continue;
       if (!claim && p.twoCount && !jokers && p.twoCount === groups.get('2')!.length &&
           hand.some(c => c.rank !== '3' && !cards.includes(c) && c.weight < 12)) continue;
     }
@@ -224,7 +284,14 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
       continue;
     }
     // An ordinary trick is rarely worth a joker, a 2 or our opening group.
-    if (!urgent && !close && !claim) {
+    // A spare joker can carry an entire rank off the table. Admit the
+    // option at normal cost, so a cheaper intact group still goes first.
+    const carry = covered && !opening && !split && cards.length > 1 &&
+      !p.twoCount && p.smallJokerCount + p.bigJokerCount === 1 &&
+      cappedByBigJokers(groups.get('BJ')!.length - p.bigJokerCount, rules);
+    const contest = pointBlock || counterTwo || carry || (raceSingle && singleTwo) ||
+      (raceGroup && !split && !p.hasJoker && !p.isPureTwo);
+    if (!urgent && !close && !claim && !contest) {
       if (lowOpener && natural) continue;
       // A pair of twos can stop a pure K/A pair if there is still a 2
       // in reserve. Never spend the only joker just to deny an opening.
@@ -239,7 +306,7 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
     }
     // Do not spend the last joker on an ordinary trick when it can
     // protect a weak penultimate hand instead.
-    if (!urgent && !denyPoint && p.hasJoker && p.bigJokerCount + p.smallJokerCount === jokers &&
+    if (!urgent && !denyPoint && !counterTwo && p.hasJoker && p.bigJokerCount + p.smallJokerCount === jokers &&
         target.hand.length > 4 && rules.bieSan.enabled && !player.exemptBieSan &&
         hand.some(c => c.rank !== '3' && !cards.includes(c) && c.weight < 12)) continue;
     // Search can only reconsider moves that also passed the tactical limits.
@@ -251,9 +318,12 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
     const cost = p.baseWeight - (secure ? 14 : 0) + (breaksOpening ? 12 : 0) +
       (claim ? 0 : (split ? 4 : 0) + 8 * p.twoCount) + 16 * p.smallJokerCount + 24 * p.bigJokerCount -
       (natural && opening ? 4 : 0) - (regain ? 8 : 0);
-    if (cost < bestCost) {
+    const preferred = !split && (seekPoint && natural ||
+      patient && !p.isGouji && !control && p.baseWeight <= 11);
+    if (preferred !== bestPreferred ? preferred : cost < bestCost) {
       best = cards;
       bestCost = cost;
+      bestPreferred = preferred;
     }
   }
   if (best) return play(best);

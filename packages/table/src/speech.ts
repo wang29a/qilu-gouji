@@ -69,9 +69,11 @@ export function reaction(view: PlayerTableView, events: readonly PublicGameEvent
   const wind = events.find(e => e.type === 'JIE_FENG');
   if (wind) return line(wind.seat, 'wind', 8);
   const start = events.find(e => e.type === 'BURN_STARTED');
-  if (start) return line(start.burner, 'burn');
+  if (start) return line(start.burner, start.counter ? 'counter' : 'burn');
   const duel = events.find(e => e.type === 'GOUJI_TRIGGERED');
-  if (duel) return line(duel.attacker, counter ? 'counter' : 'duel', 8);
+  // Counter lines refer to burning back. An ordinary reply to the
+  // opposite seat should leave room for the card call.
+  if (duel) return counter ? undefined : line(duel.attacker, 'duel', 8);
   const play = events.find(e => e.type === 'CARDS_PLAYED');
   if (play && seq === 1) return line(play.seat, 'lead');
 }

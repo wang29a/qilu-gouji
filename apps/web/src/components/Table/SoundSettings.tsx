@@ -19,7 +19,7 @@ export function savedSpeech(): SpeechOptions {
   };
 }
 
-export function SoundSettings({ musicOff, onMusic }: { musicOff: boolean; onMusic: (off: boolean) => void }) {
+export function SoundSettings({ musicOff, onMusic, inline }: { inline?: boolean; musicOff: boolean; onMusic: (off: boolean) => void }) {
   const [track, setTrack] = useState(savedTrack);
   function selectTrack(next: MusicTrack) {
     localStorage.setItem('gouji_music_track', next);
@@ -51,10 +51,10 @@ export function SoundSettings({ musicOff, onMusic }: { musicOff: boolean; onMusi
   ];
 
   return <>
-    <button type="button" className="theme-icon" aria-label="声音设置" title="声音设置" popoverTarget="audio-settings">
+    {!inline && <button type="button" className="theme-icon" aria-label="声音设置" title="声音设置" popoverTarget="audio-settings">
       <AudioLines size={16} />
-    </button>
-    <div id="audio-settings" popover="auto" aria-label="声音设置" role="group">
+    </button>}
+    <div className={inline ? "settings-mix" : undefined} id={inline ? undefined : "audio-settings"} popover={inline ? undefined : "auto"} aria-label="声音设置" role="group">
       {options.map(({ label, Icon, active, toggle }) => (
         <button key={label} type="button" role="switch" aria-checked={active} onClick={toggle}>
           <Icon size={16} />{label}<i aria-hidden />

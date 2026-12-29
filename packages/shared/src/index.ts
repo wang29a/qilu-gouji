@@ -5,3 +5,6 @@ export * from './view.js';
 export * from './protocol.js';
 export * from './replay.js';
 export * from './series.js';
+export * from './bots.js';
+export * from './journey.js';
+export * from './arena.js';

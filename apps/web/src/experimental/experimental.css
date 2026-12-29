@@ -1223,7 +1223,10 @@
 }
 .exp-pause button.theme-icon::after { content: attr(aria-label); }
 .exp-pause footer { grid-template-columns: 2fr 3fr; }
-.exp-pause footer .exp-continue { background: #125348; color: #fff6de; font-size: 17px; }
+.exp-pause-grid .exp-continue { grid-column: 1 / -1; min-height: 50px; }
+.exp-pause-grid:has(.exp-continue) > button:last-child:nth-child(even):is(.exp-redeal-btn,.ledger-link,[data-full-rules]) { grid-column: 1 / -1; }
+.exp-pause footer > button:only-child { grid-column: 1 / -1; }
+.exp-pause :is(footer,.exp-pause-grid) .exp-continue { background: #125348; color: #fff6de; font-size: 17px; }
 .exp-pause-grid > button:hover, .exp-pause footer > button:hover { filter: brightness(.95); }
 .exp-pause-links { margin-top: 16px; display: flex; gap: 16px; align-items: center; justify-content: center; }
 .exp-pause-links > :is(button,a) { display: inline-flex; align-items: center; min-height: 30px; color: #81551c; font-size: 14px; text-decoration: underline; text-underline-offset: 4px; }

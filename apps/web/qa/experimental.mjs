@@ -34,10 +34,10 @@ function finalizeVideoFile(basePathNoExt, b64, mime) {
 const button = (p, name) => p.getByRole('button', { name, exact: true }).last();
 const click = (p, name) => button(p, name).click();
 
-function checkSeatRoles(seats, scene) {
+function checkSeatRoles(seats, scene, viewerLabel = '自己') {
   // Read the actual Pixi text. Hand size is still needed for play and layout.
-  assert.deepEqual(seats.map(s => s.roleText), ['自己', '敌方', '联邦', '对头', '联邦', '敌方'],
-    `${scene} 六席应只标明关系，不显示剩牌数`);
+  assert.deepEqual(seats.map(s => s.roleText), [viewerLabel, '敌方', '联邦', '对头', '联邦', '敌方'],
+    `${scene} 六席应只标明关系或已确定的名次，不显示剩牌数`);
 }
 
 async function waitExpReady(p) {
@@ -1620,7 +1620,7 @@ export async function experimental({ context, url, screenshot, save, dir }) {
     };
   });
   assert.ok(specAudit.watchTop > 0, '观战底栏未渲染');
-  checkSeatRoles(specAudit.boxes.seats, '走科后观战');
+  checkSeatRoles(specAudit.boxes.seats, '走科后观战', '头科');
   assert.ok(specAudit.dx <= 1 && specAudit.dy <= 1, `观战模式溢出 dx=${specAudit.dx} dy=${specAudit.dy}`);
   for (let i = 0; i < specAudit.boxes.seats.length; i++) {
     const si = specAudit.boxes.seats[i];

@@ -35,7 +35,7 @@ export function glyphs() {
 }
 
 // Render decorative game UI at build time alongside the shared textures.
-export async function ornaments({ icons, brush }) {
+export async function ornaments({ icons, brush, stageBrush }) {
   const out = {};
   const c = document.createElement('canvas'),
     g = c.getContext('2d');
@@ -67,6 +67,86 @@ export async function ornaments({ icons, brush }) {
     g.fillText(text, 320, 85);
     save(key);
   }
+  // A landscape inscription, with the margins painted separately so the view
+  // can narrow without squeezing the type. Measurements here are in table units.
+  document.fonts.add(await new FontFace('StageBrush', 'url(data:font/ttf;base64,' + stageBrush + ')').load());
+  for (const night of [false, true]) {
+    const theme = night ? 'night' : 'day';
+    const paint = (path, color) => {
+      g.fillStyle = color;
+      g.fill(new Path2D(path));
+    };
+    const vertical = (top, bottom, y1, y2) => {
+      const fill = g.createLinearGradient(0, y1, 0, y2);
+      fill.addColorStop(0, top);
+      fill.addColorStop(1, bottom);
+      return fill;
+    };
+    for (const [mode, text] of [['4', '四户乱缠'], ['3', '三户乱缠']]) {
+      size(600, 144);
+      g.scale(4, 4);
+      g.font = '28px StageBrush';
+      g.textAlign = 'center';
+      const metrics = g.measureText(text);
+      const baseline = 18 + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
+      g.fillStyle = night ? vertical('#fff3ce', '#efbc68', 7, 32) : '#113d37';
+      g.shadowColor = night ? '#051c1c' : '#fff9e7';
+      g.shadowBlur = 9;
+      [...text].forEach((glyph, i) => g.fillText(glyph, 75 + (i - 1.5) * 31, baseline));
+      save('luanchan-' + mode + '-' + theme);
+    }
+
+    // A vermilion sun over the lake by day, a pale moon at night. Stagger
+    // the ridges and let each wash dissolve into the table sky at the waterline.
+    const mist = night ? '#b3cfbb' : '#2a5e59';
+    const pine = night ? '#69b6ab' : '#124942';
+    const glint = night ? '#f6cf87' : '#b07835';
+    for (const side of ['left', 'right']) {
+      size(396, 144);
+      g.scale(4, 4);
+      const left = side === 'left';
+      if (left) {
+        g.fillStyle = vertical(night ? '#fff2c5' : '#c53920', night ? '#ffd99633' : '#ea613512', 7, 22);
+        g.beginPath();
+        g.arc(72, 14.5, 7.5, 0, Math.PI * 2);
+        g.fill();
+      } else {
+        // Two swallows in the open space above the far bank.
+        paint('M9 10Q13 9 15 12Q17 8 23 8Q18 9.6 15 14Q13 11 9 10Z M23 15Q26 14 28 16Q30 13 34 13Q30 14.4 28 18Q26 16 23 15Z', night ? '#efd399' : '#17413d');
+      }
+      paint(left
+        ? 'M0 26Q19 22 25 17L28 18L36 13L37 14L41 11L43 11L46 8L47 9L50 6L52 9L54 9L55 12L57 12Q61 17 65 17L70 21L81 16Q84 21 99 26Z'
+        : 'M0 26Q28 23 40 16L44 12L48 14L51 11L53 12L57 9L58 6L60 7L62 5L64 6L65 9L67 10L68 13L72 12L73 15L78 17L83 16Q89 23 99 26Z',
+        vertical(mist + '98', mist + '00', 7, 26));
+      paint(left
+        ? 'M50 6L46 13L47 12L42 18L43 14L38 16L42 11L43 11L46 8L47 9Z M55 11L58 18L60 19L62 21L60 15Z'
+        : 'M62 5L60 10L58 11L57 15L55 13L49 18L56 9L57 9L58 6L60 7Z M64 7L64 11L68 16L65 10Z',
+        mist + '40');
+      paint(left
+        ? 'M1 27L16 24L24 19L27 20L34 16L39 18L43 16L49 20L53 20L62 24L74 20L77 21L83 18L91 24L99 27Z'
+        : 'M0 27L13 24L23 18L29 21L36 20L43 15L47 16L49 14L54 17L59 17L67 22L72 19L77 21L80 20L89 24L99 27Z',
+        vertical(pine + 'd6', pine + '00', 15, 27));
+      paint(left
+        ? 'M0 27Q20 26 32 21L36 22L40 19L53 25L60 26L90 27Z M53 27L68 25L77 22L80 23L85 21L97 27Z'
+        : 'M0 27L11 24L16 21L21 23L27 22L35 26L44 27Z M20 27L45 25L55 20L58 21L64 18L76 24Q83 26 99 27Z',
+        vertical(pine, pine + '15', 19, 28));
+      paint(left
+        ? 'M1 28Q36 26 87 28Q38 28.6 1 28 M61 29.5L97 29L81 30Z M21 31L42 30L70 31Z'
+        : 'M98 28Q60 26 11 28Q60 28.6 98 28 M6 30L43 29L27 30.4Z M35 31L61 30L87 31Z', glint);
+      save('luanchan-' + side + '-' + theme);
+    }
+  }
+  // Inset strip with the same clipped corners as the portrait, day and night.
+  size(252, 54);
+  g.scale(3, 3);
+  const warning = g.createLinearGradient(0, 0, 0, 18);
+  warning.addColorStop(0, '#ae402b');
+  warning.addColorStop(1, '#85271c');
+  g.fillStyle = warning;
+  g.fill(new Path2D('M0 0H84V11L77 18H7L0 11Z'));
+  g.fillStyle = '#e7be78';
+  g.fillRect(0, 0, 84, 0.8);
+  save('luanchan-urgency');
   for (const [name, rgb] of [
     ['paper', '250,245,225'],
     ['ink', '7,32,33'],
@@ -191,46 +271,51 @@ export async function ornaments({ icons, brush }) {
   g.lineWidth = 2;
   g.stroke();
   save('pick-ring');
-  size(840, 688);
-  const bg = g.createLinearGradient(0, 0, 0, 688);
-  bg.addColorStop(0, '#fffaf0');
-  bg.addColorStop(1, '#f3e7d0');
-  g.beginPath();
-  g.roundRect(2, 2, 836, 684, 21);
-  g.fillStyle = bg;
-  g.fill();
-  g.lineWidth = 3;
-  g.strokeStyle = '#a4793b';
-  g.stroke();
-  g.beginPath();
-  g.roundRect(10, 10, 820, 668, 14);
-  g.lineWidth = 1;
-  g.strokeStyle = '#ba9857bb';
-  g.stroke();
-  for (const [x, y, sx, sy] of [
-    [17, 17, 1, 1],
-    [823, 17, -1, 1],
-    [17, 671, 1, -1],
-    [823, 671, -1, -1],
+  for (const [name, top, bottom, border, rule, corner] of [
+    ['ledger', '#fffaf0', '#f3e7d0', '#a4793b', '#ba9857bb', '#ab7b39ad'],
+    ['ledger-night', '#103736', '#082223', '#c8984e', '#d5a25370', '#e3b565bc'],
   ]) {
-    g.save();
-    g.translate(x, y);
-    g.scale(sx, sy);
-    g.lineWidth = 2;
-    g.strokeStyle = '#ab7b39ad';
+    size(840, 688);
+    const bg = g.createLinearGradient(0, 0, 0, 688);
+    bg.addColorStop(0, top);
+    bg.addColorStop(1, bottom);
     g.beginPath();
-    g.moveTo(40, 0);
-    g.lineTo(0, 0);
-    g.lineTo(0, 40);
-    g.moveTo(27, 0);
-    g.lineTo(27, 11);
-    g.lineTo(11, 11);
-    g.lineTo(11, 27);
-    g.lineTo(0, 27);
+    g.roundRect(2, 2, 836, 684, 21);
+    g.fillStyle = bg;
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = border;
     g.stroke();
-    g.restore();
+    g.beginPath();
+    g.roundRect(10, 10, 820, 668, 14);
+    g.lineWidth = 1;
+    g.strokeStyle = rule;
+    g.stroke();
+    for (const [x, y, sx, sy] of [
+      [17, 17, 1, 1],
+      [823, 17, -1, 1],
+      [17, 671, 1, -1],
+      [823, 671, -1, -1],
+    ]) {
+      g.save();
+      g.translate(x, y);
+      g.scale(sx, sy);
+      g.lineWidth = 2;
+      g.strokeStyle = corner;
+      g.beginPath();
+      g.moveTo(40, 0);
+      g.lineTo(0, 0);
+      g.lineTo(0, 40);
+      g.moveTo(27, 0);
+      g.lineTo(27, 11);
+      g.lineTo(11, 11);
+      g.lineTo(11, 27);
+      g.lineTo(0, 27);
+      g.stroke();
+      g.restore();
+    }
+    save(name);
   }
-  save('ledger');
   size(160, 92);
   g.strokeStyle = '#203e43';
   g.lineCap = 'round';

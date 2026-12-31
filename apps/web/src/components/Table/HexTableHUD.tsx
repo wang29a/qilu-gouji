@@ -1,3 +1,4 @@
+import { ExchangeButton } from '../Settlement/TributeSheet.js';
 import { InkWord } from './calligraphy.js';
 import { InkSweep } from './InkSweep.js';
 import { useMotion } from '../ThemeSwitch.js';
@@ -165,7 +166,6 @@ function TableFrame({ view, motion, asking, duel, owner, actor, children }: {
 }
 
 export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableView; showRemaining?: boolean }) {
-  const dealMatchId = useGameStore(state => state.preferences.openingDeal ? state.dealMatchId : null);
   const seatSignal = useGameStore(state => state.seatSignal);
   const motion = useMotion() && !view.soloPause?.paused && (view.watchSpeed ?? 1) === 1;
   const fresh = useFreshMarks(motion);
@@ -221,8 +221,7 @@ export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableV
         {seatAt(3)}
         <div className="trick">
           {!last && view.phase === 'PLAYING' && <EmptyTrick />}
-          {view.phase === 'TRIBUTING' && <strong>{view.allowedActions.includes('SUBMIT_TRIBUTE') ? '进贡 · 大王、小王、2' : '等待进贡'}</strong>}
-          {view.phase === 'RETURNING_TRIB' && <strong>{view.allowedActions.includes('RETURN_TRIBUTE') ? '选小牌还贡' : '等待还贡'}</strong>}
+          {(view.phase==='TRIBUTING'||view.phase==='RETURNING_TRIB') && <ExchangeButton key={view.matchId} view={view}/>}
           {last && owner && (
             <div className="current-play" role="group" data-owner={place(owner.seat)}
               aria-label={`${tableName(owner)}已出，第${history.length || 1}手`}>
@@ -247,7 +246,7 @@ export function HexTableHUD({ view, showRemaining = true }: { view: PlayerTableV
         {seatAt(0)}
       </div>
       <div className="table-side" data-side="right">{seatAt(4)}{seatAt(5)}</div>
-      {motion && dealMatchId === view.matchId && <OpeningDeal key={dealMatchId} />}
+      {motion && <OpeningDeal matchId={view.matchId} />}
     </TableFrame>
   );
 }

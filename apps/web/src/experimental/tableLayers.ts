@@ -1,3 +1,6 @@
+import { tributePrompt } from '@gouji/table/tributes';
+import { selectionIssue } from '@gouji/table/decision';
+import { portraitAt, type Gesture } from '@gouji/table/portrait';
 import { seatStyle } from '@gouji/table/seatStyle';
 import { DEAL_SECONDS, PACKET_INTERVAL, dealDelay, packetAt, dealAt, launch, landingAura, auraAt, LANDING_CONTACT, flightAt, flightDelay, landing, springLift } from '@gouji/table/motion';
 import { canForfeitPoint } from '@gouji/engine';
@@ -358,6 +361,10 @@ export class PixiSeatsLayer {
   private readonly seats: SeatVisual[] = [];
   private time = 0;
   private lastBannerId: number | undefined;
+  private gesture?: Gesture & { at: number };
+  react(g?: Gesture) {
+    this.gesture = g && { ...g, at: this.time };
+  }
   private activeDeadline: number | null = null;
   private activeOffset: number | null = null;
   private seatW = 88;
@@ -516,6 +523,7 @@ export class PixiSeatsLayer {
   }
 
   get hasActiveMotion(): boolean {
+    if (this.gesture) return true;
     for (const s of this.seats) {
       if (
         Math.abs(s.scaleCur - s.scaleTarget) > 0.002 ||
@@ -1031,10 +1039,16 @@ export class PixiSeatsLayer {
     const safeDt = Math.min(dt, 0.06);
     this.time += safeDt;
     const lerp = motion ? 1 - Math.exp(-12 * safeDt) : 1;
+    const g = this.gesture;
+    const age = g ? this.time - g.at : 0;
+    if (!motion || (g && age >= g.delay + g.duration)) this.gesture = undefined;
+    const pose = this.gesture && portraitAt(this.gesture, age, this.seatW);
 
     for (const s of this.seats) {
       s.scaleCur += (s.scaleTarget - s.scaleCur) * lerp;
       s.cardGroup.scale.set(s.scaleCur);
+      if (pose && s.offset === g?.offset) s.cardGroup.position.set(pose.dx, pose.dy);
+      else s.cardGroup.position.set(0, 0);
 
       const hw = s.boxW * 0.5;
       const hh = s.boxH * 0.5;
@@ -1277,7 +1291,7 @@ export class PixiTrickLayer {
     view: PlayerTableView,
     metrics: TableMetrics,
     avatars: readonly number[],
-    day: boolean,
+    { day, lightPaper, selected }: { day: boolean; lightPaper: boolean; selected: readonly number[] },
     motion: boolean,
     isContinuousMove: boolean,
     counterBurn: boolean,
@@ -1290,7 +1304,7 @@ export class PixiTrickLayer {
       this.ownerGroup.visible = false;
       this.cardsBox = null;
       this.lastPlayKey = '';
-      this.syncPhaseDecree(view, metrics, day);
+      this.syncPhaseDecree(view, metrics, lightPaper, selected);
       return;
     }
     this.phaseGroup.visible = false;
@@ -1421,7 +1435,7 @@ export class PixiTrickLayer {
     const sealChar = last.isBurn ? '烧' : last.isGouji ? '够' : '';
     this.ownerText.text = label;
     this.ownerText.style.fontSize = metrics.compact ? 11.5 : 13;
-    this.ownerText.style.fill = last.isBurn ? 0xfff5e4 : day ? 0x162b2a : 0xf6efe0;
+    this.ownerText.style.fill = last.isBurn ? 0xfff5e4 : lightPaper ? 0x162b2a : 0xf6efe0;
     const av = pillH - 6;
     const showArrow = last.seat !== view.viewerSeat;
     const sealExtra = sealChar ? 20 : 0;
@@ -1437,9 +1451,9 @@ export class PixiTrickLayer {
       pillW,
       pillH,
       5,
-      last.isBurn ? 0x9c2b1e : day ? 0xf6efe0 : 0x0b2627,
+      last.isBurn ? 0x9c2b1e : lightPaper ? 0xf6efe0 : 0x0b2627,
       0.96,
-      last.isBurn || last.isGouji ? 0xf2ca7e : day ? 0xa87c36 : 0xd5a253,
+      last.isBurn || last.isGouji ? 0xf2ca7e : lightPaper ? 0xa87c36 : 0xd5a253,
       last.isBurn || last.isGouji ? 1.5 : 1.2,
       0.94,
       last.isBurn ? 0xffdfa2 : 0xd5a253,
@@ -1497,23 +1511,10 @@ export class PixiTrickLayer {
     }
   }
 
-  private syncPhaseDecree(view: PlayerTableView, metrics: TableMetrics, day: boolean) {
+  private syncPhaseDecree(view: PlayerTableView, metrics: TableMetrics, day: boolean, selected: readonly number[]) {
     const isTribute = view.phase === 'TRIBUTING';
-    const pending = view.pendingTributes ?? [];
-    const myPending = pending.filter(t => (isTribute ? t.fromSeat === view.viewerSeat : t.toSeat === view.viewerSeat));
     const sealChar = isTribute ? '贡' : '还';
-    const title = isTribute
-      ? myPending.length
-        ? `请向${tableName(view.seats[myPending[0]!.toSeat]!)}进贡`
-        : '进贡阶段 · 等待交贡'
-      : myPending.length
-        ? `请向${tableName(view.seats[myPending[0]!.fromSeat]!)}还贡`
-        : '还贡阶段 · 等待还牌';
-    const flows = pending
-      .slice(0, 3)
-      .map(t => `${tableName(view.seats[t.fromSeat]!)}→${tableName(view.seats[t.toSeat]!)}`)
-      .join(' · ');
-    const sub = flows || (isTribute ? '选一张最大牌（王或 2）交付' : '任选一张非大牌回赠');
+    const {title,detail:sub}=tributePrompt(view,undefined,selected)!;
 
     this.phaseSealText.text = sealChar;
     this.phaseTitle.text = title;
@@ -1524,10 +1525,12 @@ export class PixiTrickLayer {
     this.phaseSub.style.fill = day ? 0x6b4514 : 0xe4c486;
 
     const sealSz = metrics.compact ? 20 : 24;
+    this.phaseSub.scale.x=1;
     const contentW = Math.max(sealSz + 10 + this.phaseTitle.width, this.phaseSub.width);
     const maxW = Math.min(metrics.trickCenter.maxW + 40, metrics.width - 28);
     const pw = Math.max(168, Math.min(maxW, contentW + 32));
     const ph = metrics.compact ? 48 : 58;
+    if (this.phaseSub.width>pw-18) this.phaseSub.scale.x=(pw-18)/this.phaseSub.width;
 
     this.phaseBg.clear();
     drawChamferedPlaque(
@@ -1762,6 +1765,7 @@ interface HandCardNode {
   selectionRing: Graphics;
   followGlint: Graphics;
   shadow: Graphics;
+  homeX: number;
   targetX: number;
   targetY: number;
   curX: number;
@@ -1835,11 +1839,16 @@ export class PixiHandLayer {
 
   setHovered(id: number | null) {
     if (id === this.hoveredId) return;
-    const previous = this.hoveredId === null ? undefined : this.nodes.get(this.hoveredId);
-    if (previous) previous.targetLift = previous.baseLift;
     this.hoveredId = id;
-    const next = id === null ? undefined : this.nodes.get(id);
-    if (next) next.targetLift = next.baseLift + next.hoverLift;
+    for (const node of this.orderedNodes) this.hoverGroup(node);
+  }
+
+  private hoverGroup(node: HandCardNode) {
+    const focus = this.hoveredId === null ? undefined : this.nodes.get(this.hoveredId);
+    const weight = focus === node ? 1 : focus?.card.rank === node.card.rank ? .5 : 0;
+    node.targetLift = node.baseLift + node.hoverLift * weight;
+    node.targetX = node.homeX + (weight && node.hoverLift && focus?.row === node.row
+      ? Math.max(-5,Math.min(5,(node.order-focus.order)*2.4)) : 0);
   }
 
   private ensureLiveBoxes() {
@@ -1981,6 +1990,7 @@ export class PixiHandLayer {
     const columns = groupCards(view.myHand);
     const { forColumn } = handPresentation(view, columns);
     const selectedSet = new Set(selectedIds);
+    const invalid = selectedSet.size && selectionIssue(view,view.myHand.filter(c => selectedSet.has(c.id)));
 
     const { rows, cardW, cardH, startTop, rowStep, maxWAvail } = handLayout(metrics, columns, view.myHand.length);
     const { x: areaX, w: areaW } = metrics.handArea;
@@ -2036,6 +2046,7 @@ export class PixiHandLayer {
               selectionRing,
               followGlint,
               shadow,
+              homeX: cx,
               targetX: cx,
               targetY: cy,
               curX: cx,
@@ -2063,6 +2074,7 @@ export class PixiHandLayer {
           node.order = order;
           node.locked = locked;
           node.playable = playable;
+          node.homeX = cx;
           node.targetX = cx;
           node.targetY = cy;
           node.cardW = cardW;
@@ -2081,7 +2093,7 @@ export class PixiHandLayer {
           const selected = selectedSet.has(card.id);
           node.baseLift = handLift(metrics.lift, selected, boost);
           node.hoverLift = motion && !selected && !locked ? metrics.lift * 0.42 : 0;
-          node.targetLift = node.baseLift + (this.hoveredId === card.id ? node.hoverLift : 0);
+          this.hoverGroup(node);
           if (!motion || resized) {
             node.curLift = node.targetLift;
             node.liftVelocity = 0;
@@ -2092,8 +2104,8 @@ export class PixiHandLayer {
           if (selected) {
             node.selectionRing
               .roundRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH, cardRadius)
-              .fill({ color: 0xfbf0d1, alpha: 0.16 })
-              .stroke({ width: 2.2, color: 0xf2ca7e, alpha: 0.96 });
+              .fill({ color: invalid ? 0xc33a24 : 0xfbf0d1, alpha: 0.16 })
+              .stroke({ width: 2.2, color: invalid ? 0xba3928 : 0xf2ca7e, alpha: 0.96 });
           }
 
           node.followGlint.clear();

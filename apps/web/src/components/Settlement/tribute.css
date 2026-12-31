@@ -1,0 +1,70 @@
+.round-report .tribute-open {
+  color:var(--scroll-accent); font-size:12px; font-weight:700; text-align:left;
+  min-height:25px; padding-inline:0 5px;
+}
+.round-report .tribute-open:hover { text-decoration:underline; }
+.round-report .tribute-open::after { content:' ›'; }
+.tribute-sheet {
+  --my-row:#d5e5d1; --signed-debt:#a43624; --net:#146352;
+  width:min(580px,100%); max-height:94dvh; display:flex; flex-direction:column; align-items:stretch;
+  gap:10px; padding:clamp(12px,2vw,22px); background:var(--scroll-bg); color:var(--scroll-ink);
+  border:1px solid var(--scroll-border); outline:1px solid var(--scroll-line); outline-offset:-6px;
+  box-shadow:var(--scroll-shadow); border-radius:4px; text-align:center;
+  font:clamp(13px,2vw,16px)/1.45 var(--song); font-variant-numeric:tabular-nums;
+}
+.tribute-sheet h2 { font-weight:800; font-size:1.5em; letter-spacing:.08em; }
+.tribute-totals { display:grid; grid-template-columns:repeat(3,1fr); padding:9px 0; background:var(--scroll-card); }
+.tribute-totals b+b { border-left:1px solid var(--scroll-line); }
+.tribute-totals [data-debt] { color:var(--net); }
+.tribute-totals [data-debt=true] { color:var(--signed-debt); }
+:root[data-paper][data-paper-tone=ink] .tribute-sheet {
+  --my-row:#1e4b42; --signed-debt:#ffac93; --net:#99e2c8;
+}
+.tribute-scroll { min-height:0; overflow:auto; overscroll-behavior:contain; }
+.tribute-sheet table { width:100%; table-layout:fixed; }
+.tribute-sheet th { width:19%; position:sticky; top:0; z-index:1; padding:5px 0; color:var(--scroll-accent); background:var(--scroll-bg); }
+.tribute-sheet th:nth-child(odd) { width:31%; }
+.tribute-sheet td { border-bottom:1px solid var(--scroll-line); padding:6px 0; }
+.tribute-sheet [data-mine=true] { background:var(--my-row); }
+.tribute-sheet td div { display:flex; align-items:center; gap:7px; padding-inline:8%; }
+.tribute-sheet td span:not(.avatar) { text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+.tribute-sheet .avatar { width:2em; height:2em; flex:none; }
+.tribute-sheet td b { display:inline-block; padding:1px .36em; background:#893b30; color:#fff3d4; border-radius:3px; }
+.tribute-sheet small { color:var(--scroll-accent); }
+.tribute-sheet button {
+  min-width:9em; min-height:39px; align-self:center; border-radius:3px;
+  background:#154d43; color:#fff3d4; font-weight:700; border:1px solid #bc9054;
+}
+:root[data-paper][data-paper-tone=ink] .tribute-sheet button { background:#e5b970; color:#0a3231; }
+.tribute-sheet button:hover { filter:brightness(1.12); }
+.exchange-open {
+  pointer-events:auto; position:relative; padding:5px 17px 5px 8px;
+  border:1px solid var(--hud-border); background:var(--hud-bg-strong); color:var(--hud-ink); border-radius:5px;
+}
+.exchange-open::after {
+  content:'›'; position:absolute; right:7px; top:50%; transform:translateY(-56%);
+  font:700 17px/1 var(--song); color:var(--hud-accent);
+}
+.exchange-open:focus-visible { outline:2px solid var(--hud-focus-ring); outline-offset:2px; }
+.exp-table-layout .exchange-open[data-canvas=true] {
+  position:absolute; z-index:2; top:var(--pile-y); left:var(--pile-x); transform:translate(-50%,-50%);
+  width:var(--exchange-width); height:var(--exchange-height); padding:0; border:0; background:none;
+}
+.exp-table-layout .exchange-open::after { top:32%; }
+.tribute-sheet.exchange-sheet th { width:20%; }
+.tribute-sheet.exchange-sheet td { overflow-wrap:anywhere; }
+.exchange-sheet td strong {
+  display:block; width:fit-content; min-width:2em; margin:2px auto 0; padding:1px 4px;
+  border-radius:3px; color:var(--scroll-bg); background:var(--net); font-size:1.08em;
+}
+:root[data-paper][data-paper-tone=ink] .exchange-sheet td strong { color:#0a3231; background:#e5b970; }
+@media(max-width:420px) {
+  .tribute-sheet { padding-inline:10px; font-size:12px; }
+  .tribute-sheet td div { gap:3px; padding-inline:3px; }
+  .tribute-sheet .avatar { width:20px; height:20px; }
+}
+@media(max-height:480px) {
+  .tribute-sheet { gap:4px; padding-block:10px; }
+  .tribute-sheet th, .tribute-sheet td, .tribute-totals { padding-block:2px; }
+  .tribute-sheet .avatar { width:20px; height:20px; }
+}

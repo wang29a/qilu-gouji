@@ -1,10 +1,10 @@
 import { createPortal } from 'react-dom';
 import { Dialog } from '../Dialog.js';
-import { RANK_DISPLAY } from '@gouji/shared';
+import { PocketCards } from '../Table/TableFeel.js';
 import { canForfeitPoint, returnTributeIssue, suggestedTribute } from '@gouji/engine';
 import type { PlayerTableView } from '@gouji/shared';
-import { burnActionLabel } from '@gouji/table/tableLabels';
-import { hintCards, returnCountFor, selectionIssue, suggestedPlays } from '@gouji/table/decision';
+import { playActionLabel, trickCardLabel } from '@gouji/table/tableLabels';
+import { hintCards, returnCountFor, sameSelection, selectionIssue, suggestedPlays } from '@gouji/table/decision';
 import { useEffect, useMemo, useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 
@@ -14,7 +14,15 @@ interface ActionBarProps {
 }
 
 export function ActionBar({ view, onPushUndo }: ActionBarProps) {
-  const { selectedCardIds, pendingPlay, requestPlay, finishPlay, sendGameAction, setSelectedCardIds, toggleTrustee, connected, actionState } = useGameStore();
+  const selectedCardIds = useGameStore(s => s.selectedCardIds);
+  const pendingPlay = useGameStore(s => s.pendingPlay);
+  const connected = useGameStore(s => s.connected);
+  const actionState = useGameStore(s => s.actionState);
+  const requestPlay = useGameStore(s => s.requestPlay);
+  const finishPlay = useGameStore(s => s.finishPlay);
+  const sendGameAction = useGameStore(s => s.sendGameAction);
+  const setSelectedCardIds = useGameStore(s => s.setSelectedCardIds);
+  const toggleTrustee = useGameStore(s => s.toggleTrustee);
   const sending = actionState === 'sending';
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -41,14 +49,16 @@ export function ActionBar({ view, onPushUndo }: ActionBarProps) {
     ? returnTributeIssue(view.myHand, selectedCards, view.rules, me.exemptBieSan) : undefined;
   const mayForfeit = canForfeitPoint(view, view.viewerSeat);
   const forfeiting = mayForfeit && selectedCards.some(c => c.rank === '4');
+  const pendingCards = pendingPlay ? view.myHand.filter(c => pendingPlay.cardIds.includes(c.id)) : [];
+  const playLabel = playActionLabel(view, pendingPlay ? pendingCards : selectedCards);
   const issue = selectionIssue(view, selectedCards);
   const suggestions = useMemo(() => suggestedPlays(view), [view]);
   const noHint = view.phase === 'PLAYING' && suggestions.length === 0;
   const handleHint = () => {
-    const next = hintCards(view, selectedCards, suggestions);
-    if (!next || (next.length === selectedCardIds.length && next.every(c => selectedCardIds.includes(c.id)))) return;
+    const next = hintCards(view, selectedCards, suggestions)?.map(card=>card.id);
+    if (!next || sameSelection(view,selectedCardIds,next)) return;
     onPushUndo?.(selectedCardIds);
-    setSelectedCardIds(next.map(card => card.id));
+    setSelectedCardIds(next);
   };
 
   const status = connected === false ? '连接已断，正在重连' : actionState === 'syncing' ? '正在同步牌桌'
@@ -65,13 +75,16 @@ export function ActionBar({ view, onPushUndo }: ActionBarProps) {
     <div className="play-actions flex min-h-12 flex-wrap items-center justify-center gap-2 py-1"
       data-deciding={isMyTurn} data-burn={allowed.has('BURN_PLAY')} aria-busy={sending}>
       {pendingPlay && createPortal(
-        <Dialog label="确认出牌" onClose={() => finishPlay(false)}>
-          <section className="lobby-settings">
-            <h2>确认{pendingPlay.asBurn ? '烧牌' : '出牌'}？</h2>
-            <p>{selectedCards.map(c => RANK_DISPLAY[c.rank]).join('、')}　共 {selectedCards.length} 张</p>
+        <Dialog label={'确认'+playLabel} onClose={() => finishPlay(false)}>
+          <section className="play-check">
+            <h2>确认{playLabel}？</h2>
+            <figure aria-label={trickCardLabel(pendingCards)}>
+              <PocketCards cards={pendingCards}/>
+              {pendingCards.length>4 && <figcaption>{trickCardLabel(pendingCards)}</figcaption>}
+            </figure>
             <footer>
               <button type="button" onClick={() => finishPlay(false)}>取消</button>
-              <button type="button" className="settings-primary" onClick={() => finishPlay(true)}>确认出牌</button>
+              <button type="button" aria-label={'确认'+playLabel} onClick={() => finishPlay(true)}>{playLabel}</button>
             </footer>
           </section>
         </Dialog>, document.body)}
@@ -108,7 +121,7 @@ export function ActionBar({ view, onPushUndo }: ActionBarProps) {
           title={issue}
           className="gold"
         >
-          {issue ?? (opening ? '发 4 开点' : forfeiting ? '发 4 弃点' : view.turnSubState.mustHangJoker ? '挂王出牌' : burnActionLabel(view) ?? '出牌')}
+          {issue ?? (opening ? '发 4 开点' : forfeiting ? '发 4 弃点' : playLabel)}
         </button>
       )}
 
@@ -124,7 +137,7 @@ export function ActionBar({ view, onPushUndo }: ActionBarProps) {
           title={issue}
           className="burn-command"
         >
-          {issue ?? burnActionLabel(view) ?? '烧牌'}
+          {issue ?? playLabel}
         </button>
       )}
 
@@ -144,7 +157,7 @@ export function ActionBar({ view, onPushUndo }: ActionBarProps) {
           type="button"
           onClick={() => sendGameAction({ type: 'PASS' })}
           disabled={sending}
-          className="table-secondary"
+          className="table-secondary pass-command"
         >
           过
         </button>

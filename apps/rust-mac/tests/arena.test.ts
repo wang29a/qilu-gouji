@@ -103,6 +103,9 @@ it('五擂后重载点将选择，进入第六擂带着贡单，不能重复领�
   }
   const s=screen(raw({endless:prev}));
   s.tap('arena'); s.tap('enterArena'); s.tap('prizes'); s.tap('partner');
+  // The sixth deal needs a paying hand. A random seed can legally trigger
+  // anti-tribute and clear all obligations before we inspect the save.
+  vi.spyOn(Math,'random').mockReturnValue(1e-9);
   const next=JSON.parse(s.tap('ally-5').save!).arenas.endless;
   expect(next.state.roundNumber).toBe(6);
   expect(next.state.seats[2].nickname).toBe('鲁班');
@@ -139,6 +142,18 @@ it('第三盏灯熄灭后记录当日最佳，提取先前手动操作，重练�
   expect(model.match!.highlights).toHaveLength(3);
   expect(model.match!.highlights!.every(p=>p.round===1)).toBe(true);
   const count=model.career.count;
+  // The last table is round three. Viewing a lesson must use the stored
+  // first-round deal, while leaving the last table and its result in place.
+  check.tap('lesson-1');
+  expect(check.tap('coachPath').save).toBeUndefined();
+  expect(model.coachPath?.state.matchId).toBe(first.state.matchId);
+  expect(model.coachPath?.state.roundNumber).toBe(1);
+  expect(model.coachPath?.avatars).toEqual(first.avatars);
+  expect(model.match!.state.roundNumber).toBe(3);
+  check.send('key:next');
+  check.send('key:escape');
+  expect(model.coachPath).toBeUndefined();
+  expect(model.page).toBe(1);
   expect(check.tap('drill').save).toBeUndefined();
   expect(model.match!.state.roundNumber).toBe(1);
   check.send('key:escape');check.tap('home');

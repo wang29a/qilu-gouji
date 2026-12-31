@@ -1,4 +1,5 @@
 import { RANK_DISPLAY, type Card } from '@gouji/shared';
+import { memo } from 'react';
 
 import { SuitMark } from './SuitMark.js';
 
@@ -11,7 +12,7 @@ interface CardTileProps {
   onClick?: () => void;
 }
 
-export function CardIndex({ card }: { card: Card }) {
+export const CardIndex = memo(function CardIndex({ card }: { card: Card }) {
   return (
     <span className="card-index">
       {card.suit ? (
@@ -22,7 +23,7 @@ export function CardIndex({ card }: { card: Card }) {
       ) : <b className="joker-mark">{RANK_DISPLAY[card.rank]}</b>}
     </span>
   );
-}
+}, (a, b) => a.card.rank === b.card.rank && a.card.suit === b.card.suit);
 
 export function CardTile({ card, selected = false, mini = false, large = false, disabled, onClick }: CardTileProps) {
   const { suit, rank } = card;

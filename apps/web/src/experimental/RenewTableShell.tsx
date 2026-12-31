@@ -1,3 +1,4 @@
+import { TableFeel } from '../components/Table/TableFeel.js';
 import { arenaHud } from '@gouji/shared';
 import { SERIES_NAMES, type PlayerTableView, type RoomSnapshot } from '@gouji/shared';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -7,6 +8,7 @@ import { BookOpen, ChartNoAxesColumn, Menu, MessagesSquare, ScrollText, Settings
 import { soundEngine } from '../audio/soundEngine.js';
 import { ActionBar } from '../components/ActionBar/ActionBar.js';
 import { SettlementModal } from '../components/Settlement/SettlementModal.js';
+import { ExchangeButton } from '../components/Settlement/TributeSheet.js';
 import { LatencyBadge } from '../components/Table/LatencyBadge.js';
 import { RuleInspectorDrawer, type DrawerTab } from '../components/Table/RuleInspectorDrawer.js';
 import { SoundSettings } from '../components/Table/SoundSettings.js';
@@ -167,7 +169,8 @@ export default function RenewTableShell({
   const [localMenu, setLocalMenu] = useState(false);
   const replayAfterResume = useRef<string | null>(null);
   const canPause = !!tableView.soloPause && !isFixtureMode;
-  const menuOpen = (canPause ? paused : localMenu) && !reading && !drawerTab && tableView.phase !== 'ROUND_END';
+  const menuOpen = (canPause ? paused && !tableView.soloPause?.peek : localMenu) &&
+    !reading && !drawerTab && tableView.phase !== 'ROUND_END';
   const closeMenu = () => {
     setLocalMenu(false);
     if (paused) setPaused(false);
@@ -209,7 +212,10 @@ export default function RenewTableShell({
 
   return (
     <div data-finished={finished} className="table-layout exp-table-layout">
+      {!reading && !menuOpen && !drawerTab && <TableFeel view={tableView} />}
       <PixiTableStage view={tableView} onPushUndo={pushUndo} />
+      {(tableView.phase==='TRIBUTING' || tableView.phase==='RETURNING_TRIB') &&
+        <ExchangeButton key={tableView.matchId} view={tableView} canvas/>}
 
       <header className="table-tools exp-tools">
         <div className="table-identity">

@@ -140,3 +140,15 @@ it('多人联机战报展示局间准备进度并防止已准备玩家重复点�
     store.roomSnapshot = null;
   }
 });
+
+it('本人姓名只标一次，实名仍标出我，零分无正号', () => {
+  const view = makeSettlementView(0, undefined);
+  view.settlement!.rankings[0]!.scoreDelta = 0;
+  const render = () => renderToStaticMarkup(<SettlementModal view={view} />);
+  expect(render()).toContain('我 · 牌友0');
+  view.seats[0].nickname = '我';
+  const html = render();
+  expect(html).not.toContain('我 · 我');
+  expect(html).toContain('title="我">我</b>');
+  expect(html).not.toContain('>+0<');
+});

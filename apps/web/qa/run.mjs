@@ -8,7 +8,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { build, preview } from 'vite';
 import { arenaRun, journeyCoach, layouts, multiplayer, publicLobby, review } from './flows.mjs';
+import { panels, returnOrder } from './panels.mjs';
 import { motion } from './motion.mjs';
+import { menus } from './menus.mjs';
+import { soloHold } from './soloHold.mjs';
 import { experimental } from './experimental.mjs';
 
 const web = fileURLToPath(new URL('../', import.meta.url));
@@ -24,6 +27,9 @@ const save = (name, data) => writeFileSync(join(dir, name + '.json'), JSON.strin
 const screenshot = (page, name) => page.screenshot({ path: join(dir, name + '.png'), timeout: 5000 });
 const children = [];
 let browser;
+const executablePath = process.env.QA_CHROME;
+const launchOptions = executablePath ? {executablePath} :
+  {channel: existsSync(chromium.executablePath()) ? undefined : 'chrome'};
 
 function report() {
   const status = results.some(r => r.error) ? 'FAIL' : finished ? 'PASS' : 'RUNNING';
@@ -123,65 +129,103 @@ async function serve(solo, tag = solo ? 'solo' : 'multi') {
 
 async function session(fn, url) {
   const contexts = [];
+  const temporaryBrowsers = [];
+  const freezing = new Set();
   const localErrors = [];
   function record(message) {
     localErrors.push(message);
     errors.push({ test: fn.name, message });
   }
   async function context(width, height, options = {}) {
-    const ctx = await browser.newContext({ viewport: { width, height }, ...options });
+    let ctx;
+    if (fn === soloHold) {
+      // Playwright's standard contexts force every tab to stay visible.
+      // Attach only to our fresh profile, with browser focus left untouched.
+      const port = await freePort();
+      const child = await chromium.launch({
+        ...launchOptions, channel: executablePath ? undefined : launchOptions.channel ?? 'chromium',
+        args:['--remote-debugging-port='+port],
+      });
+      temporaryBrowsers.push(child);
+      const client = await chromium.connectOverCDP('http://'+host+':'+port,{noDefaults:true});
+      temporaryBrowsers.push(client);
+      ctx = client.contexts()[0];
+    } else {
+      ctx = await browser.newContext({ viewport: { width, height }, ...options });
+    }
     contexts.push(ctx);
     ctx.setDefaultTimeout(9000);
     ctx.on('page', p => {
       p.on('pageerror', e => record(e.message));
-      p.on('console', m => { if (m.type() === 'error') record(m.text()); });
+      p.on('console', m => {
+        if (m.type() !== 'error') return;
+        // Chrome may evict precisely this socket when deliberately frozen.
+        // The scenario requires a fresh authenticated snapshot before continuing.
+        if (freezing.has(p) && m.text() === "WebSocket connection to '"+url.replace('http:', 'ws:')+
+            "ws' failed: Page entered Back-Forward Cache.") return;
+        record(m.text());
+      });
     });
     return ctx;
   }
   try {
-    const detail = await fn({ context, url, screenshot, save, dir });
+    const detail = await fn({ context, url, screenshot, save, dir, freezing });
     if (localErrors.length) throw Error(localErrors.join('\n'));
     return detail;
   } catch (e) {
     await Promise.allSettled(contexts.flatMap(c => c.pages()).map((p, i) => screenshot(p, fn.name + '-error-' + i)));
     throw e;
-  } finally { await Promise.allSettled(contexts.map(c => c.close())); }
+  } finally {
+    if (!temporaryBrowsers.length) await Promise.allSettled(contexts.map(c => c.close()));
+    for (const instance of temporaryBrowsers.reverse()) await instance.close();
+  }
 }
 
 async function game(fn) {
-  if (fn === motion || fn === layouts) {
+  if (fn === motion || fn === layouts || fn === panels || fn === returnOrder) {
     const server = await preview({ root: web, build: { outDir: join(temp, 'web') },
       preview: { host, port: await freePort(), strictPort: true } });
     try { return await session(fn, server.resolvedUrls.local[0]); }
     finally { await server.close(); }
   }
-  const { server, child, url } = await serve(fn === arenaRun || fn === journeyCoach || fn === review || fn === experimental, fn.name);
+  const { server, child, url } = await serve([arenaRun, journeyCoach, review, experimental, soloHold].includes(fn), fn.name);
   try { return await session(fn, url); }
   finally { child.kill(); await server.close(); }
 }
 
 async function main() {
-  const journeyOnly = process.argv.includes('--journey-only');
-  const arenaOnly = process.argv.includes('--arena-only');
-  if (!journeyOnly && !arenaOnly) {
+  const focused = [
+    ['--motion-only', '动画采样', motion],
+    ['--menus-only', '暂停与四页设置明暗', menus],
+    ['--hold-only', '单人回看、切后台与恢复选牌', soloHold],
+    ['--review-only', '单人战报、重打、复盘及下一局', review],
+    ['--panels-only', '窗口明暗与关键一手', panels],
+    ['--keys-only', '关键手列表直接重打', args=>panels(args,'keys')],
+    ['--ranks-only', '联邦名次、开点和弃点定位', args=>panels(args,'ranks')],
+    ['--tributes-only', '两版牌桌手动调换还贡顺序', returnOrder],
+    ['--layouts-only', '双主题布局及特殊牌例', layouts],
+    ['--arena-only', '守擂和每日同牌', arenaRun],
+    ['--journey-only', '江湖与教练', journeyCoach],
+  ].filter(([flag]) => process.argv.includes(flag));
+  if (!focused.length) {
     await check('类型', () => command('typecheck', 'pnpm', '-r', 'typecheck'));
     await check('单元与组件测试', () => command('tests', 'pnpm', 'test'));
     await check('正式构建', () => command('build', 'pnpm', '--filter', '@gouji/web', 'build'));
     await check('变更格式', () => command('diff', 'git', 'diff', '--check', 'HEAD'));
   }
   process.chdir(web);
-  // Only the isolated preview entry exposes the store for frame timing.
+  // Only the isolated QA build exposes the store to the browser checks.
   await build({ root: web, logLevel: 'error', plugins: [{
     name: 'qa-preview', enforce: 'pre',
     transform(code, id) {
-      if (id.endsWith('/preview/large.tsx') || id.endsWith('/experimental/main.tsx')) return code + '\nwindow.qaStore = useGameStore;';
+      if (id.endsWith('/store/useGameStore.ts')) return code + '\nwindow.qaStore = useGameStore;';
     },
   }], build: { outDir: join(temp, 'web'), rollupOptions: { input: ['index.html', 'large.html', 'experimental.html'] } } });
-  const executablePath = process.env.QA_CHROME;
-  const channel = existsSync(chromium.executablePath()) ? undefined : 'chrome';
-  browser = await chromium.launch(executablePath ? { executablePath } : { channel });
-  if (arenaOnly) return check('守擂和每日同牌', () => game(arenaRun));
-  if (journeyOnly) return check('江湖与教练', () => game(journeyCoach));
+  browser = await chromium.launch(launchOptions);
+  if (focused.length) {
+    for (const [, title, test] of focused) await check(title, () => game(test));
+    return;
+  }
   await Promise.all([
     check('守擂和每日同牌', () => game(arenaRun)),
     check('江湖与教练', () => game(journeyCoach)),
@@ -190,6 +234,10 @@ async function main() {
     check('双主题布局及特殊牌例', () => game(layouts)),
     check('单人战报、重打、复盘及下一局', () => game(review)),
   ]);
+  await check('窗口明暗与关键一手', () => game(panels));
+  await check('两版牌桌手动调换还贡顺序', () => game(returnOrder));
+  await check('暂停与四页设置明暗', () => game(menus));
+  await check('单人回看、切后台与恢复选牌', () => game(soloHold));
   await check('动画采样', () => game(motion));
   await check('PixiJS 实验牌桌交互、同场景对照采样及录屏', () => game(experimental));
 }

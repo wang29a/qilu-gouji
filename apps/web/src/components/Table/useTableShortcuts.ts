@@ -2,7 +2,7 @@ import { canForfeitPoint, returnTributeIssue, suggestedTribute } from '@gouji/en
 import type { PlayerTableView } from '@gouji/shared';
 import { useEffect } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
-import { hintCards, returnCountFor, selectionIssue } from '@gouji/table/decision';
+import { hintCards, returnCountFor, sameSelection, selectionIssue } from '@gouji/table/decision';
 import { groupCards } from '../Hand/HandRows.js';
 import { quickGouji } from '@gouji/table/quickFollow';
 
@@ -74,7 +74,7 @@ export function useTableShortcuts({ view, reading, onToggleLedger, onUndo, onPus
 
       if (!store.connected || store.actionState !== 'ready' || view !== store.tableView) return;
       const select = (ids: number[]) => {
-        if (ids.length === store.selectedCardIds.length && ids.every(id => store.selectedCardIds.includes(id))) return;
+        if (sameSelection(view,store.selectedCardIds,ids)) return;
         onPushUndo?.(store.selectedCardIds);
         store.setSelectedCardIds(ids);
       };

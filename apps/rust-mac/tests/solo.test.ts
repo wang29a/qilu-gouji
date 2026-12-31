@@ -1,7 +1,113 @@
+import { trapCases, trapCheck } from './trapDuel.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOT_LEVELS, BOT_PROFILES, RULE_PRESETS } from '@gouji/shared';
 import { actor, advance, deal, defaults, delay, viewFor } from '../src/match.js';
 import { Table } from '../src/index.js';
+import { teamCheckpoint, checkTeamResponse } from './teamFinish.js';
+import { guardCheckpoint, checkGuardResponse } from './guardThree.js';
+import { checkPairResponse, pairCheckpoint } from './highPair.js';
+import { windCheckpoint, checkWindResponse, checkCounterResponse } from './interceptWind.js';
+
+it.each(['expert','master'] as const)('%s 从单 J 的牌局续打，拆出一张 Q 后回到玩家操作', level => {
+  const {table,tap,send}=device(1100,650,JSON.stringify(pairCheckpoint(level)));
+  tap('resume');
+  expect(actor(table.model.match!.state)).toBe(5);
+  const result=send('tick');
+  checkPairResponse(JSON.parse(result.save!).match);
+  expect(actor(table.model.match!.state)).toBe(0);
+  expect(result.after).toBe(0);
+});
+
+it.each(['expert','master'] as const)('%s 续局后让过单 2，留小王护对 A', level => {
+  const {table,tap,send}=device(1100,650,JSON.stringify(guardCheckpoint(level)));
+  tap('resume');
+  expect(actor(table.model.match!.state)).toBe(3);
+  checkGuardResponse(JSON.parse(send('tick').save!).match);
+});
+
+it.each(['expert','master'] as const)('%s 续局后用单 Q 拦截接风，对手拆 K 反压拿下第五', level => {
+  const saved=windCheckpoint(level);
+  const {tap,send}=device(1100,650,JSON.stringify(saved));
+  tap('resume');
+  const take=JSON.parse(send('tick').save!).match;
+  checkWindResponse(take);
+  expect(actor(take.state)).toBe(5);
+  const pass=saved.match;
+  advance(pass,{type:'PASS'},undefined,4);
+  // Giving up the free lead is survivable: split a king to take it back.
+  const yieldQueen=structuredClone(take);
+  advance(yieldQueen,{type:'PASS'},undefined,5);
+  advance(take);
+  checkCounterResponse(take);
+  for (const m of [pass,take,yieldQueen]) {
+    for (let t=0;t<100&&!m.state.settlement;t++) advance(m);
+  }
+  expect(pass.state.settlement?.winningTeam).toBe(1);
+  expect(take.state.settlement?.winningTeam).toBe(1);
+  expect(take.state.seats[5].finishRank).toBe(5);
+  expect(yieldQueen.state.settlement?.winningTeam).toBe(0);
+});
+
+it.each(trapCases)('大师续局后$label', c => {
+  const {save,check}=trapCheck(c);
+  const {tap,send}=device(1100,650,JSON.stringify(save));
+  tap('resume');
+  const pass:typeof save.match=JSON.parse(send('tick').save!).match;
+  check(pass);
+  const cover=save.match;
+  advance(cover,{type:'PLAY_CARDS',cardIds:[...c.cover]},undefined,c.seat);
+  for(const m of [pass,cover]){
+    for(let i=0;i<100&&!m.state.settlement;i++)advance(m);
+    expect(m.state.phase).toBe('ROUND_END');
+  }
+  expect(pass.state.seats[c.seat].finishRank).toBe(cover.state.seats[c.seat].finishRank);
+  const debt=(m:typeof save.match,from:number,to:number) => m.state.settlement!.nextTributes
+    .filter(t=>t.reason==='MEN' && t.fromSeat===from && t.toSeat===to).reduce((sum,t)=>sum+t.count,0);
+  if(c.id==='waitForTrap'){
+    expect(debt(pass,c.rival,c.seat)).toBe(1);
+    expect(debt(cover,c.rival,c.seat)).toBe(0);
+    expect(pass.state.seats[c.rival].wasMenedBy).toBe(c.seat);
+    expect(cover.state.seats[c.rival].wasMenedBy).toBeNull();
+  }else{
+    expect(debt(pass,c.seat,c.rival)).toBe(0);
+    expect(debt(cover,c.seat,c.rival)).toBe(1);
+    expect(pass.state.seats[c.seat].wasMenedBy).toBeNull();
+    expect(cover.state.seats[c.seat].wasMenedBy).toBe(c.rival);
+  }
+});
+
+it('已有联邦被闷，续局后出大王拿头科，敌家保住对 J 可以反败为胜', () => {
+  const saved=teamCheckpoint();
+  const {tap,send}=device(1100,650,JSON.stringify(saved));
+  tap('resume');
+  const take: typeof saved.match=JSON.parse(send('tick').save!).match;
+  checkTeamResponse(take);
+  const pass=saved.match;
+  advance(pass,{type:'PASS'},undefined,2);
+  // Replay to the opponent's reply to the human's 4. Splitting the
+  // jacks lets a single king give the human third place. Keeping both
+  // lets them cover three fives with JJ + 2 and feed their teammate.
+  for (let i=0;i<30 && !take.state.settlement;i++) {
+    if (actor(take.state)===1 && take.state.currentTrickLastPlay?.seat===0 &&
+        take.state.currentTrickLastPlay.baseRank==='4') break;
+    advance(take);
+  }
+  expect(actor(take.state)).toBe(1);
+  expect(take.state.currentTrickLastPlay).toMatchObject({seat:0,baseRank:'4'});
+  const split=structuredClone(take);
+  const jack=split.state.seats[1].hand.find(c=>c.rank==='J')!;
+  advance(split,{type:'PLAY_CARDS',cardIds:[jack.id]},undefined,1);
+  advance(take);
+  expect(take.state.seats[1].hand.filter(c=>c.rank==='J')).toHaveLength(2);
+  for (const match of [take,split,pass]) {
+    for (let t=0;t<200&&!match.state.settlement;t++) advance(match);
+  }
+  expect(split.state.settlement?.winningTeam).toBe(0);
+  expect([0,2,4].map(i=>split.state.seats[i].finishRank)).toEqual([3,1,6]);
+  expect(take.state.settlement?.winningTeam).toBe(1);
+  expect([0,2,4].map(i=>take.state.seats[i].finishRank)).toEqual([5,1,6]);
+  expect(pass.state.settlement?.winningTeam).toBe(1);
+});
 
 function device(w = 1250, h = 740, raw = '') {
   const table = new Table();
@@ -103,6 +209,88 @@ describe('原生单机牌局', () => {
     throw Error('未遇到普通过牌');
   });
 
+  it('单机节奏松紧有别：连过与普通跟牌让位给关键争牌与残局，四档有效且不改联机计时', () => {
+    // 1. 连续过牌明显短于首过与普通跟牌，四档速度严格递减
+    const round = deal(defaults, undefined, 1);
+    let consecPassMs = 0, ordFollowMs = 0, duelMs = 0, onlineConsecMs = 0;
+    let consec4 = 0, follow4 = 0;
+    let speedsChecked = false;
+    for (let i = 0; i < 400 && !round.state.settlement; i++) {
+      advance(round);
+      const s = round.state;
+      if (s.phase !== 'PLAYING') continue;
+      if (!consecPassMs && round.previous === 'PASS' && s.turnSubState.kind === 'NORMAL_CLOCKWISE') {
+        const d1 = delay(round, true, 1);
+        if (d1 < 1000) {
+          consecPassMs = d1;
+          consec4 = delay(round, true, 4);
+          onlineConsecMs = delay(round, true, 1, 1, true);
+          const tiers = [0.75, 1, 2, 4].map(sp => delay(round, true, sp));
+          expect(tiers[0]).toBeGreaterThan(tiers[1]);
+          expect(tiers[1]).toBeGreaterThan(tiers[2]);
+          expect(tiers[2]).toBeGreaterThan(tiers[3]);
+          speedsChecked = true;
+        }
+      }
+      if (!ordFollowMs && round.previous === 'PLAY_CARDS' && s.turnSubState.kind === 'NORMAL_CLOCKWISE' &&
+          s.seats.every(p => p.hand.length > 4) && !round.moment) {
+        ordFollowMs = delay(round, true, 1);
+        follow4 = delay(round, true, 4);
+      }
+      if (!duelMs && s.turnSubState.kind === 'GOUJI_OPPONENT') {
+        duelMs = delay(round, true, 1);
+      }
+    }
+    expect(speedsChecked).toBe(true);
+    expect(consecPassMs).toBeGreaterThan(0);
+    expect(consecPassMs).toBeLessThan(600);
+    expect(onlineConsecMs).toBe(780); // 联机计时保持原值不变
+    expect(ordFollowMs).toBeGreaterThan(consecPassMs * 2);
+    expect(duelMs).toBeGreaterThan(ordFollowMs + 800);
+    // 刚出完牌在 4x 仍保底可读时间，不被连过吃掉
+    expect(follow4).toBeGreaterThanOrEqual(1120);
+    expect(consec4).toBeLessThan(400);
+  });
+
+  it('单机对头争牌节奏按连续对头判定：普通牌后首次够级与非对头前置够级不压缩，再次对头才压缩', () => {
+    const match = deal(defaults, undefined, 1);
+    const makePlay = (seat: 0 | 1 | 2 | 3 | 4 | 5, baseRank: '10' | 'K' | 'A', isGouji: boolean) => ({
+      seat,
+      cards: [],
+      baseRank,
+      totalCount: 2,
+      isGouji,
+      isBurn: false,
+    });
+    const normalPlay = makePlay(0, '10', false);
+    const firstGouji = makePlay(1, 'K', true);
+    const secondGouji = makePlay(4, 'A', true);
+    const otherGouji = makePlay(0, 'K', true);
+
+    match.previous = 'PLAY_CARDS';
+    match.moment = undefined;
+
+    // 1. 普通跟牌后第一次成为够级：history.length === 2 但 duelLength === 1，不应压缩
+    match.state.currentTrickHistory = [normalPlay, firstGouji];
+    match.state.currentTrickLastPlay = firstGouji;
+    match.state.turnSubState = { kind: 'GOUJI_OPPONENT', actor: 4, attacker: 1, lastPlay: firstGouji };
+    expect(delay(match, true, 1)).toBe(3300);
+    expect(delay(match, true, 1, 1, true)).toBe(3100);
+
+    // 2. 前置有非对头座位的够级牌（seat 0 与 seat 1 非对头）：duelLength 仍为 1，不应压缩
+    match.state.currentTrickHistory = [otherGouji, firstGouji];
+    match.state.currentTrickLastPlay = firstGouji;
+    match.state.turnSubState = { kind: 'GOUJI_OPPONENT', actor: 4, attacker: 1, lastPlay: firstGouji };
+    expect(delay(match, true, 1)).toBe(3300);
+
+    // 3. 对头（seat 4）再次压够级：duelLength === 2，连续对头争牌应压缩
+    match.state.currentTrickHistory = [normalPlay, firstGouji, secondGouji];
+    match.state.currentTrickLastPlay = secondGouji;
+    match.state.turnSubState = { kind: 'GOUJI_OPPONENT', actor: 1, attacker: 4, lastPlay: secondGouji };
+    expect(delay(match, true, 1)).toBe(2800);
+    expect(delay(match, true, 1, 1, true)).toBe(2600);
+  });
+
   it('观战加速只在本局走科后生效，续局与重启保留自己的节奏', () => {
     const match = deal(defaults, undefined, 4);
     while (!match.state.seats[0].finishRank && !match.state.settlement) advance(match);
@@ -149,14 +337,18 @@ describe('原生单机牌局', () => {
     expect(controls()).toEqual(before);
     tap('hint');
     expect(controls()).toEqual(picked);
-    const raw = tap('home').save;
-    expect(raw).toBeUndefined();
-    // Save is emitted on accepted moves, without depending on the back button.
+    const selection = [...table.model.selected];
+    const actions = match.tape!.actions.slice();
+    const raw = JSON.parse(tap('home').save!);
+    expect(raw.match.selection).toEqual({ seq:match.seq, ids:selection });
+    expect(raw.match.tape.actions).toEqual(actions);
     tap('resume');
+    expect([...table.model.selected]).toEqual(selection);
     const file = tap('sound').save;
     expect(file).toBeTruthy();
     const reopened = device(390, 844, file);
     reopened.tap('resume');
+    expect([...reopened.table.model.selected]).toEqual(selection);
     expect(reopened.table.model.match).toEqual(JSON.parse(JSON.stringify(match)));
     expect(reopened.send('suspend').after).toBe(0);
     expect(reopened.table.model.sheet).toBe('paused');

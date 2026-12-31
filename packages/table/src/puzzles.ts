@@ -1,4 +1,4 @@
-import { applyAction, chooseBotAction, createMatchState, type GameState, type SeatInput } from '@gouji/engine';
+import { applyAction, chooseBotAction, createMatchState, isPublicForcedPass, type GameState, type SeatInput } from '@gouji/engine';
 import { BOT_PROFILES, PRESET_SHANDONG_BIESAN, type GameAction, type ReplayStep, type ReplayView } from '@gouji/shared';
 
 export interface Branch {
@@ -10,15 +10,27 @@ type DrillTable = Pick<ReplayView, 'viewer'> & { summary: Pick<ReplayView['summa
 
 export function advance(game: DrillTable, branch: Branch, input?: GameAction): Branch {
   const { state, moves } = branch;
-  const { actor, kind } = state.turnSubState;
+  const { actor } = state.turnSubState;
   if (input && actor !== game.viewer) throw Error('请等待其他牌友出牌');
-  const action = input ?? chooseBotAction(state, actor, game.summary.level);
+  // A live room and the native host both pass before consulting the AI.
+  // Otherwise it can choose to yield here and change who leads next.
+  const forcedPass = isPublicForcedPass(state);
+  if (forcedPass && input && input.type !== 'PASS') throw Error('此手自动过牌');
+  const action = input ?? (forcedPass ? {type:'PASS' as const} : chooseBotAction(state, actor, game.summary.level));
+  const next = recordStep(state, action, forcedPass);
+  return {state: next.state, moves: [...moves, next.step]};
+}
+
+export function recordStep(state:GameState, action:GameAction, forcedPass=isPublicForcedPass(state)): {state:GameState; step:ReplayStep} {
+  const { actor, kind } = state.turnSubState;
+  if (forcedPass && action.type !== 'PASS') throw Error('此手自动过牌');
   if (action.type === 'RETURN_TRIBUTE' || action.type === 'SUBMIT_TRIBUTE') throw Error('练习只支持打牌阶段');
   const result = applyAction(state, actor, action);
   const cards = action.type === 'PLAY_CARDS' ? state.seats[actor].hand.filter(c => action.cardIds.includes(c.id)) : [];
-  return { state: result.state, moves: [...moves, {
+  return { state: result.state, step: {
     seat: actor, lead: kind === 'LEAD', kind: action.type, cards, events: result.events,
-  }] };
+    ...(forcedPass && {forcedPass: true as const}),
+  } };
 }
 
 export const themes = {

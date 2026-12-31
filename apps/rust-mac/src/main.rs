@@ -53,7 +53,13 @@ fn storage() -> PathBuf {
 #[cfg(not(windows))]
 fn storage() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap())
-        .join("Library/Application Support/QiluGoujiMetal/solo.json")
+        .join("Library/Application Support")
+        .join(if option_env!("QILU_PREVIEW").is_some() {
+            "QiluGoujiMetalPreview"
+        } else {
+            "QiluGoujiMetal"
+        })
+        .join("solo.json")
 }
 struct Table {
     window: Arc<Window>,
@@ -233,7 +239,11 @@ impl ApplicationHandler for App {
             LogicalSize::new(1220., 740.)
         };
         let attr = Window::default_attributes()
-            .with_title("齐鲁够级")
+            .with_title(if option_env!("QILU_PREVIEW").is_some() {
+                "齐鲁够级 · 棋逢对手"
+            } else {
+                "齐鲁够级"
+            })
             .with_inner_size(size)
             .with_min_inner_size(LogicalSize::new(820., 510.))
             .with_visible(false)
@@ -296,6 +306,9 @@ impl ApplicationHandler for App {
             live: self.bench.as_ref().map(|_| tests::Live::new()),
         };
         t.send("load");
+        if !test {
+            t.send("intro");
+        }
         t.window.set_visible(true);
         if !test {
             t.window.focus_window()
@@ -358,11 +371,27 @@ impl ApplicationHandler for App {
             } if !t.pressed => t.send("key:escape"),
             WindowEvent::ModifiersChanged(m) => t.mods = m.state(),
             WindowEvent::KeyboardInput { event, .. }
+                if !event.repeat && event.logical_key == Key::Named(NamedKey::Space) =>
+            {
+                t.send(if event.state == ElementState::Pressed {
+                    "peekDown"
+                } else {
+                    "peekUp"
+                })
+            }
+            WindowEvent::KeyboardInput { event, .. }
                 if !event.repeat && event.state == ElementState::Pressed =>
             {
                 t.input(event.logical_key, ev)
             }
             _ => (),
+        }
+    }
+    fn exiting(&mut self, _ev: &ActiveEventLoop) {
+        // Close and Cmd-Q can precede focus loss. Save a finished selection,
+        // cancelling any pointer gesture that did not receive its release.
+        if let Some(t) = self.table.as_mut().filter(|t| t.live.is_none()) {
+            t.game.send("suspend", [0.; 2], t.time());
         }
     }
     fn about_to_wait(&mut self, ev: &ActiveEventLoop) {

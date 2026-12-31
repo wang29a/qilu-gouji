@@ -1,7 +1,8 @@
 import Foundation
 
 // Assemble the existing 24 kHz mono clips using positions in samples. The
-// worker prepares one WAV for a turn, including the landing and adjacent words.
+// native hosts mix a separate WAV for each changed track. Adjacent words
+// within one call share a buffer, so there are no scheduling gaps.
 final class TurnMixer {
     private var clips: [String: Data] = [:]
     func mix(_ parts: [[Any]], assets: URL) -> Data? {

@@ -56,12 +56,18 @@ it.each([undefined, 2.5, 5, 10, 20] as const)('scales AI turn delays at %s secon
     const previous = views[count - 2];
     const lastActor = previous?.turnSubState.actor;
     const passed = !!previous && (lastActor == null || current.seats[lastActor]!.lastPlayedCards.length === 0);
+    const last = current.currentTrick.lastPlay;
+    const prev = previous?.currentTrick.lastPlay;
+    const extra = !passed && last && (last.isBurn || current.seats[last.seat]!.finishRank === 1 ||
+      (prev && current.seats[prev.seat]!.lastActionLabel === '被闷')) ? 450 : 0;
     if (current.turnSubState.kind === 'GOUJI_OPPONENT') {
       const counter = previous?.turnSubState.kind === 'GOUJI_OPPONENT';
-      expect(elapsed).toBe(Math.round((counter ? 2800 : 3300) * scale));
+      expect(elapsed).toBe(Math.round(((counter ? 2800 : 3300) + extra) * scale));
     } else {
-      const afterPass = current.turnSubState.kind === 'NORMAL_CLOCKWISE' ? 1200 : 1500;
-      expect(elapsed).toBe(Math.round((current.turnSubState.kind === 'LEAD' ? 2500 : passed ? afterPass : 2300) * scale));
+      const repeated = previous?.turnSubState.kind === 'NORMAL_CLOCKWISE' &&
+        views[count - 3]?.currentTrick.lastPlay?.cards[0]?.id === last?.cards[0]?.id;
+      const afterPass = current.turnSubState.kind === 'NORMAL_CLOCKWISE' ? (repeated ? 980 : 1200) : 1500;
+      expect(elapsed).toBe(Math.round((current.turnSubState.kind === 'LEAD' ? 2500 : passed ? afterPass : 2300 + extra) * scale));
     }
     if (current.turnSubState.kind === 'LEAD') {
       expect(current.currentTrick.history).toHaveLength(0);
@@ -74,7 +80,7 @@ it.each([undefined, 2.5, 5, 10, 20] as const)('scales AI turn delays at %s secon
   expect(intervals.has((seconds ?? 2.5) * 1000)).toBe(true);
   expect(humanIntervals.size).toBeGreaterThan(0);
   if (seconds === undefined) {
-    expect(new Set([...intervals, ...humanIntervals])).toEqual(new Set([1200, 1500, 2300, 2500, 2800, 3300]));
+    expect(new Set([...intervals, ...humanIntervals])).toEqual(new Set([980, 1200, 1500, 2300, 2500, 2750, 2800, 3300]));
   }
   expect(vi.getTimerCount()).toBe(0);
 });

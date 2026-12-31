@@ -104,7 +104,12 @@ impl Peer {
                     self.closing = true;
                 } else {
                     self.ready = true;
-                    events.push_back(json!({"kind":"joined","id":self.id,"avatar":msg["avatar"]}));
+                    // Only the authenticated hello reaches the host's seat allocator.
+                    // Never include this private value in lobby or table snapshots.
+                    events.push_back(json!({
+                        "kind":"joined","id":self.id,"avatar":msg["avatar"],
+                        "ticket":msg["ticket"],"returning":msg["returning"] == true
+                    }));
                 }
                 return Ok(true);
             }
@@ -127,6 +132,8 @@ pub struct Network {
     listener: Option<TcpListener>,
     pin: String,
     dial: Option<Dial>,
+    // Process-local only. Closing the table also forgets how to return.
+    rejoin: Option<(String, Value)>,
     peers: Vec<Peer>,
     next_id: u64,
     events: VecDeque<Value>,
@@ -196,10 +203,25 @@ impl Network {
                 }
                 "join" => {
                     *self = Self::default();
-                    self.join(
-                        item["address"].as_str().unwrap_or("").into(),
-                        json!({"qilu":1,"code":item["code"],"avatar":item["avatar"]}),
-                    );
+                    let address = item["address"].as_str().unwrap_or("").to_owned();
+                    let mut hello = json!({"qilu":1,"code":item["code"],"avatar":item["avatar"]});
+                    let mut bytes = [0u8; 16];
+                    if getrandom::fill(&mut bytes).is_ok() {
+                        hello["ticket"] = json!(format!("{:032x}", u128::from_le_bytes(bytes)));
+                        self.rejoin = Some((address.clone(), hello.clone()));
+                    }
+                    self.join(address, hello);
+                }
+                "rejoin" => {
+                    if let Some((address, mut hello)) = self.rejoin.clone() {
+                        self.peers.clear();
+                        self.events.clear();
+                        hello["returning"] = json!(true);
+                        self.join(address, hello);
+                    } else {
+                        self.events
+                            .push_back(json!({"kind":"error","message":"请重新加入牌桌"}));
+                    }
                 }
                 "send" | "reject" => {
                     if let Some(p) = self.peers.iter_mut().find(|p| item["id"] == p.id) {

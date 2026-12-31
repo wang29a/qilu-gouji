@@ -1,3 +1,4 @@
+import { trickCardLabel } from '@gouji/table/tableLabels';
 import {
   applyAction, chooseBotAction, isLegalViewerPlay, projectStateForSeat, replayDecisions,
   type GameState,
@@ -5,7 +6,7 @@ import {
 import { teamNet, type Card, type GameAction, type ReplayStep, type ReplayView, type SeatIndex } from '@gouji/shared';
 import { suggestedPlays } from '@gouji/table/decision';
 import { analyzeMasterDecision } from './advisor.js';
-import { describeCards, highlight } from './review.js';
+import { highlight } from './review.js';
 
 export function matchesDecision(step: ReplayStep, action: GameAction, hand: Card[]) {
   if (action.type !== step.kind) return false;
@@ -28,7 +29,7 @@ function simulate(start: GameState, first: GameAction, names: string[]) {
     const note = events.map(e => highlight(e, names)).filter(Boolean).join(' · ');
     if (a.type !== 'PASS' || note || !i) {
       const text = a.type === 'PLAY_CARDS'
-        ? (a.asBurn ? '烧 ' : '') + describeCards(s.seats[actor].hand.filter(c => a.cardIds.includes(c.id)))
+        ? (a.asBurn ? '烧 ' : '') + trickCardLabel(s.seats[actor].hand.filter(c => a.cardIds.includes(c.id)))
         : a.type === 'YIELD_TO_TEAM' ? '让牌' : '过';
       sequence.push({ seat: actor, lead: kind === 'LEAD', text, note });
     }
@@ -78,7 +79,7 @@ function compare(state: GameState, step: ReplayStep, index: number, actual: Game
   const topic = a.win !== b.win ? '胜负变化' : trapChanged ? '闷牌变化' :
     a.rankSum !== b.rankSum ? '名次和变化' : a.net !== b.net ? '净贡变化' : differentLead ? '牌权变化' : '走法对照';
   const last = view.currentTrick.lastPlay;
-  const context = last ? names[last.seat] + '出 ' + describeCards(last.cards) +
+  const context = last ? names[last.seat] + '出 ' + trickCardLabel(last.cards) +
     (view.seats[last.seat].finishRank ? '，已走科' : '，余 ' + view.seats[last.seat].handCount + ' 张') : '轮到我领牌';
   return {
     index, topic, context, same, reason: advice.reason,

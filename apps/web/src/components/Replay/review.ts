@@ -1,5 +1,7 @@
+import { isPlayTrap, momentIndex } from '@gouji/table/roundMoment';
+import { trickCardLabel } from '@gouji/table/tableLabels';
 import { projectStateForSeat, restoreDecision } from '@gouji/engine';
-import { RANK_DISPLAY, RANK_LABELS, SERIES_NAMES, type Card, type PlayerTableView, type PublicGameEvent, type ReplayStep, type ReplayView } from '@gouji/shared';
+import { RANK_DISPLAY, RANK_LABELS, SERIES_NAMES, type Card, type PlayerTableView, type PublicGameEvent, type ReplayStep, type ReplayView, type RoundMoment } from '@gouji/shared';
 
 export function describeCards(cards: Card[]) {
   const counts = new Map<string, number>();
@@ -35,7 +37,7 @@ export function highlight(event: PublicGameEvent, names: string[]) {
 export function describeStep(step: ReplayStep) {
   if (step.kind === 'YIELD_TO_TEAM') return '让牌';
   if (step.kind === 'PASS') return step.forcedPass ? '自动过牌' : '过';
-  return describeCards(step.cards);
+  return trickCardLabel(step.cards);
 }
 
 export function frame(game: ReplayView, index: number) {
@@ -60,27 +62,35 @@ export function frame(game: ReplayView, index: number) {
 }
 
 // Prefer a confirmed result to an attempt. Return a 1-based frame number, matching the scrubber.
-export function keyMoment(game: ReplayView) {
+export function keyMoment(game: ReplayView, shown?: RoundMoment) {
   if (game.partial || !game.settlement) return;
   const names = game.players.map((p,i) => i === game.viewer ? '我' : p.nickname);
+  const index = momentIndex(game.steps, shown);
+  if (shown && index !== undefined) {
+    return { index: index + 1, text: names[shown.seat] + ' · ' + shown.kind + ' · ' + trickCardLabel(shown.cards) };
+  }
   let best: { index: number; text: string; score: number } | undefined;
   let start: { index: number; seat: number; target: number; text: string } | undefined;
+  let lastPlay = -1;
   game.steps.forEach((step,i) => {
+    if (step.cards.length) lastPlay = i;
     for (const e of step.events) {
+      if (e.type==='MEN_EXECUTED' && !isPlayTrap(game.rules,step.events)) continue;
       if (e.type === 'BURN_STARTED' && step.seat === e.burner && step.cards.length) {
         start = { index:i+1, seat:e.burner, target:e.target,
-          text:names[e.burner] + '用' + describeCards(step.cards) + (e.counter ? '反烧' : '烧') + names[e.target] };
+          text:names[e.burner] + '用' + trickCardLabel(step.cards) + (e.counter ? '反烧' : '烧') + names[e.target] };
       }
       const weight = e.type === 'BURN_SUCCEEDED' ? 7 : e.type === 'MEN_EXECUTED' ? 6 :
         e.type === 'BURN_BROKEN' || e.type === 'BURN_FAILED' ? 5 :
         e.type === 'PLAYER_FINISHED_RANK' && e.rank === 1 ? 4 : e.type === 'POINT_OPENED' ? 3 : 0;
       if (!weight) continue;
-      const score = weight + (step.seat === game.viewer ? 1 : 0);
+      const at = e.type==='POINT_OPENED' && game.steps[lastPlay]?.seat===e.seat ? lastPlay : i;
+      const score = weight + (game.steps[at].seat === game.viewer ? 1 : 0);
       if (e.type === 'BURN_SUCCEEDED' && start?.seat === e.burner && start.target === e.target) {
         const first = game.settlement?.rankings.some(r => r.seat === e.burner && r.finishRank === 1);
         if (!best || score > best.score) best = { index:start.index, text:start.text + (first ? '，烧成夺头科' : '，最终烧成'), score };
       } else if (!best || score > best.score) {
-        best = { index:i+1, text:highlight(e,names), score };
+        best = { index:at+1, text:highlight(e,names), score };
       }
       if (e.type === 'BURN_FAILED' || e.type === 'BURN_BROKEN' || e.type === 'BURN_SUCCEEDED') start = undefined;
     }
@@ -129,7 +139,7 @@ export function myKeyDecision(game: ReplayView, moment?: { index: number }): Key
       ? '选择过牌'
       : step.kind === 'YIELD_TO_TEAM'
         ? '选择让牌'
-        : `打出 ${describeCards(step.cards)}`;
+        : `打出 ${trickCardLabel(step.cards)}`;
     const nextLead = trickEnd < game.steps.length ? game.steps[trickEnd] : undefined;
     const followUp = nextLead
       ? `下一轮由${nextLead.seat === game.viewer ? '你' : relation(nextLead.seat, game.viewer)}领牌。`

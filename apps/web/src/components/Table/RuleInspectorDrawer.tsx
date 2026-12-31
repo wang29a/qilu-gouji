@@ -1,3 +1,5 @@
+import { ledgerName, tributeAdjustment, tributeLedger } from '@gouji/table/tributes';
+import { trickCardLabel } from '@gouji/table/tableLabels';
 import { keyLabel } from '@gouji/table/preferences';
 import {
   computeRemainingRanks,
@@ -16,10 +18,8 @@ import { BookOpen, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 import { Dialog } from '../Dialog.js';
-import { describeCards } from '../Replay/review.js';
 import { GoujiGuide } from '../Rules/GoujiGuide.js';
 import { useLedger } from '../ThemeSwitch.js';
-import { tableName } from '@gouji/table/tableLabels';
 
 export type DrawerTab = 'rules' | 'ledger' | 'signals';
 
@@ -32,7 +32,40 @@ interface RuleInspectorDrawerProps {
   initialTab?: DrawerTab;
 }
 
-const REASON_LABELS = { LUO: '落贡', DIAN: '点贡', SHAO: '烧贡', MEN: '闷贡' } as const;
+function OpeningLedger({ view }: { view: PlayerTableView }) {
+  const adjustment = tributeAdjustment(view);
+  const { lines } = tributeLedger(view, 'exchange');
+  if (!adjustment && !view.buyThreeRecords.length && !lines.length) return null;
+  const seatLabel = (seat: number) => ledgerName(view, seat);
+  const pending = view.pendingTributes.length > 0;
+  return (
+    <section className="ledger-section opening-ledger">
+      <div className="ledger-head"><h4>开局换牌账</h4></div>
+      <ul className="ledger-list">
+        {adjustment && <li><b>{adjustment}</b></li>}
+        {view.buyThreeRecords.map((b, i) => (
+          <li key={`b-${i}`}>
+            {seatLabel(b.buyer)}{' '}
+            {b.exempted
+              ? '免憋三'
+              : b.seller !== null
+                ? b.paidCard
+                  ? `用 ${RANK_DISPLAY[b.paidCard.rank]} 向 ${seatLabel(b.seller)} 买 3`
+                  : `获联邦 ${seatLabel(b.seller)} 赠 3`
+                : '补 3'}
+          </li>
+        ))}
+        {lines.map((t, i) => (
+          <li key={i}>
+            {t.label} · {t.from} 给 {t.to}{' '}
+            <b>{pending ? t.count + ' 张 · ' + t.payment : t.payment}</b>
+            {t.returned && <span> · {pending || t.returned.startsWith('暗还') ? t.returned : '还 ' + t.returned}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 export function RuleInspectorDrawer({
   open,
@@ -66,7 +99,7 @@ export function RuleInspectorDrawer({
   if (!open) return null;
 
   const seatLabel = (seat: number) =>
-    !view ? `${seat + 1}号位` : seat === view.viewerSeat ? '我' : tableName(view.seats[seat]!);
+    !view ? `${seat + 1}号位` : ledgerName(view,seat);
 
   return (
     <Dialog label={activeTab === 'ledger' ? '牌记与账本' : activeTab === 'signals' ? '快捷语录' : '够级标准'} drawer onClose={onClose}>
@@ -101,6 +134,7 @@ export function RuleInspectorDrawer({
 
         {activeTab === 'rules' && (
           <>
+            {view && <OpeningLedger view={view} />}
             <GoujiGuide rules={rules} />
             <button type="button" className="secondary shrink-0" onClick={onRead}>
               <BookOpen size={17} />
@@ -178,45 +212,7 @@ export function RuleInspectorDrawer({
               )}
             </section>
 
-            <section className="ledger-section">
-              <div className="ledger-head">
-                <h4>开局换牌账</h4>
-                <small>买三与进还贡</small>
-              </div>
-              {!view.buyThreeRecords.length && !view.tributeRecords.length ? (
-                <p className="ledger-note">本局开局无买三或进贡记录。</p>
-              ) : (
-                <ul className="ledger-list">
-                  {view.buyThreeRecords.map((b, i) => (
-                    <li key={`b-${i}`}>
-                      {seatLabel(b.buyer)}{' '}
-                      {b.exempted
-                        ? '免憋三'
-                        : b.seller !== null
-                          ? b.paidCard
-                            ? `用 ${RANK_DISPLAY[b.paidCard.rank]} 向 ${seatLabel(b.seller)} 买 3`
-                            : `获联邦 ${seatLabel(b.seller)} 赠 3`
-                          : '补 3'}
-                    </li>
-                  ))}
-                  {view.tributeRecords.map((t, i) => {
-                    const retLen = t.returnCount ?? t.returnCards.length;
-                    const retText = t.returnCards.length
-                      ? `还 ${describeCards(t.returnCards)}`
-                      : retLen > 0
-                        ? `暗还 ${retLen} 张`
-                        : '';
-                    return (
-                      <li key={`t-${i}`}>
-                        {REASON_LABELS[t.reason]}：{seatLabel(t.fromSeat)} → {seatLabel(t.toSeat)}{' '}
-                        <b>{describeCards(t.tributeCards)}</b>
-                        {retText && <span> · {retText}</span>}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
+            <OpeningLedger view={view} />
 
             {view.currentTrick.history.length > 0 && (
               <section className="ledger-section">
@@ -227,7 +223,7 @@ export function RuleInspectorDrawer({
                 <ul className="ledger-list">
                   {view.currentTrick.history.map((play, idx) => (
                     <li key={idx}>
-                      {seatLabel(play.seat)}：{describeCards(play.cards)}
+                      {seatLabel(play.seat)}：{trickCardLabel(play.cards)}
                       {play.isBurn ? '（烧）' : play.isGouji ? '（够级）' : ''}
                     </li>
                   ))}

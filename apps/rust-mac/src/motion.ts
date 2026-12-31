@@ -1,14 +1,25 @@
+import { isNightScene, sceneIds } from '@gouji/table/scenes';
+import { portraitAt, portraitGesture, windSeconds, type Gesture } from '@gouji/table/portrait';
 import { RANK_LABELS, type PlayerTableView, type PublicGameEvent } from '@gouji/shared';
 import { combatEase, DEAL_SECONDS, PACKET_INTERVAL, dealDelay, packetAt, dealAt, launch, landingAura, auraAt, LANDING_CONTACT, flightAt, flightDelay, landing, springLift } from '@gouji/table/motion';
 import { parryAt, parrySeconds, stampPose } from '@gouji/table/impact';
 import { tableCues } from '@gouji/table/tableCues';
 import { marksFor, seatInk } from '@gouji/table/ink';
 import type { Board, Op } from './paint.js';
+import { luanChanMode } from './luanChan.js';
 
 type Point = { x: number; y: number };
 type Layer = (ops: Op[], p: number) => void;
 type Effect = { start: number; duration: number; draw: Layer; under?: boolean };
-type Shift = { at: number; dx: number; dy: number; lift: number; velocity: number };
+type Shift = {
+  at: number;
+  dx: number;
+  dy: number;
+  lift: number;
+  velocity: number;
+  delay?: number;
+  duration?: number;
+};
 type Box = Board['handBoxes'][number];
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const ease = (p: number) => 1 - (1 - clamp(p)) ** 3;
@@ -16,8 +27,83 @@ const fade = (p: number) => clamp(p * 10) * clamp((1 - p) * 4);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const center = (o: Op) => ({ x: o[1] + o[3] / 2, y: o[2] + o[4] / 2 });
 const π = Math.PI;
+const PRIMARY_SHIMMER_MS = 600;
+const INK_BLOOM_MS = 380;
+const TURN_MS = 300;
+const TURN_OUT_MS = 135;
+const TURN_IN_MS = 150;
+const LUAN_CHAN_MS = 1050;
+const LUAN_CHAN_LEAD_MS = 70;
+const LUAN_CHAN_LAND_MS = 160;
+const LUAN_CHAN_MOUNTAIN_MS = 600;
 function sprite(out: Op[], file: string, x: number, y: number, w: number, h: number, opacity = 1, angle = 0) {
   if (opacity > 0.005 && w > 0 && h > 0) out.push([1, x - w / 2, y - h / 2, w, h, file, clamp(opacity), angle]);
+}
+function withAlpha(op: Op, alpha: number): Op {
+  const a = clamp(alpha);
+  if (op[0] === 1) return [1, op[1], op[2], op[3], op[4], op[5], clamp(op[6] * a), op[7] ?? 0];
+  if (op[0] === 0) {
+    const raw = op[5];
+    const base = raw.length === 8 ? parseInt(raw.slice(0, 2), 16) / 255 : 1;
+    const rgb = raw.length === 8 ? raw.slice(2) : raw;
+    const hex = Math.round(255 * clamp(base * a))
+      .toString(16)
+      .padStart(2, '0');
+    return [0, op[1], op[2], op[3], op[4], hex + rgb, op[6]];
+  }
+  return [...op];
+}
+function transformOp(op: Op, cx: number, cy: number, scale: number, dx: number, dy: number): Op {
+  if (scale === 1 && dx === 0 && dy === 0) return op;
+  if (op[0] === 2) {
+    return [2, cx + (op[1] - cx) * scale + dx, cy + (op[2] - cy) * scale + dy, op[3] * scale, op[4] * scale, op[5], op[6], op[7]];
+  }
+  const x = cx + (op[1] - cx) * scale + dx;
+  const y = cy + (op[2] - cy) * scale + dy;
+  const w = op[3] * scale;
+  const h = op[4] * scale;
+  return op[0] === 0 ? [0, x, y, w, h, op[5], op[6] * scale] : [1, x, y, w, h, op[5], op[6], op[7] ?? 0];
+}
+function restyleFrame(geom: Op, source: Op, alpha: number): Op | undefined {
+  if (geom[0] === 1 && source[0] === 1) {
+    return withAlpha([1, geom[1], geom[2], geom[3], geom[4], source[5], source[6], geom[7] ?? 0], alpha);
+  }
+  if (geom[0] === 0 && source[0] === 0) {
+    return withAlpha([0, geom[1], geom[2], geom[3], geom[4], source[5], geom[6]], alpha);
+  }
+  return undefined;
+}
+function perimeterPoint(w: number, h: number, horizontal: boolean | undefined, u: number) {
+  const hw = horizontal ? w / 2 + 1 : w / 2;
+  const hh = horizontal ? h / 2 + 1 : h / 2;
+  const bx = horizontal ? Math.min(5, hh * 0.25) : w * (9 / 88);
+  const by = horizontal ? Math.min(5, hh * 0.25) : h * (9 / 108);
+  const pts: readonly [number, number][] = [
+    [0, -hh],
+    [hw - bx, -hh],
+    [hw, -hh + by],
+    [hw, hh - by],
+    [hw - bx, hh],
+    [0, hh],
+  ];
+  const lens: number[] = [];
+  let total = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    lens.push(l);
+    total += l;
+  }
+  let target = clamp(u) * total;
+  for (let i = 0; i < lens.length; i++) {
+    if (target <= lens[i] || i === lens.length - 1) {
+      const f = lens[i] > 0 ? clamp(target / lens[i]) : 0;
+      const [x0, y0] = pts[i];
+      const [x1, y1] = pts[i + 1];
+      return { x: lerp(x0, x1, f), y: lerp(y0, y1, f), angle: Math.atan2(y1 - y0, x1 - x0) };
+    }
+    target -= lens[i];
+  }
+  return { x: 0, y: hh, angle: π };
 }
 
 // Anchor light and mist to the actual cover crop, including cutouts.
@@ -27,7 +113,7 @@ function landscape(ops: Op[], b: Board, scene: number, t: number) {
     y = (v: number) => top + h * v;
   // Keep fewer ambient flecks under an active hand than in the open lobby.
   const weather = b.metrics ? (b.portrait ? 8 : 12) : b.portrait ? 12 : 18;
-  const night = scene === 1;
+  const night = isNightScene(sceneIds[scene]);
   const size = Math.min(b.w, b.h);
   // Use the Pixi landscape's 425 × 239 art grid. Omit landmarks outside the cover crop.
   const onScene = (file: string, u: number, v: number, sw: number, sh: number, alpha: number, a = 0) => {
@@ -196,7 +282,8 @@ function landscape(ops: Op[], b: Board, scene: number, t: number) {
 function offset(box: Box, shift: Shift | undefined, now: number, hover = 0) {
   if (!shift) return { dx: 0, dy: -hover, velocity: 0, lift: box.lift + hover };
   const age = Math.max(0, now - shift.at);
-  const p = 1 - ease(age / 205);
+  const moveAge = Math.max(0, age - (shift.delay ?? 0));
+  const p = 1 - ease(moveAge / (shift.duration ?? 205));
   const { lift, velocity } = springLift(shift.lift, shift.velocity, box.lift + hover, age / 1000);
   return { dx: shift.dx * p, dy: shift.dy * p + box.lift - lift, lift, velocity };
 }
@@ -208,6 +295,7 @@ export class Timeline {
   private dimFrom = 0;
   private dealAt = -Infinity;
   private effects: Effect[] = [];
+  private gesture?: Gesture & { at: number };
   private shifts = new Map<number, Shift>();
   private incoming?: { at: number; duration: number; draw: Layer; id: number };
   private collect?: Effect;
@@ -215,24 +303,96 @@ export class Timeline {
   private active = false;
   private previousScene?: { image: Op; at: number };
   private settleAt = -Infinity;
+  sealAt = -Infinity;
   private over?: number;
+  private fan = new Map<number, number>();
+  private spread = new Map<number, number>();
   private turnAt = -Infinity;
   private spotFrom?: Point;
+  private turn?: {
+    at: number;
+    from: number;
+    to: number;
+    fromFrame: Op;
+    fromZoom: number;
+    toPrevFrame: Op;
+    toPrevZoom: number;
+  };
+  private primaryShimmerAt = -Infinity;
+  private inkBloom?: { at: number; x: number; y: number };
+  private luanChanPlayedMatch = '';
+  private luanChan?: { matchId: string; start: number; duration: number };
+  startPrimaryShimmer(now: number) {
+    if (!this.active) return;
+    this.primaryShimmerAt = now;
+  }
+  clearPrimaryShimmer() {
+    this.primaryShimmerAt = -Infinity;
+  }
+  primaryShimmer(
+    out: Op[],
+    btn: { x: number; y: number; w: number; h: number; scale: number; night: boolean },
+    now: number,
+    dy: number
+  ) {
+    if (!this.active || this.primaryShimmerAt === -Infinity) return false;
+    const age = now - this.primaryShimmerAt;
+    if (age < 0 || age >= PRIMARY_SHIMMER_MS) {
+      if (age >= PRIMARY_SHIMMER_MS) this.primaryShimmerAt = -Infinity;
+      return false;
+    }
+    const p = age / PRIMARY_SHIMMER_MS;
+    const u = p * p * (3 - 2 * p);
+    const env = Math.sin(π * p) ** 0.75;
+    const wave = Math.max(0, (u - 0.58) / 0.42);
+    const sx = btn.x + btn.w * lerp(0.15, 0.87, u);
+    const sy = btn.y + dy + btn.h * (0.755 + 0.012 * Math.sin(u * π) - 0.095 * wave * wave);
+    const tilt = -0.04 - 0.14 * wave * wave;
+    const sw = btn.w * 0.24;
+    const sh = btn.h * 0.26;
+    sprite(out, 'home-primary-shimmer.png', sx, sy, sw, sh, (btn.night ? 0.86 : 0.78) * env, tilt);
+    sprite(
+      out,
+      'gold-ray.png',
+      sx - btn.w * 0.035,
+      sy + btn.h * 0.015,
+      btn.w * 0.15,
+      3.2 * btn.scale,
+      (btn.night ? 0.44 : 0.36) * env,
+      tilt
+    );
+    for (let i = 0; i < 4; i++) {
+      const trail = (i + 1) * 0.026;
+      const mx = sx - btn.w * trail;
+      const my = sy + Math.sin(u * 9 + i * 2.1) * btn.h * 0.045;
+      const sz = (3.8 + (3 - i) * 0.8) * btn.scale;
+      sprite(out, 'glow.png', mx, my, sz, sz, (0.50 - i * 0.09) * env);
+    }
+    return true;
+  }
   private setHover(b: Board, now: number, next?: number) {
     if (next === this.over) return;
-    for (const id of [this.over, next]) {
-      if (id === undefined) continue;
-      const box = b.handBoxes.find((c) => c.id === id);
-      if (!box) continue;
-      const off = offset(box, this.shifts.get(id), now, this.over === id ? b.metrics!.lift * 0.42 : 0);
+    const focus = b.handBoxes.find(c => c.id === next);
+    const fan = new Map<number, number>();
+    const spread = new Map<number, number>();
+    for (const box of b.handBoxes) {
+      const id = box.id;
+      if (focus && box.rank === focus.rank && !box.locked && box.lift <= focus.lift)
+        fan.set(id, b.metrics!.lift * (id === next ? .48 : .24));
+      if (!fan.has(id) && !this.fan.has(id)) continue;
+      if (focus && fan.has(id) && focus.row === box.row)
+        spread.set(id, Math.max(-5, Math.min(5, (box.order-focus.order)*2.4)));
+      const off = offset(box, this.shifts.get(id), now, this.fan.get(id));
       this.shifts.set(id, {
         at: now,
-        dx: off.dx,
+        dx: off.dx + (this.spread.get(id) ?? 0) - (spread.get(id) ?? 0),
         dy: off.dy + off.lift - box.lift,
         lift: off.lift,
         velocity: off.velocity,
       });
     }
+    this.fan = fan;
+    this.spread = spread;
     this.over = next;
   }
   hover(b: Board, x: number, y: number, now: number, selected: Set<number>) {
@@ -243,17 +403,25 @@ export class Timeline {
     this.setHover(b, now, card?.id);
   }
   private reset() {
+    this.fan.clear();
+    this.spread.clear();
     this.over = undefined;
     this.spotFrom = undefined;
     this.turnAt = -Infinity;
+    this.turn = undefined;
     this.effects = [];
+    this.gesture = undefined;
     this.shifts.clear();
     this.dimAt = -Infinity;
     this.dealAt = -Infinity;
     this.incoming = undefined;
     this.collect = undefined;
     this.previousScene = undefined;
+    this.sealAt = -Infinity;
     this.settleAt = -Infinity;
+    this.primaryShimmerAt = -Infinity;
+    this.inkBloom = undefined;
+    this.luanChan = undefined;
   }
   bind(
     b: Board,
@@ -272,11 +440,44 @@ export class Timeline {
       this.reset();
     if (!enabled) return;
     if (deal) this.dealAt = now;
+    if (!old.metrics && old.dialogStart < 0 && b.metrics && b.dialogStart < 0) {
+      const primary = old.lobbyButtons.find((item) => item.primary);
+      if (primary) {
+        this.inkBloom = { at: now, x: primary.x + primary.w * 0.5, y: primary.y + primary.h * 0.5 };
+      }
+    }
     if (type === 'down') this.dealAt = -Infinity;
     if (type === 'down' || before || type.startsWith('key:')) this.setHover(old, now);
-    if (b.focus && old.focus && old.metrics && b.focus.actor !== old.focus.actor && before) {
-      this.spotFrom = old.metrics.seatPos[old.focus.actor];
+    if (
+      b.focus &&
+      old.focus &&
+      old.metrics &&
+      b.focus.actor !== old.focus.actor &&
+      before &&
+      !deal &&
+      type !== 'resize' &&
+      b.dialogStart < 0 &&
+      !view?.settlement
+    ) {
+      const from = old.focus.actor;
+      const to = b.focus.actor;
+      this.spotFrom = b.metrics?.seatPos[from] ?? old.metrics.seatPos[from];
       this.turnAt = now;
+      const oldFrom = old.portraits[from];
+      const oldTo = old.portraits[to];
+      if (oldFrom && oldTo && old.ops[oldFrom.start] && old.ops[oldTo.start]) {
+        this.turn = {
+          at: now,
+          from,
+          to,
+          fromFrame: [...old.ops[oldFrom.start]],
+          fromZoom: oldFrom.zoom,
+          toPrevFrame: [...old.ops[oldTo.start]],
+          toPrevZoom: oldTo.zoom,
+        };
+      } else {
+        this.turn = undefined;
+      }
     }
     if (type !== 'resize' && old.ops.length && old.ops[0][5] !== b.ops[0][5]) {
       this.reset();
@@ -290,6 +491,13 @@ export class Timeline {
       }
       return;
     }
+    if (
+      b.dialogStart >= 0 ||
+      !luanChanMode(view) ||
+      (this.luanChan && (this.luanChan.matchId !== view.matchId || now >= this.luanChan.start + this.luanChan.duration))
+    ) {
+      this.luanChan = undefined;
+    }
     if (!old.metrics) return;
     if (b.dim !== old.dim) {
       this.dimFrom = lerp(this.dimFrom, old.dim, combatEase((now - this.dimAt) / 1000));
@@ -300,16 +508,40 @@ export class Timeline {
       this.play(b, old, now);
       this.rules(b, now, before, view, events);
     }
+    const selfPlayed = Boolean(before && events.some((e) => e.type === 'CARDS_PLAYED' && e.seat === view.viewerSeat));
+    const remainingIds = selfPlayed ? new Set(b.handBoxes.map((c) => c.id)) : undefined;
+    const removed = remainingIds ? was.filter((c) => !remainingIds.has(c.id)) : [];
+    const gapDist = new Map<number, number>();
+    let minGapDist = Infinity;
+    if (removed.length) {
+      for (const card of b.handBoxes) {
+        const prev = was.find((x) => x.id === card.id);
+        if (!prev || (prev.x === card.x && prev.baseY === card.baseY)) continue;
+        let best = Infinity;
+        for (const r of removed) {
+          const d = Math.hypot(prev.x - r.x, (prev.baseY - r.baseY) * 1.6);
+          if (d < best) best = d;
+        }
+        gapDist.set(card.id, best);
+        if (best < minGapDist) minGapDist = best;
+      }
+    }
     for (const card of b.handBoxes) {
       const prev = was.find((x) => x.id === card.id);
       if (!prev || (prev.x === card.x && prev.baseY === card.baseY && prev.lift === card.lift)) continue;
       const pos = offset(prev, this.shifts.get(card.id), now);
+      const dist = gapDist.get(card.id);
+      const units = dist === undefined ? 0 : Math.max(0, dist - minGapDist) / Math.max(1, prev.width * 0.35);
+      const delay = dist === undefined ? undefined : 32 * (1 - Math.exp(-units / 5));
+      const duration = delay === undefined ? undefined : 205 - delay * 0.35;
       this.shifts.set(card.id, {
         at: now,
         dx: prev.x + pos.dx - card.x,
         dy: prev.y + pos.dy + pos.lift - card.baseY,
         lift: pos.lift,
         velocity: pos.velocity,
+        delay,
+        duration,
       });
     }
   }
@@ -445,6 +677,8 @@ export class Timeline {
       if (seal) badge(seat, 'stamp-' + seal.main + '.png');
     }
     const cues = tableCues(before, after, marks);
+    const gesture = portraitGesture(after, marks, cues, contact / 1000);
+    this.gesture = gesture && { ...gesture, at: now };
     for (const c of cues) {
       if (c.kind === 'parry') {
         if (!drop) continue;
@@ -479,12 +713,12 @@ export class Timeline {
         } else {
           const wind = c.kind === 'wind';
           queue(
-            wind ? 670 : 458,
+            wind ? windSeconds * 1000 : 458,
             (out, p) => {
               const file = wind ? 'breeze.png' : 'gold-ray.png';
               if (!wind) sprite(out, file, (a.x + z.x) / 2, (a.y + z.y) / 2, dist, 9 * k, fade(p) * 0.7, ang);
               for (let i = 0; i < (wind ? 7 : 1); i++) {
-                const u = clamp(p * 1.34 - i * 0.057),
+                const u = clamp(p * 1.36 - i * 0.057),
                   arc = wind ? Math.sin(π * u) * k * 62 : 0;
                 const x = lerp(a.x, z.x, u) - arc * Math.sin(ang),
                   y = lerp(a.y, z.y, u) + arc * Math.cos(ang);
@@ -498,20 +732,67 @@ export class Timeline {
         }
       } else {
         const seal = seatInk(marks, c.seat);
-        if (c.kind === 'point' || (c.kind === 'rank' && (!seal || seal.main === 'head'))) {
+        const haloPriority =
+          marks.some((mk) => mk.seat === c.seat && mk.kind === 'head')
+            ? 'head'
+            : marks.some((mk) => mk.seat === c.seat && mk.kind === 'trapped')
+              ? 'trapped'
+              : marks.some((mk) => mk.seat === c.seat && mk.kind === 'point')
+                ? 'point'
+                : undefined;
+        if (c.kind === 'point' && haloPriority === 'point') {
+          // 开点: gold line from trick center to opener + water ripple + cinnabar-gold lift.
+          const pos = m.seatPos[c.seat];
+          const from = m.trickCenter;
+          const horizontal = c.seat === 3 && m.topSeatHorizontal;
+          const w = horizontal ? m.topSeatW : m.seatW, h = horizontal ? m.topSeatH : m.seatH;
+          const ang = Math.atan2(pos.y - from.y, pos.x - from.x);
+          const dist = Math.hypot(pos.x - from.x, pos.y - from.y);
+          queue(620, (out, p) => {
+            const u = ease(p), a = fade(p) * (1 - p * 0.72);
+            const q = ease(p * 1.45);
+            const mx = lerp(from.x, pos.x, q * 0.5), my = lerp(from.y, pos.y, q * 0.5);
+            sprite(out, 'stroke.png', mx, my, dist * q * 0.92, 10 * k, a * 0.28, ang);
+            sprite(out, 'gold-ray.png', mx, my, dist * q * 0.94, 7 * k, a * 0.88, ang);
+            sprite(out, 'wake.png', pos.x, pos.y + h * 0.14, w * (1.2 + u * 0.85), h * (0.42 + u * 0.22), a * 0.62);
+            for (const side of [-1, 1]) {
+              const x = pos.x + side * w * (0.46 + u * 0.14);
+              sprite(out, 'ember.png', x, pos.y, w * 0.48, h * 1.06, a * 0.72);
+              for (let i = 0; i < 3; i++) {
+                const y = pos.y + h * (0.42 - 0.25 * i - 0.44 * u);
+                sprite(out, 'gold-ray.png', x + side * i * 3.5 * k, y, 22 * k, 4.5 * k, a * 0.92, -π / 2 + side * 0.26);
+              }
+            }
+          }, contact, true);
+        } else if (c.kind === 'rank' && c.rank === 1 && (!seal || seal.main === 'head')) {
+          // 头科: concentric water ripple + gold-line crest + warm cinnabar-gold crown around winner.
           const pos = m.seatPos[c.seat];
           const horizontal = c.seat === 3 && m.topSeatHorizontal;
           const w = horizontal ? m.topSeatW : m.seatW, h = horizontal ? m.topSeatH : m.seatH;
-          const opening = c.kind === 'point';
-          queue(560, (out, p) => {
+          queue(720, (out, p) => {
+            const u = ease(p), a = fade(p) * (1 - p * 0.65);
+            sprite(out, 'wake.png', pos.x, pos.y, w * (1.35 + u * 1.15), h * (0.85 + u * 0.55), a * 0.72);
+            sprite(out, 'ripple.png', pos.x, pos.y + h * 0.34, w * (1.55 + u * 0.9), 11 * k, a * 0.65);
+            sprite(out, 'glow.png', pos.x, pos.y - h * 0.12, w * 1.45, h * 1.35, a * 0.62);
+            sprite(out, 'ember.png', pos.x, pos.y - h * 0.24, w * 0.92, h * 0.66, a * 0.45);
+            for (let i = -2; i <= 2; i++) {
+              const rayAng = -π / 2 + i * 0.36;
+              const r = (h * 0.52 + 18 * k * u);
+              const rx = pos.x + Math.cos(rayAng) * r * 0.92;
+              const ry = pos.y + Math.sin(rayAng) * r * 0.76;
+              sprite(out, 'stroke.png', rx, ry, 28 * k, 6 * k, a * 0.26, rayAng);
+              sprite(out, 'gold-ray.png', rx, ry, 30 * k, 4.5 * k, a * 0.95, rayAng);
+            }
+          }, contact, true);
+        } else if (c.kind === 'rank' && !seal) {
+          const pos = m.seatPos[c.seat];
+          const horizontal = c.seat === 3 && m.topSeatHorizontal;
+          const w = horizontal ? m.topSeatW : m.seatW, h = horizontal ? m.topSeatH : m.seatH;
+          queue(520, (out, p) => {
             const u = ease(p), a = fade(p) * (1 - p);
             for (const side of [-1, 1]) {
-              const x = pos.x + side * w * (0.48 + u * 0.15);
-              sprite(out, opening ? 'ember.png' : 'glow.png', x, pos.y, w * 0.54, h * 1.14, a * 0.8);
-              for (let i = 0; i < 3; i++) {
-                const y = pos.y + h * (0.44 - 0.26 * i - 0.47 * u);
-                sprite(out, 'gold-ray.png', x + side * i * 4 * k, y, 22 * k, 5 * k, a, -π / 2 + side * 0.28);
-              }
+              const x = pos.x + side * w * (0.48 + u * 0.14);
+              sprite(out, 'glow.png', x, pos.y, w * 0.46, h * 1.0, a * 0.68);
             }
           }, contact, true);
         }
@@ -539,33 +820,84 @@ export class Timeline {
         const a = m.seatPos[e.burner],
           z = m.trickCenter;
         const angle = Math.atan2(z.y - a.y, z.x - a.x);
-        const span = Math.min(300, Math.hypot(z.x - a.x, z.y - a.y) + 110) * k;
+        const span = Math.min(285, Math.hypot(z.x - a.x, z.y - a.y) + 90) * k;
+        const wait = Math.max(0, contact - (e.counter ? 95 : 110));
         queue(
-          485,
+          e.counter ? 580 : 540,
           (out, p) => {
-            const q = ease(p * 1.35);
-            sprite(out, 'brush.png', lerp(a.x, z.x, q), lerp(a.y, z.y, q), span * q, k * 69, fade(p), angle);
-            if (e.counter) sprite(out, 'gold-ray.png', z.x, z.y, span * 1.18, k * 18, fade(p), angle + π * 0.46);
-            for (let j = 0; j < 7; j++) {
-              const u = clamp((p - 0.18 - j * 0.026) * 1.7),
-                dir = angle + (j - 3) * 0.52;
-              const radius = (65 + 68 * ease(u)) * k;
+            const q = ease(p * 1.45);
+            const alpha = fade(p);
+            const sx = lerp(a.x, z.x, q * 0.88), sy = lerp(a.y, z.y, q * 0.88);
+            // Ink sweep + cinnabar trail from burner toward trick center.
+            sprite(out, 'brush.png', sx, sy, span * q, k * 62, alpha * 0.86, angle);
+            sprite(out, 'ember.png', lerp(a.x, z.x, q), lerp(a.y, z.y, q), span * 0.68 * q, k * 42, alpha * 0.62, angle);
+            const ring = ease(clamp((p - 0.14) / 0.86));
+            sprite(out, 'wake.png', z.x, z.y + 8 * k, (118 + 92 * ring) * k, (32 + 18 * ring) * k, alpha * 0.56);
+            if (e.counter) {
+              // 反烧: distinct crossed gold-line + ink cleave at trick center.
+              for (const offsetAng of [0.46, -0.46]) {
+                const ca = angle + π * offsetAng;
+                sprite(out, 'stroke.png', z.x, z.y, span * 1.06 * q, k * 14, alpha * 0.34, ca);
+                sprite(out, 'gold-ray.png', z.x, z.y, span * 1.12 * q, k * 12, alpha * 0.94, ca);
+              }
+            }
+            for (let j = 0; j < 6; j++) {
+              const u = clamp((p - 0.16 - j * 0.028) * 1.75),
+                dir = angle + (j - 2.5) * 0.44;
+              const radius = (54 + 58 * ease(u)) * k;
               sprite(
                 out,
-                j % 2 ? 'glow.png' : 'ember.png',
+                j % 2 ? 'gold-ray.png' : 'ember.png',
                 z.x + radius * Math.cos(dir),
-                z.y + radius * Math.sin(dir) + 22 * u * u,
-                18 * k,
-                7 * k,
-                fade(u),
+                z.y + radius * Math.sin(dir) + 16 * u * u,
+                16 * k,
+                6 * k,
+                fade(u) * 0.88,
                 dir
               );
             }
           },
-          0,
+          wait,
+          true
+        );
+      } else if (e.type === 'MEN_EXECUTED') {
+        // 闷三: directional ink lock from trapper -> victim + ink/water-ripple seal at victim.
+        const a = m.seatPos[e.bySeat],
+          z = m.seatPos[e.victim];
+        const ang = Math.atan2(z.y - a.y, z.x - a.x);
+        const dist = Math.hypot(z.x - a.x, z.y - a.y);
+        const horizontal = e.victim === 3 && m.topSeatHorizontal;
+        const vw = horizontal ? m.topSeatW : m.seatW, vh = horizontal ? m.topSeatH : m.seatH;
+        queue(
+          640,
+          (out, p) => {
+            const q = ease(p * 1.55);
+            const alpha = fade(p);
+            const hx = lerp(a.x, z.x, q * 0.65), hy = lerp(a.y, z.y, q * 0.65);
+            sprite(out, 'brush.png', hx, hy, Math.min(dist * 0.86, dist * q), 28 * k, alpha * 0.72, ang);
+            const hit = ease(clamp((p - 0.16) / 0.84));
+            sprite(out, 'stroke.png', z.x, z.y, vw * (1.28 - 0.16 * hit), vh * (1.12 - 0.12 * hit), alpha * 0.52);
+            sprite(out, 'wake.png', z.x, z.y + vh * 0.18, vw * (1.1 + hit * 0.85), vh * (0.4 + hit * 0.25), alpha * 0.58);
+            sprite(out, 'ember.png', z.x, z.y, vw * 0.92, vh * 0.92, alpha * 0.44 * (1 - hit * 0.5));
+          },
+          contact,
           true
         );
       }
+    }
+    if (
+      luanChanMode(after) &&
+      before.matchId === after.matchId &&
+      !before.luanChanActive &&
+      this.luanChanPlayedMatch !== after.matchId &&
+      events.some((e) => e.type === 'LUAN_CHAN_STARTED')
+    ) {
+      this.luanChanPlayedMatch = after.matchId;
+      this.luanChan = {
+        matchId: after.matchId,
+        start: now + Math.max(0, contact + LUAN_CHAN_LEAD_MS),
+        duration: LUAN_CHAN_MS,
+      };
     }
     // A burst of accelerated AI turns can never accumulate an unbounded queue.
     this.effects = this.effects.slice(-12);
@@ -600,25 +932,56 @@ export class Timeline {
     const dealing = age < DEAL_SECONDS * 1000 && !!b.metrics;
     if (this.collect && now >= this.collect.start + this.collect.duration) this.collect = undefined;
     if (this.incoming && now >= this.incoming.at + this.incoming.duration) this.incoming = undefined;
+    if (this.inkBloom && now >= this.inkBloom.at + INK_BLOOM_MS) this.inkBloom = undefined;
+    if (this.luanChan && now >= this.luanChan.start + this.luanChan.duration) this.luanChan = undefined;
     this.effects = this.effects.filter((e) => now < e.start + e.duration);
-    for (const [id, shift] of this.shifts) if (now - shift.at >= 230) this.shifts.delete(id);
+    for (const [id, shift] of this.shifts)
+      if (now - shift.at >= Math.max(230, (shift.delay ?? 0) + (shift.duration ?? 205))) this.shifts.delete(id);
     const turnFade = clamp((now - this.turnAt) / 230);
+    if (this.turn && (now - this.turn.at >= TURN_MS || now < this.turn.at || b.focus?.actor !== this.turn.to)) {
+      this.turn = undefined;
+    }
+    const turn = !dealing ? this.turn : undefined;
+    const turnAge = turn ? now - turn.at : Infinity;
+    const turnP = turn ? clamp(turnAge / TURN_MS) : 1;
+    const fromPortrait = turn && turnAge < TURN_OUT_MS ? b.portraits[turn.from] : undefined;
+    const toPortrait = turn ? b.portraits[turn.to] : undefined;
+    const fromOutP = fromPortrait ? clamp(turnAge / TURN_OUT_MS) : 1;
+    const fromScale = fromPortrait ? lerp(turn!.fromZoom / fromPortrait.zoom, 1, ease(fromOutP)) : 1;
+    const fromFrameAlpha = fromPortrait ? (1 - ease(fromOutP)) ** 1.15 * 0.88 : 0;
+    const toScale = toPortrait
+      ? toPortrait.horizontal
+        ? 1 + 0.022 * Math.sin(π * turnP)
+        : lerp(turn!.toPrevZoom / toPortrait.zoom, 1, ease(turnP)) + 0.008 * Math.sin(π * turnP)
+      : 1;
+    const toInAlpha = toPortrait ? lerp(0.46, 1, ease(clamp(turnAge / TURN_IN_MS))) : 1;
+    const g = this.gesture;
+    const elapsed = g ? (now - g.at) / 1000 : 0;
+    const pose = g && b.metrics && portraitAt(g, elapsed, b.metrics.seatW);
+    const portrait = g && b.portraits[g.offset];
+    if (g && elapsed >= g.delay + g.duration) this.gesture = undefined;
     const motion =
+      this.gesture ||
       changingLight ||
       turnFade < 1 ||
+      Boolean(turn) ||
       dealing ||
       this.previousScene ||
       this.collect ||
       this.incoming ||
+      this.inkBloom ||
+      this.luanChan ||
       this.effects.length ||
       this.shifts.size;
     const settledFor = now - this.settleAt - 265;
     const settle = clamp(1 + settledFor / 265);
     if (b.dialogStart >= 0 && settle === 1) {
-      if (!b.newSeal || settledFor >= 220) return { ops: b.ops, redraw: 0 };
+      const sealAge = Math.min(settledFor, now - this.sealAt);
+      if (!b.newSeal || sealAge >= 220) return { ops: b.ops, redraw: 0 };
+      if (sealAge < 0) return { ops: b.ops, redraw: 16 };
       // A single impression after the report settles. The controls never move.
       const { start, count } = b.newSeal;
-      const p = settledFor / 220;
+      const p = sealAge / 220;
       const k = 1 + 0.28 * (1 - p) ** 2 * Math.cos(π * 1.7 * p);
       const stamped = b.ops.slice();
       for (let i = start; i < start + count; i++) {
@@ -635,8 +998,79 @@ export class Timeline {
       return { ops: stamped, redraw: 16 };
     }
     const first = b.trick?.start ?? b.cardOps[0]?.start ?? b.ops.length;
+    const lc = this.luanChan;
+    const lcAge = lc ? now - lc.start : Infinity;
+    const ban = b.luanChanBanner;
     // The static board already includes the final veil directly after the landscape.
     for (let i = changingLight && b.dim ? 2 : 1; i < first; i++) {
+      if (lc && ban && ban.opIndex !== undefined && i >= (ban.landscapeStart ?? ban.opIndex) && i <= ban.opIndex) {
+        const op = b.ops[i];
+        if (lcAge < 0 || op[0] !== 1) continue;
+        if (i === ban.opIndex) {
+          const u = ease(lcAge / LUAN_CHAN_LAND_MS);
+          const peak = Math.min(1.09, (ban.gapRight - ban.gapLeft) / ban.w, (ban.bottomLimit - ban.topLimit) / ban.h);
+          const scale = lerp(peak, 1, u);
+          const sw = ban.w * scale, sh = ban.h * scale;
+          const sx = Math.max(ban.gapLeft, Math.min(ban.gapRight - sw, ban.x + (ban.w - sw) / 2));
+          const sy = Math.max(ban.topLimit, Math.min(ban.bottomLimit - sh, ban.y + (ban.h - sh) / 2));
+          ops.push([1, sx, sy, sw, sh, op[5], op[6] * u]);
+        } else {
+          // Both landscapes ease outwards to their already fitted positions.
+          const u = ease(lcAge / LUAN_CHAN_MOUNTAIN_MS);
+          const shift = Math.min(10, op[3] * 0.25) * (1 - u);
+          const x = op[1] + (i === ban.landscapeStart ? shift : -shift);
+          ops.push([1, x, op[2], op[3], op[4], op[5], op[6] * u]);
+        }
+        continue;
+      }
+      if (i === b.seatStart && lc && lcAge >= 0 && b.metrics && !dealing) {
+        const p = clamp(lcAge / lc.duration);
+        const press = Math.sin(π * clamp(p / 0.76));
+        if (press > 0.005) {
+          const m = b.metrics;
+          const full = b.bounds;
+          const night = b.night;
+          const depth = Math.min(54, b.w * 0.048) * ease(clamp(p / 0.32));
+          const cy = m.arena.y + m.arena.h * 0.46;
+          const spanH = Math.max(m.arena.h * 0.92, b.h * 0.52);
+          const washW = Math.min(168, b.w * 0.145);
+          for (const side of [-1, 1]) {
+            const edgeX = side === -1 ? full.x : full.x + full.w;
+            const px = edgeX - side * (washW * 0.16 + depth);
+            sprite(ops, 'ink-wash.png', px, cy, washW, spanH, press * (night ? 0.36 : 0.30));
+            sprite(
+              ops,
+              'ember.png',
+              edgeX - side * (washW * 0.10 + depth * 0.8),
+              cy,
+              washW * 0.74,
+              spanH * 0.76,
+              press * (night ? 0.32 : 0.27)
+            );
+          }
+        }
+      }
+      if (i === b.seatStart && b.metrics && b.tension.amount && b.tension.seat !== undefined && !dealing) {
+        const pos = b.metrics.seatPos[b.tension.seat], size = b.metrics.seatW;
+        if (b.luanChanUrgent) {
+          const cycle = ((now * 0.001) % 1.8) / 1.8;
+          const b1 = Math.exp(-(((cycle - 0.18) / 0.11) ** 2));
+          const b2 = 0.72 * Math.exp(-(((cycle - 0.42) / 0.13) ** 2));
+          const pulse = clamp(b1 + b2);
+          const scale = 1 + 0.09 * pulse;
+          sprite(
+            ops,
+            'ember.png',
+            pos.x,
+            pos.y,
+            size * 2.5 * scale,
+            size * 2.6 * scale,
+            b.tension.amount * (0.52 + 0.22 * pulse)
+          );
+        } else {
+          sprite(ops, 'ember.png', pos.x, pos.y, size*2.5, size*2.6, b.tension.amount*(.54+.1*Math.sin(now*.004)));
+        }
+      }
       if (i === b.seatStart && b.metrics && b.focus && !dealing) {
         const m = b.metrics,
           z = m.seatPos[b.focus.actor],
@@ -658,7 +1092,33 @@ export class Timeline {
           );
         }
       }
-      ops.push(b.ops[i]);
+      const inGesture = Boolean(pose && portrait && i >= portrait.start && i < portrait.end);
+      const dx = inGesture ? pose!.dx : 0;
+      const dy = inGesture ? pose!.dy : 0;
+      if (fromPortrait && i >= fromPortrait.start && i < fromPortrait.end) {
+        const frame = transformOp(b.ops[i], fromPortrait.cx, fromPortrait.cy, fromScale, dx, dy);
+        ops.push(frame);
+        if (i === fromPortrait.start && fromFrameAlpha > 0.01) {
+          const prev = restyleFrame(frame, turn!.fromFrame, fromFrameAlpha);
+          if (prev) ops.push(prev);
+        }
+      } else if (toPortrait && i >= toPortrait.start && i < toPortrait.end) {
+        const frame = transformOp(b.ops[i], toPortrait.cx, toPortrait.cy, toScale, dx, dy);
+        if (i === toPortrait.start) {
+          if (toInAlpha < 0.995) {
+            const prev = restyleFrame(frame, turn!.toPrevFrame, 1 - toInAlpha * 0.85);
+            if (prev) ops.push(prev);
+          }
+          ops.push(withAlpha(frame, toInAlpha));
+        } else {
+          ops.push(frame);
+        }
+      } else if (inGesture) {
+        const op: Op = [...b.ops[i]];
+        op[1] += dx;
+        op[2] += dy;
+        ops.push(op);
+      } else ops.push(b.ops[i]);
       if (i === b.seatEnd - 1 && b.focus && b.metrics && !dealing) {
         const m = b.metrics,
           z = m.seatPos[b.focus.actor];
@@ -666,14 +1126,91 @@ export class Timeline {
         const w = horizontal ? m.topSeatW : m.seatW,
           h = horizontal ? m.topSeatH : m.seatH;
         const t = (now - this.origin) * 0.003;
-        sprite(ops, 'gold-ray.png', z.x + Math.sin(t) * w * 0.23, z.y + h / 2, w * 0.7, 5, 0.94);
+        sprite(ops, 'gold-ray.png', z.x + Math.sin(t) * w * 0.23, z.y + h / 2, w * 0.7, 5, 0.94 * turnFade);
         if (b.focus.actor !== 0 && !horizontal) {
           for (let j = 0; j < 3; j++)
-            sprite(ops, 'glow.png', z.x - 8 + 8 * j, z.y - h / 2 + 6, 11, 11, 0.56 + 0.43 * Math.sin(t * 2 - j));
+            sprite(
+              ops,
+              'glow.png',
+              z.x - 8 + 8 * j,
+              z.y - h / 2 + 6,
+              11,
+              11,
+              (0.56 + 0.43 * Math.sin(t * 2 - j)) * turnFade
+            );
+        }
+        if (toPortrait) {
+          const env = clamp(turnP * 7) * (1 - clamp((turnP - 0.62) / 0.38)) ** 1.4;
+          if (env > 0.01) {
+            const night = b.night;
+            const gx = pose && g?.offset === turn!.to ? pose.dx : 0;
+            const gy = pose && g?.offset === turn!.to ? pose.dy : 0;
+            const cx = toPortrait.cx + gx;
+            const cy = toPortrait.cy + gy;
+            const fw = toPortrait.w * toScale;
+            const fh = toPortrait.h * toScale;
+            const u = ease(turnP);
+            const pt = perimeterPoint(fw, fh, toPortrait.horizontal, u);
+            const tail = u > 0.05 ? perimeterPoint(fw, fh, toPortrait.horizontal, Math.max(0, u - 0.065)) : undefined;
+            const rayLen = Math.min(fw, fh) * (toPortrait.horizontal ? 0.34 : 0.38);
+            const rayThick = toPortrait.horizontal ? 3.5 : 4.2;
+            const dot = toPortrait.horizontal ? 8.5 : 10.5;
+            if (turnP < 0.25) {
+              const hh = toPortrait.horizontal ? fh / 2 + 1 : fh / 2;
+              sprite(ops, 'glow.png', cx, cy - hh, dot * 1.15, dot * 1.15, (night ? 0.42 : 0.34) * (1 - turnP / 0.25));
+            }
+            for (const side of [-1, 1]) {
+              const ang = side === 1 ? pt.angle : π - pt.angle;
+              if (tail) {
+                const tang = side === 1 ? tail.angle : π - tail.angle;
+                sprite(
+                  ops,
+                  'gold-ray.png',
+                  cx + side * tail.x,
+                  cy + tail.y,
+                  rayLen * 0.62,
+                  rayThick * 0.68,
+                  (night ? 0.46 : 0.42) * env,
+                  tang
+                );
+              }
+              sprite(
+                ops,
+                'gold-ray.png',
+                cx + side * pt.x,
+                cy + pt.y,
+                rayLen,
+                rayThick,
+                (night ? 0.92 : 0.88) * env,
+                ang
+              );
+              sprite(ops, 'glow.png', cx + side * pt.x, cy + pt.y, dot, dot, (night ? 0.44 : 0.34) * env);
+            }
+          }
         }
       }
     }
     for (const e of this.effects) if (e.under && now >= e.start) e.draw(ops, (now - e.start) / e.duration);
+    if (this.inkBloom && b.metrics) {
+      const p = clamp((now - this.inkBloom.at) / INK_BLOOM_MS);
+      const u = ease(p);
+      const fadeOut = (1 - p) ** 1.45;
+      const size = Math.min(b.w, b.h);
+      const ix = lerp(this.inkBloom.x, b.metrics.trickCenter.x, u * 0.45);
+      const iy = lerp(this.inkBloom.y, b.metrics.trickCenter.y, u * 0.45);
+      sprite(ops, 'ink-wash.png', ix, iy, size * (0.42 + 0.78 * u), size * (0.42 + 0.78 * u), 0.40 * fadeOut);
+      sprite(ops, 'pool.png', ix, iy, size * (0.24 + 0.52 * u), size * (0.24 + 0.52 * u), 0.36 * (1 - p) ** 1.7);
+      sprite(ops, 'brush.png', ix, iy, size * (0.46 + 0.52 * u), size * (0.13 + 0.07 * u), 0.20 * fadeOut);
+      sprite(
+        ops,
+        'wake.png',
+        ix,
+        iy,
+        size * (0.34 + 0.68 * u),
+        size * (0.11 + 0.20 * u),
+        0.12 * Math.sin(p * π) * (1 - p * 0.5)
+      );
+    }
     if (this.collect) this.collect.draw(ops, clamp((now - this.collect.start) / this.collect.duration));
     if (dealing) this.opening(ops, b, age);
     const incoming = b.trick && this.incoming?.id === b.trick.cards[0].id ? this.incoming : undefined;
@@ -690,6 +1227,12 @@ export class Timeline {
     // Hold the new nameplate until the previous pile has cleared.
     const start = progress < 0.48 ? Math.max(afterPile, b.ownerEnd) : afterPile;
     for (let i = start; i < (b.cardOps[0]?.start ?? b.ops.length); i++) ops.push(b.ops[i]);
+    if (b.ready && b.metrics && b.handBoxes.length && !dealing) {
+      const area = b.metrics.handArea;
+      const top = b.handBoxes[0].baseY;
+      sprite(ops,'glow.png',area.x+area.w/2,top+20,area.w*1.25,140,turnFade*.55);
+      sprite(ops,'gold-ray.png',area.x+area.w/2,top-3,area.w*.85,10,turnFade*.8);
+    }
     for (let i = 0; i < b.handBoxes.length; i++) {
       const c = b.handBoxes[i],
         { start, end } = b.cardOps[i];
@@ -704,10 +1247,11 @@ export class Timeline {
         }
       }
       const shift = this.shifts.get(c.id);
-      const { dx, dy } = offset(c, shift, now, this.over === c.id ? b.metrics!.lift * 0.42 : 0);
+      const off = offset(c, shift, now, this.fan.get(c.id));
+      const dx = off.dx + (this.spread.get(c.id) ?? 0), dy = off.dy;
       for (let j = start; j < end; j++) {
         const op = b.ops[j];
-        if (shift || dy !== 0) {
+        if (shift || dx !== 0 || dy !== 0) {
           const n: Op = [...op];
           n[1] += dx;
           n[2] += dy;

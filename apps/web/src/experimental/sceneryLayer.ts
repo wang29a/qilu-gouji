@@ -173,9 +173,9 @@ export class PixiSceneryLayer {
     if (!this.lite && this.motion) this.intro = 0.84;
   }
 
-  setCombatFocus(active: boolean, endgame = false) {
+  setCombatFocus(active: boolean, endgame = false, tension = 0) {
     this.endgame = endgame;
-    this.targetCombatDim = combatOpacity(active, endgame);
+    this.targetCombatDim = Math.max(combatOpacity(active, endgame), tension*.18);
   }
 
   setTurnCalm(isMyTurn: boolean) {

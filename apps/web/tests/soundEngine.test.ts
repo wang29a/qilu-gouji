@@ -82,7 +82,7 @@ it('does not start a late download after leaving or opting out of music', async 
 });
 
 const turn = {
-  phase: 'PLAYING', matchId: 'game', viewerSeat: 0,
+  phase: 'PLAYING', matchId: 'game', viewerSeat: 0, turnSubState: { kind: 'LEAD', actor: 1 },
   seats: [{ isBot: false }, { isBot: true, nickname: '李清照' }],
   currentTrick: { history: [], lastPlay: { seat: 1, cards: [{ rank: 'A' }, { rank: 'A' }] } },
 } as import('@gouji/shared').PlayerTableView;

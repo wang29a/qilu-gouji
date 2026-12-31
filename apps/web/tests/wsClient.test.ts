@@ -93,6 +93,20 @@ it('收到 4001 顶号关闭码后停止自动重连', () => {
   expect(MockWebSocket.instances).toHaveLength(1);
 });
 
+function humanTurn(serverTimeMs = Date.now()) {
+  const { state } = createMatchState({
+    matchId: 'turn', seed: 42, rules: PRESET_SHANDONG_BIESAN,
+    seats: [0, 1, 2, 3, 4, 5].map(seat => ({
+      seat, nickname: String(seat), playerId: String(seat), isBot: false,
+    })) as Parameters<typeof createMatchState>[0]['seats'],
+  });
+  const view = projectStateForSeat(state, 0, serverTimeMs + 18_000);
+  view.turnSubState.actor = 0;
+  view.turnSubState.mustPlayFour = false;
+  view.allowedActions = ['PLAY_CARDS', 'PASS'];
+  return view;
+}
+
 it('手牌确认超时重取快照，旧连接迟到的消息不能覆盖新局面，过牌不重发', async () => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
   vi.stubGlobal('document', { hidden: false });
@@ -101,17 +115,8 @@ it('手牌确认超时重取快照，旧连接迟到的消息不能覆盖新局�
   read().initConnection();
   const old = MockWebSocket.instances[0]!;
   old.open();
-  const { state } = createMatchState({
-    matchId: 'turn', seed: 42, rules: PRESET_SHANDONG_BIESAN,
-    seats: [0, 1, 2, 3, 4, 5].map(seat => ({
-      seat, nickname: String(seat), playerId: String(seat), isBot: false,
-    })) as Parameters<typeof createMatchState>[0]['seats'],
-  });
   const serverTimeMs = Date.now() - 3 * 60_000;
-  const view = projectStateForSeat(state, 0, serverTimeMs + 18_000);
-  view.turnSubState.actor = 0;
-  view.turnSubState.mustPlayFour = false;
-  view.allowedActions = ['PLAY_CARDS', 'PASS'];
+  const view = humanTurn(serverTimeMs);
   const snapshot = { type: 'game:view_sync', seq: 4, serverTimeMs, view };
   old.receive({ type: 'pong', ts: Date.now() - 80 });
   old.receive(snapshot);
@@ -206,4 +211,111 @@ it('入座只提交一次，冲突后能重选，候场倒计时按服务器时�
   expect(read().roomSnapshot?.swap?.expiresAtMs).toBe(Date.now() + 11_960);
   socket.receive({ type: 'lobby:preview', roomId, preview: null });
   expect(read().preview).toBeUndefined();
+});
+
+async function soloSession() {
+  vi.resetModules();
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
+  vi.stubGlobal('location', { hash: '' });
+  const drafts = new Map<string,string>();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (k:string) => drafts.get(k) ?? null,
+    setItem: (k:string, v:string) => drafts.set(k,v),
+    removeItem: (k:string) => drafts.delete(k),
+  });
+  const page = Object.assign(new EventTarget(), { hidden:false });
+  vi.stubGlobal('document', page);
+  const { useGameStore } = await import('../src/store/useGameStore.js');
+  const read = useGameStore.getState;
+  read().initConnection();
+  const socket = MockWebSocket.instances[0]!;
+  socket.open();
+  socket.receive({ type:'auth:ok', playerId:'self', token:'solo', nickname:'齐鲁' });
+  socket.receive({ type:'room:snapshot', room:{roomId:'room', seats:[], status:'PLAYING'} });
+  const view = { ...humanTurn(), canSave:true, soloPause:{paused:false} };
+  const sync = (overrides:object={}, seq=7) => socket.receive({
+    type:'game:view_sync', seq, view:{ ...view, ...overrides },
+  });
+  const background = (hidden:boolean) => {
+    page.hidden = hidden;
+    page.dispatchEvent(new Event('visibilitychange'));
+  };
+  const pauses = () => socket.sent.map(m=>JSON.parse(m)).filter(m=>m.type==='game:set_paused');
+  return { read, socket, view, drafts, sync, background, pauses };
+}
+
+it('切后台仅暂停单人桌，第一帧迟到也能暂停，回到前台不自动继续', async () => {
+  const { sync, background, pauses, drafts, read } = await soloSession();
+  sync({ soloPause:undefined });
+  read().setSelectedCardIds([1]);
+  background(true);
+  expect(drafts.size).toBe(0);
+  sync({ watchSpeed:'finish' });
+  expect(pauses()).toEqual([]);
+  sync();
+  const request = { type:'game:set_paused', matchId:'turn', paused:true };
+  expect(pauses()).toEqual([request]);
+  sync({ soloPause:{ paused:true, remainingMs:3300 } });
+  background(false);
+  background(true);
+  expect(pauses()).toEqual([request]);
+  sync({ soloPause:{ paused:true, peek:true, remainingMs:3300 } });
+  expect(pauses()).toEqual([request,request]);
+});
+
+it('同桌读档只取同一玩家、同一局同一步的完整选牌，损坏、缺牌、重复和锁四都忽略', async () => {
+  const { sync, socket, drafts, view, read } = await soloSession();
+  const [id, other] = view.myHand.filter(c=>c.rank!=='4').map(c=>c.id);
+  const saved = { playerId:'self', matchId:'turn', seq:7, ids:[id,other] };
+  const restore = (value:string, overrides:object={}) => {
+    socket.receive({ type:'room:left' });
+    socket.receive({ type:'room:snapshot', room:{roomId:'room', seats:[], status:'PLAYING'} });
+    drafts.set('gouji_hand_room',value);
+    sync(overrides);
+    expect(drafts.size).toBe(0);
+    return read().selectedCardIds;
+  };
+  expect(restore(JSON.stringify(saved))).toEqual(saved.ids);
+  expect(restore('{')).toEqual([]);
+  for (const edit of [{seq:6},{matchId:'old'},{playerId:'other'},{ids:[id,id]},{ids:[id,-1]}]) {
+    expect(restore(JSON.stringify({...saved,...edit}))).toEqual([]);
+  }
+  const hand = [{ ...view.myHand[0],id,rank:'4' },{ ...view.myHand[1],id:other,rank:'K' }];
+  expect(restore(JSON.stringify(saved),{myHand:hand,fourLocked:true})).toEqual([]);
+  expect(restore(JSON.stringify(saved),{
+    myHand:hand,turnSubState:{...view.turnSubState,mustPlayFour:true},
+  })).toEqual([id]);
+});
+
+it('还贡第一家先选好牌后，其他人的还贡不会打乱顺序，本人提交才清空',async()=>{
+  const {sync,read,view}=await soloSession();
+  const row={count:1,reason:'LUO',submittedCount:1,returnedCount:0};
+  const mine=[{...row,fromSeat:3,toSeat:0},{...row,fromSeat:5,toSeat:0}];
+  const other={...row,fromSeat:4,toSeat:2};
+  const due={phase:'RETURNING_TRIB',pendingTributes:[...mine,other],allowedActions:['RETURN_TRIBUTE']};
+  sync(due);
+  const ids=view.myHand.slice(0,2).map(c=>c.id).reverse();
+  read().setSelectedCardIds(ids);
+  sync({...due,pendingTributes:[...mine,{...other,returnedCount:1}]},8);
+  expect(read().selectedCardIds).toEqual(ids);
+  sync({...due,pendingTributes:mine.map(t=>({...t,returnedCount:1})),allowedActions:[]},9);
+  expect(read().selectedCardIds).toEqual([]);
+});
+
+it('暂停的进贡存档首次打开仍预选，玩家改过的贡牌不会被回看或恢复覆盖', async () => {
+  const { sync, read, view } = await soloSession();
+  const pay = {
+    phase:'TRIBUTING',
+    pendingTributes:[{fromSeat:0,toSeat:3,count:1,reason:'LUO',submittedCount:0,returnedCount:0}],
+    myHand:[{...view.myHand[0],id:10,rank:'BJ',weight:17},{...view.myHand[1],id:20,rank:'2',weight:15}],
+    allowedActions:['SUBMIT_TRIBUTE'],
+  };
+  const paused = { ...pay, soloPause:{paused:true,remainingMs:2500},allowedActions:[] };
+  sync(paused);
+  expect(read().selectedCardIds).toEqual([10]);
+  sync(pay);
+  read().setSelectedCardIds([20]);
+  sync(paused);
+  sync(pay);
+  expect(read().selectedCardIds).toEqual([20]);
 });

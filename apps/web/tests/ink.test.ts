@@ -46,7 +46,7 @@ it('战报只把已确认的烧成追溯到起烧那手，旧谱和解烧不合�
       cards:events.some(e => e.type === 'CARDS_PLAYED') ? projectStateForSeat(state,0,null).currentTrick.lastPlay?.cards ?? [] : [],
     })),
   } as ReplayView;
-  expect(keyMoment(game)).toMatchObject({index:4,text:'我用K×3烧鲁班，烧成夺头科'});
+  expect(keyMoment(game)).toMatchObject({index:4,text:'我用三张 K烧鲁班，烧成夺头科'});
   expect(keyMoment({...game,partial:true})).toBeUndefined();
   expect(keyMoment({...game,steps:game.steps.slice(0,4)})).toBeUndefined();
   game.steps[4].events = burnStory('broken')[4].events;

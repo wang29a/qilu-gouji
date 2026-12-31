@@ -117,7 +117,7 @@ impl Game {
             _ => String::new(),
         };
         let has_save = !save.is_empty();
-        let input = json!([
+        let mut request = json!([
             kind,
             self.size[0],
             self.size[1],
@@ -128,8 +128,15 @@ impl Game {
             now,
             1,
             false
-        ])
-        .to_string();
+        ]);
+        if kind == "load" && has_save {
+            if let Some(hand) = crate::storage::read_hand(&self.storage) {
+                let fields = request.as_array_mut().unwrap();
+                fields.push(Value::Null); // Android pointer history
+                fields.push(Value::String(hand));
+            }
+        }
+        let input = request.to_string();
         #[cfg(windows)]
         {
             self.frame = self.platform.dispatch(input);
@@ -155,22 +162,25 @@ impl Game {
                 return self.send("backup", [0.; 2], now);
             }
         }
-        if let Some(save) = f["save"].as_str() {
-            let write = crate::storage::write(&self.storage, save, self.trusted);
-            if let Err(e) = write {
-                eprintln!("Save failed: {e}");
-                if kind != "saveError" {
-                    return self.send("saveError", [0.; 2], now);
-                }
+        let write = if let Some(save) = f["save"].as_str() {
+            crate::storage::write(&self.storage, save, self.trusted).map(|_| self.trusted = true)
+        } else if let Some(hand) = f["handDraft"].as_str() {
+            crate::storage::write_hand(&self.storage, hand)
+        } else {
+            Ok(())
+        };
+        if let Err(e) = write {
+            eprintln!("Save failed: {e}");
+            if kind != "saveError" {
+                return self.send("saveError", [0.; 2], now);
             }
-            self.trusted = true;
         }
         #[cfg(windows)]
         self.platform.audio(f);
         #[cfg(not(windows))]
         {
             let song = CString::new(f["music"].as_str().unwrap_or("")).unwrap();
-            let mix = f["mix"]
+            let mix = f["audioTracks"]
                 .as_array()
                 .filter(|a| !a.is_empty())
                 .map(|a| CString::new(serde_json::to_string(a).unwrap()).unwrap());

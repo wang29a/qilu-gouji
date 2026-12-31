@@ -643,7 +643,7 @@
   color: var(--xuan-paper) !important;
 }
 
-:root[data-paper="scene"][data-theme="night"] .exp-shell :is(.review-shell .career-tabs, .review-shell .career-range, .review-shell .puzzle-filters, .review-shell .practice-actions, .rule-drawer .drawer-tabs, .court-book footer div) button[aria-pressed="true"] {
+:root[data-paper][data-paper-tone=ink] .exp-shell :is(.review-shell .career-tabs, .review-shell .career-range, .review-shell .puzzle-filters, .review-shell .practice-actions, .rule-drawer .drawer-tabs, .court-book footer div) button[aria-pressed="true"] {
   --btn-stroke: #fbe3ab;
   background: linear-gradient(180deg, #e8c074 0%, #cf9d48 100%) !important;
   color: #1e1204 !important;
@@ -931,7 +931,7 @@
   font-family: var(--exp-serif);
 }
 
-.exp-shell :is(.round-report .scorecard, .round-report .score-teams > div, .round-report .report-decision, .round-report .report-dues, .round-report .report-achievements, .puzzle-card, .milestone-card, .ach-card, .advisor-strip, .ledger-section, .ledger-cell, .ledger-iron) {
+.exp-shell :is(.round-report .scorecard, .round-report .score-teams > div, .round-report .report-decision, .round-report .report-achievements, .puzzle-card, .milestone-card, .ach-card, .advisor-strip, .ledger-section, .ledger-cell, .ledger-iron) {
   border-radius: 2px !important;
 }
 
@@ -1181,33 +1181,33 @@
   max-height: calc(100dvh - 32px);
   overflow: auto;
   padding: clamp(16px, 3vw, 30px);
-  background: radial-gradient(ellipse at 48% 10%, #fffdf3, #f6ecd6 90%);
-  border: 1px solid #bf9857;
-  outline: 1px solid #caa264a6;
+  background: radial-gradient(ellipse at 48% 10%, var(--scroll-input), var(--scroll-bg) 90%);
+  border: 1px solid var(--scroll-border);
+  outline: 1px solid var(--scroll-line);
   outline-offset: -7px;
   border-radius: 10px;
-  box-shadow: 0 18px 65px #04171955;
+  box-shadow: var(--scroll-shadow);
   font: 600 15px/1.45 var(--exp-serif);
-  color: #163c38;
+  color: var(--scroll-ink);
   text-align: center;
 }
 .exp-pause h2 { font-size: 26px; letter-spacing: .12em; font-weight: 800; }
 .exp-pause h2::before, .exp-pause h2::after {
   content: ""; display: inline-block; width: 12%; height: 1px; margin: 0 16px 8px;
-  background: linear-gradient(to right, transparent, #ab7e3f);
+  background: linear-gradient(to right, transparent, var(--scroll-border));
 }
 .exp-pause h2::after { transform: scaleX(-1); }
-.exp-pause > p { font-size: 14px; color: #78582a; margin: 5px auto; }
-.exp-pause > .exp-online { color: #973726; }
+.exp-pause > p { font-size: 14px; color: var(--scroll-muted); margin: 5px auto; }
+.exp-pause > .exp-online { color: var(--scroll-danger); }
 .exp-pause-grid, .exp-pause footer {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   padding-top: 16px;
-  border-top: 1px solid #cbb58d;
+  border-top: 1px solid var(--scroll-line);
   margin-top: 14px;
 }
-.exp-pause-grid > button, .exp-pause footer > button {
+.exp-pause .exp-pause-grid > button, .exp-pause footer > button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1215,10 +1215,10 @@
   width: 100%;
   height: auto;
   min-height: 44px;
-  border: 1px solid #c6a771;
+  border: 1px solid var(--scroll-border);
   border-radius: 6px;
-  color: #153c38;
-  background: #fffaec;
+  color: var(--scroll-ink);
+  background: var(--scroll-input);
   font: inherit;
 }
 .exp-pause button.theme-icon::after { content: attr(aria-label); }
@@ -1226,13 +1226,49 @@
 .exp-pause-grid .exp-continue { grid-column: 1 / -1; min-height: 50px; }
 .exp-pause-grid:has(.exp-continue) > button:last-child:nth-child(even):is(.exp-redeal-btn,.ledger-link,[data-full-rules]) { grid-column: 1 / -1; }
 .exp-pause footer > button:only-child { grid-column: 1 / -1; }
-.exp-pause :is(footer,.exp-pause-grid) .exp-continue { background: #125348; color: #fff6de; font-size: 17px; }
+.exp-pause :is(footer,.exp-pause-grid) .exp-continue { background: var(--scroll-primary); color: var(--scroll-on-primary); font-size: 17px; }
 .exp-pause-grid > button:hover, .exp-pause footer > button:hover { filter: brightness(.95); }
 .exp-pause-links { margin-top: 16px; display: flex; gap: 16px; align-items: center; justify-content: center; }
-.exp-pause-links > :is(button,a) { display: inline-flex; align-items: center; min-height: 30px; color: #81551c; font-size: 14px; text-decoration: underline; text-underline-offset: 4px; }
+.exp-pause-links > :is(button,a) { display: inline-flex; align-items: center; min-height: 30px; color: var(--scroll-accent); font-size: 14px; text-decoration: underline; text-underline-offset: 4px; }
 .exp-pause-grid :is(.scene-menu,#audio-settings):popover-open { inset: 0; margin: auto; max-height: calc(100dvh - 12px); }
 @media (max-width: 400px), (max-height: 520px) {
   .exp-pause { font-size: 13px; padding: 16px; }
   .exp-pause-grid { gap: 6px; }
   .exp-pause-grid > button { gap: 4px; min-height: 38px; }
+}
+@media (max-height: 440px) {
+  .exp-pause h2 { font-size: 21px; }
+  .exp-pause-grid, .exp-pause footer { margin-top: 7px; padding-top: 8px; }
+  .exp-pause-links { margin-top: 6px; }
+}
+
+/* Changes to the selection must not move the primary controls. */
+.exp-shell.playing .exp-table-layout .exp-controls:has([data-deciding=true]) {
+  justify-content:flex-start;
+}
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions[data-deciding=true] {
+  justify-content:flex-start;
+}
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions .pass-command { order:-1; }
+.exp-shell.playing .exp-table-layout .exp-controls .play-actions[data-deciding=true] :is(.gold,.burn-command) {
+  order:-2; width:8em; padding-inline:3px; min-width:0;
+}
+.exp-shell.playing .exp-table-layout .exp-controls :is(.trustee-control,.exp-hand-toolbar button,.yield-command) {
+  font-weight:500; opacity:.9;
+}
+@media (min-width:761px) and (min-height:461px) {
+  .exp-shell.playing .exp-table-layout .exp-controls:has([data-deciding=true]) {
+    padding-left:max(var(--exp-self-right),calc(50vw - 310px));
+  }
+}
+@media (max-width:760px) and (orientation:portrait) {
+  .exp-shell.playing .exp-table-layout .exp-controls:has([data-deciding=true]) {
+    justify-content:flex-start;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions[data-deciding=true] :is(.gold,.burn-command) {
+    width:min(7.8em,22vw); font-size:11px;
+  }
+  .exp-shell.playing .exp-table-layout .exp-controls .play-actions[data-deciding=true] button {
+    min-width:0; padding-inline:6px; flex-shrink:1;
+  }
 }

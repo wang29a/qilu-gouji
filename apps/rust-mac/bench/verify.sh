@@ -4,10 +4,14 @@ cd "$(dirname "$0")/.."
 dir=$(mktemp -d build/check.XXXXXX)
 echo "$dir"
 ditto -x -k "${1:-dist/Qilu-Metal-$(uname -m).zip}" "$dir"
-app="$dir/齐鲁够级 Metal.app"
+apps=("$dir"/*.app)
+[[ ${#apps[@]} == 1 && -d "${apps[0]}" ]]
+app="${apps[0]}"
 codesign --verify --strict --deep "$app"
 plutil -lint "$app/Contents/Info.plist"
 cmp "$app/Contents/Resources/assets/game.js" build/assets/game.js
+node --import tsx bench/pairs.mjs "$app" "$dir"
+node --import tsx bench/cold.mjs "$app" "$dir"
 bash bench/reference.sh
 node bench/menus.mjs
 node bench/events.mjs "$dir"

@@ -21,6 +21,8 @@ import {
   type SeatInput,
 } from './state.js';
 
+import { trackBurns } from './burnHistory.js';
+
 export interface CreateMatchParams {
   matchId: string;
   roundNumber?: number;
@@ -93,6 +95,7 @@ function initialState(params: CreateMatchParams, hands: Card[][]): GameState {
     currentTrickLastPlay: null,
     currentTrickHistory: [],
     playedRanks: {},
+    ...(trackBurns && { burnHistory: {} }),
     recentTricks: [],
     playedFourSeats: [],
     buyThreeRecords: [],
@@ -114,6 +117,12 @@ export function restoreDecision(game: ReplayView, index: number): GameState {
 // Reconstruct once in recorded order. Each state is the position BEFORE the
 // viewer acted. applyAction copies it, so analysing a branch cannot move the cursor.
 export function* replayDecisions(game: ReplayView) {
+  for (const position of replayPositions(game)) {
+    if (game.steps[position.index].seat === game.viewer) yield position;
+  }
+}
+
+export function* replayPositions(game: ReplayView) {
   const first = game.steps[0];
   if (!game.rules || !game.settlement || game.partial || !first?.lead || game.players.length !== 6)
     throw Error('这一步无法重打');
@@ -127,6 +136,8 @@ export function* replayDecisions(game: ReplayView) {
   state.phase = 'PLAYING';
   state.buyThreeRecords = game.buyThree;
   state.tributeRecords = game.tributes;
+  if (game.antiTribute?.length) state.antiTribute = [...game.antiTribute];
+  if (game.tributeShortfall) state.tributeShortfall = game.tributeShortfall;
   for (const p of state.seats) p.exemptBieSan = !!game.players[p.seat].exemptBieSan;
   for (const [index, step] of game.steps.entries()) {
     if (state.phase !== 'PLAYING' || state.turnSubState.actor !== step.seat || (state.turnSubState.kind === 'LEAD') !== step.lead)
@@ -134,7 +145,7 @@ export function* replayDecisions(game: ReplayView) {
     const action: GameAction = step.kind === 'PLAY_CARDS'
       ? { type: step.kind, cardIds: step.cards.map(c => c.id), asBurn: state.turnSubState.kind === 'BURN_WINDOW' }
       : { type: step.kind };
-    if (step.seat === game.viewer) yield { index, state, action };
+    yield { index, state, action };
     // Older Qingdao records counted attached jokers towards the threshold
     // for twos. Preserve the recorded response order only for that past play.
     const threshold = game.rules.goujiThreshold;

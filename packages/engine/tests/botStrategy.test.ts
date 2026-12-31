@@ -165,6 +165,39 @@ it('点：不拆三张 Q 接单张，拿到牌权后先争点', () => {
   expect(chooseBotAction(state, 1)).toEqual(play(hand('Q', 'Q', 'Q')));
 });
 
+it.each(['expert','master'] as const)('%s 已开点且有大王护尾时能拆高对跟单，保留争点、整组和联邦的牌权', level => {
+  for (const [lead,rank] of [['J','Q'],['Q','K'],['K','A']] as const) {
+    const s = attack(hand(lead));
+    const me = s.seats[1];
+    me.hand = hand(rank,rank,'8','8','8','6','6','BJ','4','3');
+    expect(chooseBotAction(s,1,level)).toEqual(pass);
+    me.openedPoint = true;
+    me.hand = me.hand.filter(c=>c.rank!=='4');
+    const after = applyAction(s,1,chooseBotAction(s,1,level)).state.seats[1];
+    expect(after.lastPlayedCards.map(c=>c.rank)).toEqual([rank]);
+    expect(after.hand.filter(c=>c.rank===rank)).toHaveLength(1);
+    expect(after.hand.some(c=>c.rank==='BJ')).toBe(true);
+    expect(chooseBotAction(s,1,'regular')).toEqual(pass);
+    const ally = applyAction(s,1,pass).state;
+    ally.seats[2].hand = me.hand;
+    ally.seats[2].openedPoint = true;
+    expect(chooseBotAction(ally,2,level)).toEqual(pass);
+    me.hand = me.hand.filter(c=>c.rank!=='BJ');
+    expect(chooseBotAction(s,1,level)).toEqual(pass);
+    me.hand.push(...hand('SJ'));
+    expect(chooseBotAction(s,1,level)).toEqual(pass);
+    me.hand = hand(rank,rank,rank,'8','8','8','6','6','BJ','3');
+    expect(chooseBotAction(s,1,level)).toEqual(pass);
+  }
+});
+
+it.each(['expert','master'] as const)('%s 有合适的散张先跟散张，不急着拆对 A', level => {
+  const s=attack(hand('J'));
+  s.seats[1].openedPoint=true;
+  s.seats[1].hand=hand('A','A','K','8','8','8','6','6','BJ','3');
+  expect(chooseBotAction(s,1,level)).toEqual(play(hand('K')));
+});
+
 it('点：大王留给关键手，有整组纯牌则接住对头', () => {
   const state = attack(hand('Q', 'Q', 'Q'));
   state.seats[3].hand = hand('K', 'K', 'BJ', '7', '6', '4', '3');
@@ -700,4 +733,64 @@ it('秦琼手牌还长时不为抢点跳过便宜的整对', () => {
   s.seats[1].nickname = '秦琼';
   s.seats[1].hand = hand('3','4','5','5','5','7','7','7','8','8','9','9','9','10','J','Q','K','K','2','BJ');
   expect(chooseBotAction(s,1,'expert')).toEqual(play(hand('8','8')));
+});
+
+it.each(['expert', 'master'] as const)('%s 队友只剩底三，有后手才用完整普通牌护住，敌家也过完就不接', level => {
+  const s = applyAction(attack(hand('7'), hand('3')), 1, pass).state;
+  const me = s.seats[2];
+  me.hand = hand('8','8','9','Q','Q','3');
+  const cover = chooseBotAction(s, 2, level);
+  expect(cover).toEqual(play(hand('9')));
+  const next = applyAction(s, 2, cover).state;
+  next.seats[3].hand = hand('J','6','3');
+  expect(applyAction(next, 3, play(hand('J'))).state.seats[0].wasMenedBy).toBeNull();
+  me.hand = hand('9','3');
+  expect(chooseBotAction(s, 2, level)).toEqual(pass);
+  me.hand = hand('9','Q','3');
+  if (s.turnSubState.kind !== 'NORMAL_CLOCKWISE') throw Error('应为普通牌');
+  s.turnSubState.queue = [];
+  expect(chooseBotAction(s, 2, level)).toEqual(pass);
+});
+
+it.each(['expert', 'master'] as const)('%s 敌方三家都在，留 2 护单 Q，但不放过直接闷人的机会', level => {
+  const s = attack(hand('A'));
+  const me = s.seats[1];
+  me.openedPoint = true;
+  me.hand = hand('2', 'Q', '3');
+  expect(chooseBotAction(s, 1, level)).toEqual(pass);
+  s.seats[0].hand = hand('3');
+  expect(chooseBotAction(s, 1, level)).toEqual(play(hand('2')));
+});
+
+it.each(['expert', 'master'] as const)('%s 敌方都只剩三张，及时抢回牌权', level => {
+  const s = attack(hand('A'), hand('6', '7', '3'));
+  const me = s.seats[1];
+  me.openedPoint = true;
+  me.hand = hand('2', 'Q', '3');
+  s.seats[2].hand = hand('A', 'K', '3');
+  s.seats[4].hand = hand('J', 'J', '3');
+  expect(chooseBotAction(s, 1, level)).toEqual(play(hand('2')));
+});
+
+it.each(['expert', 'master'] as const)('%s 先出单 K，留四张 8 护三，敌方仍能接四张时不抢先拆掉高牌', level => {
+  const { state } = start(360);
+  const me = state.seats[0];
+  me.hand = hand('8', '8', '8', '8', 'K', '3');
+  me.openedPoint = true;
+  for (const p of state.seats) {
+    if (p.team !== me.team) p.hand = hand('2', '9', '3');
+  }
+  expect(chooseBotAction(state, 0, level)).toEqual(play(hand('K')));
+  state.seats[1].hand = hand('9', '9', '9', '9', '3');
+  expect(chooseBotAction(state, 0, level)).toEqual(play(hand('8', '8', '8', '8')));
+});
+
+it.each(['expert', 'master'] as const)('%s 三张 8 单出不稳，预留一张 2 凑四张护三', level => {
+  const { state } = start(360);
+  state.seats[0].openedPoint = true;
+  state.seats[0].hand = hand('8', '8', '8', 'K', '2', '3');
+  for (const p of state.seats) {
+    if (p.team !== state.seats[0].team) p.hand = hand('9', '9', '9', '3');
+  }
+  expect(chooseBotAction(state, 0, level)).toEqual(play(hand('K')));
 });

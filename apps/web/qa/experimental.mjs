@@ -369,6 +369,51 @@ async function verifyLiftedCardTaps(context, url, screenshot) {
   return { totalCases: results.length, allPassed: true, followSingleCancel: true, cases: results };
 }
 
+export async function verifyTableFeel(context,url,screenshot) {
+  const ctx = await context(390,844,{ isMobile:true, hasTouch:true, deviceScaleFactor:2 });
+  try {
+    const p = await ctx.newPage();
+    await p.goto(url+'experimental.html?table&nodeal=1');
+    await waitExpReady(p);
+    await p.evaluate(() => {
+      const store=window.qaStore, v=store.getState().tableView;
+      store.setState({tableView:{...v,previousTrick:v.currentTrick.history}});
+    });
+    await p.waitForTimeout(240);
+    const point = await p.evaluate(() => window.__expTable.rankVisiblePoints('Q')[0]);
+    const pile = await p.locator('.exp-table-layout').evaluate(el => {
+      const style=getComputedStyle(el);
+      return {x:parseFloat(style.getPropertyValue('--pile-x')),y:parseFloat(style.getPropertyValue('--pile-y'))};
+    });
+    const touch = (type,pt) => p.locator('.exp-canvas-host canvas').dispatchEvent(type,{
+      pointerId:12,isPrimary:true,pointerType:'touch',button:0,clientX:pt.x,clientY:pt.y,
+    });
+    await touch('pointerdown',point);
+    await p.locator('.held-card').waitFor({timeout:1500});
+    await screenshot(p,'held-card');
+    await touch('pointerup',point);
+    await p.locator('.held-card').waitFor({state:'detached'});
+    assert.deepEqual(await p.evaluate(()=>window.qaStore.getState().selectedCardIds),[]);
+    await touch('pointerdown',pile);
+    await p.locator('.table-peek').waitFor({timeout:1500});
+    assert.equal(await p.locator('.table-peek article').count(),4);
+    await screenshot(p,'previous-trick');
+    await touch('pointercancel',pile);
+    await p.locator('.table-peek').waitFor({state:'detached'});
+    await p.keyboard.down('Space');
+    await p.locator('.table-peek').waitFor({timeout:1500});
+    await p.keyboard.up('Space');
+    await p.locator('.table-peek').waitFor({state:'detached'});
+    const anchor=()=>p.locator('.exp-controls .play-actions :is(.gold,.pass-command)').evaluateAll(
+      els=>els.map(el=>[el.getBoundingClientRect().x,el.getBoundingClientRect().y]));
+    const coords=await anchor();
+    assert.equal(coords.length,2);
+    await p.mouse.click(point.x,point.y);
+    await p.waitForTimeout(220);
+    assert.deepEqual(await anchor(),coords);
+  } finally { await ctx.close(); }
+}
+
 async function verifyGesturesAndControls(context, url) {
   const ctx = await context(390, 844, { isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const p = await ctx.newPage();
@@ -1656,10 +1701,12 @@ export async function experimental({ context, url, screenshot, save, dir }) {
   // 3. Round 3 Failure Re-test: 10-viewport full-table zero-overlap audit (before & after picking Qx3 + lacquer check)
   const overlapAudit = await verifyZeroTableOverlaps(context, url, screenshot);
 
-  // 4. Round 2/3 Touch Re-test: 42-case first/4th/last lifted-card taps + subpixel graze + follow single-cancel
+  // Sample the first, fourth and last lifted card of each rendered row.
+  // Row counts depend on the layout. Report the actual number of taps below.
   const liftedTaps = await verifyLiftedCardTaps(context, url, screenshot);
 
   // 5. Round 1 Failure Re-tests: sparse-event swipe (12/5/3/1) + scrub-back + undo + redeal
+  await verifyTableFeel(context,url,screenshot);
   const gestures = await verifyGesturesAndControls(context, url);
 
   // 6. Round 1 Failure Re-test: idle WebGL draw-call budget (normal eco-cadence vs reduced-motion zero-idle)

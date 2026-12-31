@@ -1,3 +1,6 @@
 /target/
 /dist/
 /build/
+
+# Locally supplied preview artwork
+/art/tools/

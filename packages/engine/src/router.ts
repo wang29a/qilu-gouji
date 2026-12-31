@@ -187,6 +187,7 @@ export function awardLeadAfterTrick(
   // Clear trick state for next round
   state.currentTrickLeader = null;
   state.currentTrickLastPlay = null;
+  if (state.currentTrickHistory.length) state.previousTrick = state.currentTrickHistory;
   state.currentTrickHistory = [];
   for (const seat of state.seats) {
     seat.lastPlayedCards = [];

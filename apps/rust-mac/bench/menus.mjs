@@ -37,8 +37,18 @@ for (const [w, h] of [[820, 510], [1100, 650], [1440, 900]]) {
   assert.equal(tap('1024×640').preferences.resolution,0);
   assert.equal(tap('全屏模式').preferences.fullscreen,true);
   assert.equal(tap('全屏模式').preferences.fullscreen,false);
-  assert.equal(tap('泰山夜月').scene, 1);
+  assert.equal(tap('泰山月夜').scene, 1);
+  point('ledger-night.png');
+  point('gold-button.png');
+  tap('素笺');
+  point('ledger.png');
+  tap('随景');
+  point('ledger-night.png');
   assert.equal(tap('明湖春晓').scene, 0);
+  assert.equal(tap('夜色').paperUI, 'ink');
+  point('ledger-night.png');
+  tap('随景');
+  point('ledger.png');
   tap('声音');
   const slider = point('音乐音量');
   send('down',w/2,slider[1]);
@@ -106,7 +116,7 @@ for (const [w, h] of [[820, 510], [1100, 650], [1440, 900]]) {
   point('牌局暂停');
   tap('设置');
   tap('画面');
-  for (const title of ['泰山夜月', '崂山观海', '秋山红叶', '瑞雪山居','明湖春晓']) {
+  for (const title of ['泰山月夜', '崂山听涛', '泰山秋色', '泉城初雪','明湖春晓']) {
     tap(title);
     for (const op of f.ops) if (op[0]===1) assert.ok(fs.existsSync('build/assets/'+op[5]),op[5]);
   }

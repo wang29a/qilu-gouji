@@ -1,0 +1,210 @@
+import { expect, it } from 'vitest';
+import { holdMs, pressure, finale, peekPage, previousPage, replyLine, revealMs } from '@gouji/table/tableFeel';
+import { liveExchange, longExchange } from './interruption.js';
+import { turnAccent } from '@gouji/table/impact';
+import { Table } from '../src/index.js';
+import { advance, deal, defaults, viewFor } from '../src/match.js';
+import type { Op } from '../src/paint.js';
+
+const sample = () => {
+  const match = deal(defaults,undefined,1);
+  for (let i=0; i<41; i++) advance(match);
+  return match;
+};
+function board(mobile=false, match=sample()) {
+  const table = new Table();
+  let now=100;
+  const send=(type:string,x=0,y=0,ms=16) => table.event(type,mobile?390:1100,mobile?844:650,x,y,
+    type==='load'?JSON.stringify({version:1,match,settings:defaults,scene:0,motion:true,muted:false,speed:1}):'',undefined,now+=ms,1,mobile);
+  send('load');
+  const {targets,scale}=table.board;
+  const r=targets.find(t=>t.key==='resume')!;
+  for (const type of ['down','up']) send(type,(r.x+r.w/2)*scale,(r.y+r.h/2)*scale);
+  const point = (rank:string,index=0) => {
+    const b=table.board, c=b.handBoxes.filter(c=>c.rank===rank)[index]!;
+    return [(c.x+6)*b.scale,(c.y+12)*b.scale] as const;
+  };
+  return {send,table,point};
+}
+const has = (ops:Op[], name:string) => ops.some(o=>o[5]===name);
+it('首轮未收就能回看，同一人多次出牌也逐手保留，老版本未记的过牌不推断',()=>{
+  const match=liveExchange(true),v=viewFor(match);
+  const last=peekPage(v),first=peekPage(v,-1);
+  expect(last).toMatchObject({live:true,both:false,last:true,cursor:1,recipient:null,cue:'你跟牌 · 1 张'});
+  expect(first).toMatchObject({live:true,last:false,cursor:0});
+  expect([...first.plays,...last.plays].map(p=>p.seat)).toEqual([1,2,3,4,5,4,5]);
+  expect(replyLine(last.plays[1]!).map(r=>r.seat)).toEqual([0,1,2,3]);
+  expect(v.currentTrick.history.every(p=>!p.replies)).toBe(true);
+  delete v.currentTrick.repliesByPlay;
+  expect(peekPage(v).hasReplies).toBe(false);
+  const {send}=board(false,match);
+  expect(has(send('peekDown').ops,'本轮')).toBe(true);
+  expect(has(send('key:prev').ops,'单 5')).toBe(true);
+  expect(has(send('key:next').ops,'单 A')).toBe(true);
+  expect(send('peekUp').save).toBeUndefined();
+});
+it('上一轮和本轮可往返，本轮只标当前牌，暂停、放手都不代打也不清空选择',()=>{
+  const match=liveExchange(), v=viewFor(match);
+  const start=peekPage(v), now=peekPage(v,start.cursor+1);
+  expect(start).toMatchObject({both:true,live:false,last:true});
+  expect(now).toMatchObject({both:true,live:true,last:true,recipient:null,cue:'你跟牌 · 3 张'});
+  expect(now.plays.at(-1)!.replies?.map(r=>r.seat)).toEqual([4,5]);
+  expect(peekPage(v,now.cursor-1)).toEqual(start);
+  expect(peekPage(v,now.cursor+1)).toEqual(now);
+  const {send,table,point}=board(true,match);
+  const pick=point('A');
+  send('down',...pick);
+  send('up',...pick);
+  const b=table.board, x=b.metrics!.trickCenter.x*b.scale, y=b.metrics!.trickCenter.y*b.scale;
+  const selected=[...table.model.selected];
+  expect(selected.length).toBeGreaterThan(0);
+  send('down',x,y);
+  expect(has(send('frame',0,0,holdMs+10).ops,'上一轮')).toBe(true);
+  const frame=send('drag',x-60*b.scale,y);
+  expect(has(frame.ops,'本轮')).toBe(true);
+  expect(has(frame.ops,b.panelTheme.self)).toBe(true);
+  expect(has(frame.ops,b.panelTheme.last)).toBe(false);
+  expect(has(send('drag',x,y).ops,'上一轮')).toBe(true);
+  expect(send('up',x,y).save).toBeUndefined();
+  send('peekDown');
+  send('key:next');
+  expect(has(send('tick').ops,'本轮')).toBe(true);
+  expect(has(send('suspend').ops,'本轮')).toBe(false);
+  expect(table.model.match!.seq).toBe(match.seq);
+  expect([...table.model.selected]).toEqual(selected);
+});
+it('八手长轮保留每次回压和每次过牌，翻页不改牌桌，松开重看回到末页',()=>{
+  const match=longExchange();
+  const v=viewFor(match);
+  const older=previousPage(v,0), latest=previousPage(v);
+  expect(older.last).toBe(false);
+  expect(latest.index).toBe(1);
+  expect([...older.plays,...latest.plays].map(p=>p.seat)).toEqual([1,2,3,4,5,4,5,0]);
+  expect(replyLine(latest.plays[0]!)).toEqual([0,1,2,3].map(seat=>({seat,mark:seat?'':'过'})));
+  expect(previousPage(v,-1).index).toBe(0);
+  expect(previousPage(v,10)).toEqual(latest);
+  const {table,send}=board(true,match);
+  const b=table.board, x=b.metrics!.trickCenter.x*b.scale, y=b.metrics!.trickCenter.y*b.scale;
+  const key=send('peekDown');
+  expect(has(key.ops,'单 10')).toBe(true);
+  const olderFrame=send('key:prev');
+  expect(has(olderFrame.ops,'单 5')).toBe(true);
+  expect(has(olderFrame.ops,'单 10')).toBe(false);
+  const panel=(ops:Op[])=>ops.find(o=>o[5]==='ledger.png');
+  expect(panel(key.ops)).toBeDefined();
+  expect(panel(olderFrame.ops)).toEqual(panel(key.ops));
+  send('peekUp');
+  send('down',x,y);
+  expect(has(send('frame',0,0,holdMs+30).ops,'单 10')).toBe(true);
+  const drag=send('drag',x+b.scale*55,y);
+  expect(has(drag.ops,'单 5')).toBe(true);
+  expect(drag.save).toBeUndefined();
+  expect(has(send('drag',x,y).ops,'单 2')).toBe(true);
+  expect(has(send('up',x,y).ops,'上一轮')).toBe(false);
+  expect(table.model.match?.seq).toBe(13);
+  expect(table.model.selected.size).toBe(0);
+});
+it('回看只按公开领牌人显示接风，旧局缺过牌记录也能看，烧牌保留印记',()=>{
+  const match=longExchange();
+  const past=match.state.previousTrick!;
+  for (const play of past) delete play.replies;
+  past[5]!.isBurn=true;
+  match.state.turnSubState={kind:'LEAD',actor:2,mustHangJoker:false};
+  const {send}=board(false,match);
+  const frame=send('peekDown');
+  expect(has(frame.ops,match.state.seats[2].nickname+'接风')).toBe(true);
+  expect(has(frame.ops,'烧')).toBe(true);
+  expect(has(send('tick').ops,'上一轮')).toBe(true);
+  expect(has(send('key:prev').ops,match.state.seats[2].nickname+'接风')).toBe(false);
+  expect(send('peekUp').after).toBeGreaterThan(0);
+  expect(send('tick').save).toBeDefined();
+});
+it('按住空格回看，松手和失焦都还原。选牌和主按钮位置不变',()=>{
+  const {send,table,point}=board();
+  const controls=()=>table.board.targets.filter(t=>['play','pass'].includes(t.key));
+  const orig=controls();
+  expect(orig).toHaveLength(2);
+  const xy=point('9');
+  send('down',...xy);
+  const pick=send('up',...xy);
+  expect(has(pick.ops,'B83A24')).toBe(true);
+  const selected=[...table.model.selected];
+  expect(controls()).toEqual(orig);
+  const seq=table.model.match!.seq;
+  const peek=send('peekDown');
+  expect(has(peek.ops,'上一轮')).toBe(true);
+  expect(peek.after).toBe(0);
+  expect(peek.save).toBeUndefined();
+  expect(has(send('peekUp').ops,'上一轮')).toBe(false);
+  expect([...table.model.selected]).toEqual(selected);
+  send('peekDown');
+  expect(has(send('suspend').ops,'上一轮')).toBe(false);
+  expect(table.model.match!.seq).toBe(seq);
+});
+it('手机长按看牌不选中，滑选有触感，取消后还原。中央回看和手牌预览互斥',()=>{
+  const {send,table,point}=board(true);
+  const b=table.board, {x,y}=b.metrics!.trickCenter;
+  send('down',x*b.scale,y*b.scale);
+  expect(has(send('frame',0,0,holdMs+1).ops,'上一轮')).toBe(true);
+  expect(has(send('up',x*b.scale,y*b.scale).ops,'上一轮')).toBe(false);
+  const xy=point('A');
+  send('down',...xy);
+  const face=send('frame',0,0,holdMs+1).ops.at(-1)!;
+  expect(face[5]).toMatch(/^cardA/);
+  expect(face[3]).toBeGreaterThan(b.handBoxes[0].width);
+  send('up',...xy);
+  expect(table.model.selected.size).toBe(0);
+  send('down',...xy);
+  expect(send('drag',...point('A',2))).toMatchObject({haptic:true});
+  send('cancel');
+  expect(table.model.selected.size).toBe(0);
+  send('down',...xy);send('up',...xy);
+  expect(table.model.selected.size).toBeGreaterThan(0);
+});
+it('只按公开信息判断争头科、对手临走与护三机会，结算才展示关键一手',()=>{
+  const m=sample(), v=viewFor(m);
+  expect(v.previousTrick?.length).toBeGreaterThan(0);
+  expect(v.moment).toBeUndefined();
+  expect(pressure(v).amount).toBe(0);
+  v.seats[1].handCount=2;
+  expect(pressure(v).amount).toBeGreaterThan(0);
+  v.seats[0].handCount=3;
+  expect(pressure(v).amount).toBe(.88);
+  v.seats[2].handCount=1;
+  v.currentTrick.lastPlay!.seat=2;
+  expect(pressure(v)).toEqual({amount:1,seat:2});
+  v.rules = {...v.rules,menPai:{...v.rules.menPai,enabled:false}};
+  expect(pressure(v).amount).toBe(.88);
+  const before={...v,allowedActions:[]};
+  expect(turnAccent([],0,false,before,v)?.gain).toBeLessThan(.2);
+  expect(turnAccent([],0,false,v,v)).toBeUndefined();
+  while(!m.state.settlement) advance(m);
+  const end=viewFor(m);
+  expect(end.moment?.cards.length).toBeGreaterThan(0);
+  expect(finale(end).order.map(r=>r.finishRank)).toEqual([1,2,3,4,5,6]);
+});
+
+it.each([
+  {scene:0, paperUI:'scene', night:false},
+  {scene:1, paperUI:'scene', night:true},
+  {scene:1, paperUI:'xuan', night:false},
+  {scene:0, paperUI:'ink', night:true},
+])('回看、走科演出和详细战报使用同一纸色，场景 $scene，纸色 $paperUI', ({scene,paperUI,night}) => {
+  const {send, table}=board();
+  Object.assign(table.model,{scene,paperUI});
+  send('resize');
+  const ledger = night ? 'ledger-night.png' : 'ledger.png';
+  const peek=send('peekDown');
+  expect(has(peek.ops,ledger)).toBe(true);
+  expect(peek.ops.find(o=>o[5]==='上一轮')?.[6]).toBe(night ? 'FFF2D7' : '143C37');
+  send('peekUp');
+  table.model.auto=true;
+  for (let i=0; i<600 && !table.model.match!.state.settlement; i++) send('tick');
+  const opening=send('frame',0,0,1200);
+  expect(has(opening.ops,ledger)).toBe(true);
+  expect(opening.ops.some(o => o[0] === 0 && o[5].toUpperCase() === (night ? 'FF0B2A2B' : 'FFF9F1E1'))).toBe(true);
+  const report=send('frame',0,0,revealMs);
+  expect(has(report.ops,ledger)).toBe(true);
+  expect(has(report.ops,night ? 'night-button.png' : 'paper-button.png')).toBe(true);
+  expect(report.ops.slice(table.board.dialogStart).find(o=>o[5]==='我')?.[6]).toBe(night ? 'FFF2D7' : '143C37');
+});

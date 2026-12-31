@@ -154,9 +154,6 @@
 .report-moment strong,.report-moment b { color:#ffdb8e; white-space:nowrap; }
 .report-moment b { margin-left:auto; font-size:12px; }
 .report-moment:hover { background:#17645a; }
-.round-report .report-dues { margin-top:10px; background:#7c5a2710; color:#384a40; }
-.round-report .report-dues > div:first-child { color:#865022; }
-.round-report .report-dues span { background:#fff9eb; }
 .round-report .report-actions { border-color:var(--paper-line); }
 .overlay .round-report .report-actions .secondary { background:#fcf5e5; border:1px solid var(--paper-line); color:var(--ink); }
 @media(max-width:620px) {

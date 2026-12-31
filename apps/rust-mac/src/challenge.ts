@@ -22,7 +22,8 @@ export function today() {
 function atBottom(s: GameState, viewer: SeatIndex): GameState {
   const seat = (n: SeatIndex) => ((n + 6 - viewer) % 6) as SeatIndex;
   const opt = (n: SeatIndex | null) => n == null ? null : seat(n);
-  const play = (p: TrickPlay) => ({ ...p, seat: seat(p.seat) });
+  const play = (p: TrickPlay) => ({ ...p, seat: seat(p.seat),
+    ...(p.replies && {replies:p.replies.map(r=>({...r,seat:seat(r.seat)}))}) });
   const turn = s.turnSubState;
   const seats = s.seats.map(p => ({
     ...p, seat: seat(p.seat), team: teamOf(seat(p.seat)), nickname: p.seat === viewer ? '我' : p.nickname,
@@ -38,6 +39,7 @@ function atBottom(s: GameState, viewer: SeatIndex): GameState {
     turnSubState: sub, currentTrickLeader: opt(s.currentTrickLeader),
     currentTrickLastPlay: s.currentTrickLastPlay && play(s.currentTrickLastPlay),
     currentTrickHistory: s.currentTrickHistory.map(play),
+    ...(s.previousTrick && {previousTrick:s.previousTrick.map(play)}),
     uncontestedBurn: s.uncontestedBurn && play(s.uncontestedBurn),
     recentTricks: s.recentTricks.map(t => ({ ...t, played: t.played.map(seat), passedLow: t.passedLow.map(seat) })),
     playedFourSeats: s.playedFourSeats.map(seat),
@@ -85,8 +87,8 @@ export function challengeHint(m: Model) {
   if (action.type === 'YIELD_TO_TEAM') m.notice = '让牌';
 }
 
-const ink = '153C38', jade = '146352', bronze = '815329', cinnabar = 'A43624';
 export function challengePage(b: Board, m: Model) {
+  const { ink, jade, accent: bronze, red: cinnabar, selected: active, selectedInk, rim, self, inset } = b.panelTheme;
   const x = b.w/2;
   if (m.sheet === 'challengeEnd') {
     const {goal, done, index} = m.challenge!;
@@ -97,7 +99,7 @@ export function challengePage(b: Board, m: Model) {
     }
     b.text('第 '+(index+1)+' 关  ·  '+themes[goal][0], x, y+111, 19, done ? jade : bronze, 430, true);
     if (done) {
-      b.rect(x-155,y+151,221,6,'E4D2B3',3);
+      b.rect(x-155,y+151,221,6,rim,3);
       b.rect(x-155,y+151,221*m.solved.length/puzzles.length,6,jade,3);
       b.text(m.solved.length+' / '+puzzles.length,x+118,y+154,17,ink,84,true);
     } else b.text(themes[goal][2],x,y+154,17,ink,482);
@@ -117,10 +119,10 @@ export function challengePage(b: Board, m: Model) {
   puzzles.forEach((_,i) => {
     const cx = x + (i%7-3)*75, cy = y+192+Math.floor(i/7)*52;
     const chosen = i === selected, solved = m.solved.includes(i);
-    b.rect(cx-33,cy-22,66,44,chosen ? jade : i === day ? cinnabar : 'D7BD91',6);
-    if (!chosen) b.rect(cx-32,cy-21,64,42,solved ? 'E2EADB' : 'FFFAEB',5);
-    b.text(String(i+1),cx,cy,21,chosen ? 'FFF2D1' : solved ? jade : ink,42,true);
-    if (solved) b.text('✓',cx+21,cy-10,14,chosen ? 'FFEAB3' : jade,19,true);
+    b.rect(cx-33,cy-22,66,44,chosen ? active : i === day ? cinnabar : rim,6);
+    if (!chosen) b.rect(cx-32,cy-21,64,42,solved ? self : inset,5);
+    b.text(String(i+1),cx,cy,21,chosen ? selectedInk : solved ? jade : ink,42,true);
+    if (solved) b.text('✓',cx+21,cy-10,14,chosen ? selectedInk : jade,19,true);
     b.area('puzzle-'+i,cx-36,cy-24,72,48);
   });
   b.button('back','返回',x-149,y+464,212,51,'light',18);

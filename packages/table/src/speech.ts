@@ -1,3 +1,5 @@
+import { windArrival } from './portrait.js';
+import { successivePasses } from '@gouji/engine';
 import { botProfileIndex, personality } from './personality.js';
 import { ALL_RANKS_ASC, type Card, type PlayerTableView, type PublicGameEvent, type SeatIndex } from '@gouji/shared';
 
@@ -40,6 +42,20 @@ export function botVoice(view: PlayerTableView, seat: SeatIndex) {
   return botProfileIndex(player) ?? seat;
 }
 
+// Keep each voice audible, easing back repeated passes on an unchanged pile.
+export function passVolume(view: PlayerTableView) {
+  const n = successivePasses(view);
+  return n >= 3 ? 0.38 : n === 2 ? 0.46 : 0.59;
+}
+
+// Let the wind reach the receiver before they answer. Other replies
+// leave the short breath at the end of the card call intact.
+export function voiceGap(key: string, afterCall: boolean, result: boolean, motion: boolean, rate: number) {
+  if (key.endsWith('-wind') && motion) return windArrival / rate;
+  if (afterCall) return result ? 0.22 : 0.16;
+  return result ? 0.05 : 0.11;
+}
+
 export function reaction(view: PlayerTableView, events: readonly PublicGameEvent[], seq: number, counter: boolean) {
   function preferred(seat: SeatIndex, cue: string) {
     return personality(view.seats[seat])?.cues.some(c => c === cue);
@@ -70,6 +86,8 @@ export function reaction(view: PlayerTableView, events: readonly PublicGameEvent
   if (wind) return line(wind.seat, 'wind', 8);
   const start = events.find(e => e.type === 'BURN_STARTED');
   if (start) return line(start.burner, start.counter ? 'counter' : 'burn');
+  const broken = events.find(e => e.type === 'BURN_BROKEN');
+  if (broken) return line(broken.bySeat, 'counter', 6);
   const duel = events.find(e => e.type === 'GOUJI_TRIGGERED');
   // Counter lines refer to burning back. An ordinary reply to the
   // opposite seat should leave room for the card call.

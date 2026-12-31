@@ -1,5 +1,5 @@
 import type { Card, PlayerTableView, Rank, SeatIndex } from '@gouji/shared';
-import { createDeckForMode } from './deck.js';
+import { publicPool, referenceDeck } from './publicPool.js';
 import { canForfeitPoint, canYieldToTeam } from './gouji.js';
 import {
   canBeat,
@@ -56,7 +56,7 @@ export function computeRemainingRanks(view: PlayerTableView): {
   outsideTwos: number;
 } {
   const totals: Partial<Record<Rank, number>> = {};
-  for (const card of createDeckForMode(view.rules)) {
+  for (const card of referenceDeck(view.rules)) {
     totals[card.rank] = (totals[card.rank] ?? 0) + 1;
   }
   const mineCounts: Partial<Record<Rank, number>> = {};
@@ -210,15 +210,7 @@ function noUnseenReply(
   play: ParsedPlay,
   knownHand: readonly Card[] = [],
 ): boolean {
-  const playedLeft = { ...playedRanks };
-  const mineIds = new Set(knownHand.map((c) => c.id));
-  const unseen = createDeckForMode(rules).filter(({ rank, id }) => {
-    if (mineIds.has(id)) return false;
-    const count = playedLeft[rank] ?? 0;
-    if (!count) return true;
-    playedLeft[rank] = count - 1;
-    return false;
-  });
+  const unseen = publicPool(rules, playedRanks ?? {}, knownHand);
 
   return (
     findBeatingPlays(unseen, play, rules, {

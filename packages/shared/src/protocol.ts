@@ -169,6 +169,8 @@ export const C2SMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('game:set_paused'),
     matchId: z.string().min(1),
     paused: z.boolean(),
+    // Releasing a held trick may only undo a pause made by that gesture.
+    peek: z.literal(true).optional(),
   }),
   z.object({
     type: z.literal('game:toggle_trustee'),

@@ -11,7 +11,7 @@ use std::{
 
 extern "C" {
     fn qilu_assets(dir: *const u16) -> bool;
-    fn qilu_sound(track: i32, gain: i32, samples: *const i16, len: usize);
+    fn qilu_sound(track: i32, gain: i32, slot: i32, samples: *const i16, len: usize);
     fn qilu_error();
 }
 
@@ -63,8 +63,17 @@ impl Platform {
                 _ => 0,
             }
         };
-        let mut mix = Vec::<i16>::new();
-        if let Some(parts) = f["mix"].as_array().filter(|_| track >= 0) {
+        let level = (160. * f["musicGain"].as_f64().unwrap_or(1.)).round() as i32;
+        // Apply music and stop commands even if no buffer changes.
+        unsafe { qilu_sound(track, level, -1, std::ptr::null(), 0) };
+        let Some(changes) = f["audioTracks"].as_array().filter(|_| track >= 0) else {
+            return;
+        };
+        for (slot, change) in changes.iter().enumerate() {
+            let Some(parts) = change.as_array() else {
+                continue;
+            };
+            let mut mix = Vec::<i16>::new();
             for part in parts {
                 let name = part[0].as_str().unwrap();
                 let at = part[1].as_u64().unwrap() as usize;
@@ -83,9 +92,8 @@ impl Platform {
                     *dest = (*dest as f64 + (*src as f64 * gain).round()) as i16;
                 }
             }
+            // The host retains a private copy while waveOut is playing.
+            unsafe { qilu_sound(track, level, slot as i32, mix.as_ptr(), mix.len()) };
         }
-        let gain = (160. * f["musicGain"].as_f64().unwrap_or(1.)).round() as i32;
-        // qilu_sound retains a private copy until the next async playback.
-        unsafe { qilu_sound(track, gain, mix.as_ptr(), mix.len()) };
     }
 }

@@ -1,3 +1,5 @@
+import { pressure } from '@gouji/table/tableFeel';
+import { TableFeel } from './components/Table/TableFeel.js';
 import { arenaHud } from '@gouji/shared';
 import { TurnGuide } from './components/Table/TurnGuide.js';
 import { ThemeSwitch, useEdition, useLedger } from './components/ThemeSwitch.js';
@@ -88,6 +90,7 @@ export function App({ largeHand = false, previewControls }: { largeHand?: boolea
   const paused = tableView?.soloPause?.paused;
   const onTable = connected && tableView?.phase === 'PLAYING' && !paused;
   const kind = tableView?.turnSubState.kind;
+  const tension = onTable && tableView ? pressure(tableView).amount : 0;
   const deadline = tableView && tableView.turnSubState.actor === tableView.viewerSeat &&
     !tableView.seats[tableView.viewerSeat].trustee ? tableView.deadlineMs : null;
   const prevMusicOff = useRef(musicOff);
@@ -100,11 +103,11 @@ export function App({ largeHand = false, previewControls }: { largeHand?: boolea
       return;
     }
     const duel = kind === 'GOUJI_OPPONENT' || kind === 'BURN_WINDOW';
-    soundEngine.setScene(duel ? 'duel' : 'play', musicOff);
+    soundEngine.setScene(tension >= .85 ? 'urgent' : duel || tension >= .45 ? 'duel' : 'play', musicOff);
     if (!deadline || !soundEngine.hasMusic || musicOff) return;
     const timer = window.setTimeout(() => soundEngine.setScene('urgent'), Math.max(0, deadline - Date.now() - 10000));
     return () => window.clearTimeout(timer);
-  }, [onTable, kind, deadline, musicOff]);
+  }, [onTable, kind, deadline, musicOff, tension]);
 
   const series = tableView?.series;
   const scoring = series && (series.mode !== 'free' || tableView!.roundNumber > 1);
@@ -149,6 +152,7 @@ export function App({ largeHand = false, previewControls }: { largeHand?: boolea
           </Suspense>
         ) : (
           <div data-finished={finished} className="table-layout mx-auto flex min-h-dvh w-full flex-col gap-2 p-2 sm:p-4">
+            {!reading && <TableFeel view={tableView} />}
             {/* Top Bar */}
             <header className="table-tools">
               <div className="table-identity">

@@ -1,3 +1,10 @@
+import { hasTributeExchange, tributePrompt } from '@gouji/table/tributes';
+import { keyHandsPage, practiceBack } from './keyHands.js';
+import { handsPage, type HandsViewState, type SettledHandsData } from './settledHands.js';
+import { tributePage } from './tribute.js';
+import { sceneIds as scenes, sceneTitles as titles, isNightScene, paperNames, paperTone, type PaperMode } from '@gouji/table/scenes';
+import { nightPanel, paperPanel } from './panelTheme.js';
+import { myDecision, pressure } from '@gouji/table/tableFeel';
 import type { Binding, TablePreferences } from '@gouji/table/preferences';
 import { combatOpacity } from '@gouji/table/motion';
 import { canForfeitPoint } from '@gouji/engine';
@@ -9,8 +16,8 @@ import type { StudyLog } from '@gouji/table/coach';
 import { journeyPage } from './journey.js';
 import { challengePage, type Challenge } from './challenge.js';
 import { tier, type Career } from './career.js';
-import { careerPage, roundReport } from './report.js';
-import type { ArchivedRound, Cursor } from './review.js';
+import { careerPage, pathReport, roundReport } from './report.js';
+import type { ArchivedRound, Cursor, Review } from './review.js';
 import type { Preferences } from './audio.js';
 import { handPresentation, cardCenter, handLift } from '@gouji/table/handPresentation';
 import { quickGouji } from '@gouji/table/quickFollow';
@@ -35,11 +42,12 @@ import {
   type Card,
   type PlayerTableView,
 } from '@gouji/shared';
-import { handPrompt, trickCardLabel } from '@gouji/table/tableLabels';
-import { actor, playChoice, playPaces, type Match, type Settings } from './match.js';
+import { handPrompt, playActionLabel, trickCardLabel } from '@gouji/table/tableLabels';
+import { actor, playChoice, playPaces, viewFor, type Match, type Settings } from './match.js';
+import { cards as pocketCards } from './reveal.js';
+import { luanChanBannerFile, luanChanBannerRect, luanChanMode, type LuanChanBanner } from './luanChan.js';
 
-export const scenes = ['minghu', 'taishan', 'laoshan', 'autumn', 'snow'];
-const titles = ['明湖春晓', '泰山夜月', '崂山观海', '秋山红叶', '瑞雪山居'];
+export { scenes };
 // Horizontal landmarks in the original paintings and their intended position
 // in the narrow viewport. Keep the same framing from lobby through settlement.
 const portraitFocus = [
@@ -58,8 +66,13 @@ const ivory = 'FFF4D8',
   jade = '18715D',
   seal = 'A13C2E';
 
-export type Sheet = 'arena' | 'arenaReplace' | 'prize' | 'partner' | 'lan' | 'coach' | 'journey' | 'saveFailed' | 'recovery' | 'archive' | 'challenges' | 'challengeEnd' | '' | 'preferences' | 'graphics' | 'restore' | 'confirmPlay' | 'controls' | 'quit' | 'presets' | 'rules' | 'audio' | 'options' | 'avatar' | 'replace' | 'career' | 'seals' | 'history' | 'paused' | 'damaged';
+export type Sheet = 'hands' | 'marks' | 'dues' | 'exchange' | 'arena' | 'arenaReplace' | 'prize' | 'partner' | 'lan' | 'coach' | 'journey' | 'saveFailed' | 'recovery' | 'archive' | 'challenges' | 'challengeEnd' | '' | 'preferences' | 'graphics' | 'restore' | 'confirmPlay' | 'controls' | 'quit' | 'presets' | 'rules' | 'credits' | 'audio' | 'options' | 'avatar' | 'replace' | 'career' | 'seals' | 'history' | 'paused' | 'damaged';
 export interface Model {
+  handsView?: HandsViewState;
+  handsData?: SettledHandsData;
+  tributePage?: number;
+  keyPage?: number;
+  markFocus?: number;
   lan?: import('./lan.js').Lan;
   preferences: TablePreferences;
   study: StudyLog;
@@ -73,6 +86,7 @@ export interface Model {
   career: Career;
   solved: number[];
   recent: ArchivedRound[];
+  savedTrials?: import('@gouji/table/savedTrial').SavedTrial[];
   archived?: boolean;
   challenge?: Challenge;
   binding?: Binding;
@@ -85,13 +99,21 @@ export interface Model {
   watchSpeed: number;
   zoom: number;
   lacquer: boolean;
-  paperUI: boolean;
+  paperUI: PaperMode;
   match?: Match;
   playing: boolean;
   auto: boolean;
   undo: number[][];
   cursor?: Cursor;
   practice?: boolean;
+  returnMark?: { index:number; row?:number };
+  returnPath?: {match:Match; rematch:NonNullable<Model['rematch']>; branch:ReturnType<Review['currentTrial']>};
+  fromCoach?: boolean;
+  rematch?: import('@gouji/table/rematch').Rematch & {
+    frame?: number; pin?: import('@gouji/table/rematch').FinishLink;
+  };
+  coachPath?: ReturnType<typeof import('@gouji/table/coach').lessonPath> &
+    Pick<Match,'avatars'|'state'> & { frame:number };
   sheet: Sheet;
   page: number;
   selected: Set<number>;
@@ -108,7 +130,8 @@ const face = (c: Card) => 'card' + c.rank + (c.suit ?? '') + '.png';
 // Portable display list. Hosts draw immutable images, rounded fills and centered
 // labels with native APIs. All coordinates are logical, including hit regions.
 export class Board {
-  private night = false;
+  night = false;
+  get panelTheme() { return this.night ? nightPanel : paperPanel; }
   readonly ops: Op[] = [];
   targets: Target[] = [];
   readonly w: number;
@@ -121,6 +144,11 @@ export class Board {
   dialogStart = -1;
   newSeal?: { start: number; count: number };
   // Anchor effects to the painted slots, not to the current viewport alone.
+  tension: ReturnType<typeof pressure> = { amount: 0 };
+  luanChanBanner?: LuanChanBanner;
+  luanChanUrgent = false;
+  ready = false;
+  private invalid = false;
   dim = 0;
   veil(alpha: number): Op {
     const { x, y, w, h } = this.bounds;
@@ -129,12 +157,34 @@ export class Board {
   }
   seatStart = -1;
   seatEnd = -1;
+  readonly portraits: {
+    start: number;
+    end: number;
+    cx: number;
+    cy: number;
+    w: number;
+    h: number;
+    zoom: number;
+    horizontal?: boolean;
+  }[] = [];
   focus?: { actor: number; attacker?: number; burn: boolean };
   // Keep only the geometry under the modal. Its hit targets stay disabled.
   confirmation?: { hand: ExposedCardBox[]; trick: Board['trick'] };
   ownerEnd = 0;
   readonly flightShadows: Op[] = [];
   readonly cardOps: { start: number; end: number }[] = [];
+  readonly lobbyButtons: {
+    key: string;
+    start: number;
+    end: number;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    scale: number;
+    primary: boolean;
+    night: boolean;
+  }[] = [];
   trick?: { start: number; cards: Card[]; seat: number; burn: boolean; gouji: boolean; shadowDx: number; pile: ReturnType<typeof trickLayout> };
   constructor(
     width: number,
@@ -190,7 +240,7 @@ export class Board {
   area(key: string, x: number, y: number, w: number, h: number) {
     if (key) this.targets.push({ key, x, y, w, h });
   }
-  private icon(key: string, name: string, x: number, y: number, size = 18, area = 40) {
+  icon(key: string, name: string, x: number, y: number, size = 18, area = 40) {
     this.photo(name + (this.night ? '-night.png' : '.png'), x - size / 2, y - size / 2, size, size);
     this.area(key, x - area / 2, y - area / 2, area, area);
   }
@@ -220,7 +270,7 @@ export class Board {
     }
   }
   button(key: string, title: string, cx: number, cy: number, w: number, h = 46, style = 'dark', size = 19) {
-    const mode = style === 'light' ? (this.night ? 'night' : 'paper') : style === 'green' ? 'dark' : style;
+    const mode = style === 'light' ? (this.night ? 'night' : 'paper') : style === 'green' ? this.panelTheme.primary : style;
     this.photo(mode + '-button.png', cx - w / 2, cy - h / 2, w, h);
     const undo = key === 'undo' && w >= 51;
     if (undo) this.icon('', 'Undo2', cx - w / 2 + 11, cy, size * 0.94, 0);
@@ -240,13 +290,15 @@ export class Board {
     const full = this.bounds;
     const sw = Math.max(full.w, (full.h * 1672) / 941),
       sh = (sw * 941) / 1672;
-    this.night = m.scene === 1 && !(m.playing && m.paperUI);
+    const moon = isNightScene(scenes[m.scene]);
+    const darkPaper = paperTone(scenes[m.scene], m.paperUI) === 'ink';
+    this.night = m.playing ? darkPaper : moon;
     const [landmark, target] = portraitFocus[m.scene];
     const left = this.portrait
       ? Math.max(full.w - sw, Math.min(0, full.w * target - sw * landmark))
       : (full.w - sw) / 2;
     this.photo(scenes[m.scene] + '.jpg', full.x + left, full.y + (full.h - sh) / 2, sw, sh);
-    if (m.playing && v) this.table(m, v, !!customSheet);
+    if (m.playing && v) this.table(m, m.cursor?.frame ?? v, !!customSheet);
     else this.lobby(m, !!customSheet);
     if (m.sheet || (m.playing && v?.settlement && !m.challenge)) {
       this.dialogStart = this.ops.length;
@@ -256,9 +308,16 @@ export class Board {
       const factor = Math.min(1, w / 660, h / 550);
       const dialog = new Board(w / factor, h / factor, true, undefined, undefined, this.mobile);
       this.rect(full.x, full.y, full.w, full.h, 'A400181C');
+      dialog.night = darkPaper;
       if (m.sheet) {
-        if (!customSheet?.(dialog, m)) dialog.modal(m);
-      } else roundReport(dialog, m);
+        if (m.sheet==='hands' && m.handsData && m.match?.state.settlement && !m.lan && !m.challenge && !m.practice && !m.cursor)
+          handsPage(dialog,m,m.handsData);
+        else if (m.sheet==='dues' || m.sheet==='exchange') tributePage(dialog,m,v ?? viewFor(m.match!));
+        else if (m.sheet==='marks' && m.cursor) keyHandsPage(dialog,m);
+        else if (!customSheet?.(dialog, m)) dialog.modal(m);
+      } else {
+        roundReport(dialog, m);
+      }
       if (dialog.newSeal) {
         const { start, count } = dialog.newSeal;
         this.newSeal = { start: this.ops.length + start, count };
@@ -312,6 +371,152 @@ export class Board {
     this.text(label[0], x, y - size * 0.31, size * 0.61, ivory, size - 4);
     this.text(label[1], x, y + size * 0.31, size * 0.61, ivory, size - 4);
   }
+  private nativeLobbyFrame() {
+    const { w, h, portrait: p } = this;
+    const blockW = 444, blockH = 480;
+    if (p) {
+      const cx = w * 0.5;
+      const topClear = h >= 620 ? 196 : 68;
+      const botClear = Math.min(48, h * 0.06);
+      const availH = Math.max(120, h - topClear - botClear);
+      const availW = Math.max(180, w - 28);
+      const s = Math.min(0.92, availH / blockH, availW / blockW);
+      const topY = topClear + Math.max(0, availH - blockH * s) * 0.36;
+      return { cx, topY, s, blockW, blockH };
+    }
+    const cx = w * 0.30;
+    const topClear = 72;
+    const botClear = Math.min(54, Math.max(14, h * 0.07));
+    const availH = Math.max(120, h - topClear - botClear);
+    const availW = Math.min(cx * 1.88, (w * 0.695 - 48 - cx) * 2);
+    const s = Math.min(1.0, availH / blockH, availW / blockW);
+    const topY = topClear + Math.max(0, availH - blockH * s) * 0.45;
+    return { cx, topY, s, blockW, blockH };
+  }
+  private nativeLobbyMenu(m: Model, frame: { cx: number; topY: number; s: number }, edge: number) {
+    const { w, portrait: p } = this;
+    const { cx, topY: y, s } = frame;
+    const night = this.night;
+    const a = m.settings,
+      match = m.match,
+      resume = !!(match && match.series.result === null);
+
+    this.photo((night ? 'night' : 'day') + '.png', cx - 194 * s, y, 388 * s, 110 * s);
+    const primaryKey = resume ? 'resume' : 'start';
+    const primaryW = 444 * s, primaryH = 88 * s;
+    const primaryX = cx - primaryW / 2, primaryY = y + 128 * s;
+    const primaryTextCx = primaryX + primaryW * 0.48;
+    const primaryTextCy = primaryY + primaryH * 0.49;
+    const primaryTextW = 180 * s, primaryTextH = 46 * s;
+    const primaryStart = this.ops.length;
+    this.photo(night ? 'home-primary-night.png' : 'home-primary-day.png', primaryX, primaryY, primaryW, primaryH);
+    if (night) {
+      this.ops.push([
+        1,
+        primaryTextCx - 102 * s,
+        primaryTextCy - 26 * s,
+        204 * s,
+        52 * s,
+        'light-pool.png',
+        0.16,
+      ]);
+    }
+    this.photo(
+      resume ? 'resume.png' : 'quick.png',
+      primaryTextCx - primaryTextW / 2,
+      primaryTextCy - primaryTextH / 2,
+      primaryTextW,
+      primaryTextH
+    );
+    this.lobbyButtons.push({
+      key: primaryKey,
+      start: primaryStart,
+      end: this.ops.length,
+      x: primaryX,
+      y: primaryY,
+      w: primaryW,
+      h: primaryH,
+      scale: s,
+      primary: true,
+      night,
+    });
+    this.area(primaryKey, primaryX, primaryY, primaryW, primaryH);
+
+    const rules = resume ? match.state.rules : RULE_PRESETS[a.preset];
+    const config = resume ? match.settings : a;
+    const summary = [
+      rules.name.split('·')[0],
+      config.decks + '副',
+      BOT_LEVEL_NAMES[config.level],
+      resume ? '第' + match.state.roundNumber + '局' : SERIES_NAMES[a.series],
+    ].join(' · ');
+    const rowY = y + 239 * s;
+    this.text(summary, cx - 46 * s, rowY, 14.5 * s, night ? 'D6CCB4' : '385854', 286 * s);
+    this.rect(cx + 104 * s, rowY - 6 * s, 1, 12 * s, night ? '786A54' : 'C8AF82');
+    this.text(resume ? '另开新局' : '对局设置', cx + 150 * s, rowY, 15 * s, night ? gold : '945B18', 88 * s, true);
+    this.area('options', cx - 220 * s, rowY - 16 * s, 440 * s, 32 * s);
+
+    const modes: readonly [string, string][] = [
+      ['lan', '好友联机'],
+      ['arena', '齐鲁守擂'],
+      ['journey', '够级江湖'],
+      ['challenges', '残局挑战'],
+    ];
+    const colGap = 16 * s, rowGap = 14 * s, cardW = 212 * s, cardH = 66 * s;
+    const gridLeft = cx - 220 * s, gridTop = y + 266 * s;
+    const modeColor = night ? gold : ink;
+    for (const [i, [key, label]] of modes.entries()) {
+      const col = i % 2, row = Math.floor(i / 2);
+      const cardX = gridLeft + col * (cardW + colGap);
+      const cardY = gridTop + row * (cardH + rowGap);
+      const cardCy = cardY + cardH / 2;
+      const spriteX = cardX - 10 * s, spriteY = cardY - 8 * s, spriteW = 228 * s, spriteH = 80 * s;
+      const start = this.ops.length;
+      this.photo('home-mode-' + key + (night ? '-night.png' : '-day.png'), spriteX, spriteY, spriteW, spriteH);
+      this.text(label, cardX + cardW * 0.70, cardCy, 19.5 * s, modeColor, 104 * s, true);
+      this.lobbyButtons.push({
+        key,
+        start,
+        end: this.ops.length,
+        x: spriteX,
+        y: spriteY,
+        w: spriteW,
+        h: spriteH,
+        scale: s,
+        primary: false,
+        night,
+      });
+      this.area(key, cardX, cardY, cardW, cardH);
+    }
+
+    this.rect(cx - 128 * s, y + 432 * s, 256 * s, 1, night ? '556E66' : 'C8B288');
+    const navY = y + 460 * s;
+    if (night) {
+      const navWashW = 600 * s, navWashH = 85 * s;
+      this.ops.push([1, cx - navWashW / 2, navY - navWashH / 2, navWashW, navWashH, 'ink-wash.png', 0.82]);
+    }
+    const navColor = night ? 'E6DAC0' : '294B47';
+    const nav: readonly [string, string, number][] = [
+      ['career', '牌友生涯', 132],
+      ['rules', '玩法说明', 132],
+      ['quit', '退出', 98],
+    ];
+    let nx = cx - 181 * s;
+    for (const [i, [key, label, width]] of nav.entries()) {
+      const itemW = width * s;
+      this.text(label, nx + itemW / 2, navY, 16.5 * s, navColor, itemW - 10 * s);
+      this.area(key, nx + 2 * s, navY - 19 * s, itemW - 4 * s, 38 * s);
+      nx += itemW;
+      if (i < nav.length - 1) this.rect(nx - 0.5, navY - 7 * s, 1, 14 * s, night ? '6E6552' : 'C8B084');
+    }
+
+    const tools: [string, string, string, number][] = [
+      ['sound', m.muted ? 'VolumeX' : 'Volume2', '', p ? 40 : 48],
+      ['preferences', 'SlidersHorizontal', '设置', p ? 78 : 92],
+    ];
+    const ribbonW = tools.reduce((sum, t) => sum + t[3], 0);
+    this.ribbon(w - edge - ribbonW, p ? 12 : 16, tools, p ? 36 : 40, p ? 14 : 15);
+  }
   lobby(m: Model, menuTools = false) {
     const { w, h, portrait: p } = this;
     const night = this.night, fg = night ? ivory : ink;
@@ -321,7 +526,19 @@ export class Board {
     const a = m.settings,
       match = m.match,
       resume = match && match.series.result === null;
-    if (!menuTools) this.photo((night ? 'ink' : 'paper') + '-wash.png', x - 425 * k, cy - 390 * k, 850 * k, 780 * k);
+    const nativeFrame = menuTools ? this.nativeLobbyFrame() : undefined;
+    if (nativeFrame) {
+      const washW = 660 * nativeFrame.s, washH = 670 * nativeFrame.s;
+      this.photo(
+        (night ? 'ink' : 'paper') + '-wash.png',
+        nativeFrame.cx - washW / 2,
+        nativeFrame.topY + nativeFrame.blockH * 0.48 * nativeFrame.s - washH / 2,
+        washW,
+        washH
+      );
+    } else {
+      this.photo((night ? 'ink' : 'paper') + '-wash.png', x - 425 * k, cy - 390 * k, 850 * k, 780 * k);
+    }
     this.photo(
       (night ? 'ink' : 'paper') + '-top.png',
       this.bounds.x,
@@ -336,40 +553,8 @@ export class Board {
     this.text(menuTools ? tier(m.career).title : '齐鲁牌友', edge + av + (p ? 40 : 50), 9 + av / 2,
       p ? 14 : 18, fg, p ? 64 : 84, true);
     this.icon('', 'UserRoundPen', edge + av + (p ? 83 : 104), 9 + av / 2, p ? 14 : 17, 0);
-    if (menuTools) {
-      this.ribbon(w - edge - 52, 14, [['sound', m.muted ? 'VolumeX' : 'Volume2', '', 52]], 42, 16);
-      const scale = Math.min(1.14, (h - 92) / 546, (w - 22) / 472);
-      const cx = p ? w * 0.5 : w * 0.29;
-      const y = (h - 546 * scale + 68) * 0.5;
-      const paper = night ? 'ink-wash.png' : 'paper-wash.png';
-      this.photo(paper, cx - 428 * scale, y - 256 * scale, 856 * scale, 1110 * scale);
-      this.photo((night ? 'night' : 'day') + '.png', cx - 202.5 * scale, y, 405 * scale, 116 * scale);
-      this.photo('stroke.png', cx - 209 * scale, y + 129 * scale, 418 * scale, 82 * scale);
-      this.photo(resume ? 'resume.png' : 'quick.png', cx - 98 * scale, y + 145 * scale, 196 * scale, 52 * scale);
-      this.area(resume ? 'resume' : 'start', cx - 198 * scale, y + 129 * scale, 396 * scale, 82 * scale);
-      const rules = resume ? match.state.rules : RULE_PRESETS[a.preset];
-      const config = resume ? match.settings : a;
-      const summary = [rules.name.split('·')[0], config.decks + ' 副牌', BOT_LEVEL_NAMES[config.level],
-        resume ? '第 ' + match.state.roundNumber + ' 局' : SERIES_NAMES[a.series]];
-      this.text(summary.join('  ·  '), cx, y + 233 * scale, 17 * scale, fg, 450 * scale);
-      const items = [
-        ['options', 'RotateCcw', resume ? '另开新局' : '对局设置'],
-        ['lan', 'Users', '好友联机'],
-        ['arena', 'Trophy', '齐鲁守擂'],
-        ['journey', 'BookOpen', '山东够级江湖'],
-        ['challenges', 'Layers', '残局挑战'],
-        ['career', 'History', '牌友生涯'],
-        ['rules', 'BookOpen', '玩法说明'],
-        ['preferences', 'SlidersHorizontal', '设置'],
-        ['quit', 'LogOut', '退出'],
-      ];
-      const step = 278 / items.length;
-      for (const [i, [key, icon, label]] of items.entries()) {
-        const row = y + (259 + step * (i + 0.5)) * scale;
-        this.icon('', icon, cx - 92 * scale, row, 23 * scale, 0);
-        this.text(label, cx + 14 * scale, row, 25 * scale, fg, 186 * scale, true);
-        this.area(key, cx - 154 * scale, row - (step-2)/2 * scale, 308 * scale, (step-2) * scale);
-      }
+    if (nativeFrame) {
+      this.nativeLobbyMenu(m, nativeFrame, edge);
     } else {
       const top: [string, string, string, number][] = [
         ['sound', m.muted ? 'VolumeX' : 'Volume2', '', p ? 41 : 52],
@@ -442,12 +627,24 @@ export class Board {
       plaque = night ? 'night-button.png' : 'paper-button.png',
       fg = night ? ivory : ink;
     const full = this.bounds;
-    const moon = m.scene === 1;
+    const moon = isNightScene(scenes[m.scene]);
     const last = v.currentTrick.lastPlay ?? v.currentTrick.uncontestedBurn;
-    const kind = v.turnSubState.kind;
+    const kind = m.cursor ? undefined : v.turnSubState.kind;
     const duel = kind === 'GOUJI_OPPONENT',
       asking = kind === 'BURN_WINDOW';
-    this.dim = combatOpacity(duel || asking, !!v.luanChanActive);
+    this.tension = pressure(v);
+    this.ready = !m.auto && !m.cursor && myDecision(v);
+    const luanChan = menuTools && !this.mobile ? luanChanMode(v) : undefined;
+    const tensionSeat = this.tension.seat !== undefined ? v.seats[this.tension.seat] : undefined;
+    this.luanChanUrgent = Boolean(
+      luanChan &&
+        this.tension.amount > 0 &&
+        tensionSeat &&
+        !tensionSeat.finishRank &&
+        tensionSeat.handCount > 0 &&
+        tensionSeat.handCount <= 2
+    );
+    this.dim = Math.max(combatOpacity(duel || asking, !!v.luanChanActive), this.tension.amount * 0.18);
     if (this.dim) this.ops.push(this.veil(this.dim));
     if (m.lacquer) this.rect(full.x, full.y, full.w, full.h, moon ? '52041315' : '48092222');
     if (last || m.lacquer) {
@@ -488,13 +685,61 @@ export class Board {
       ], toolbarH, 14);
       const room = (shareHeader ? (w - metrics.topSeatW) / 2 : right) - left - 8;
       const width = Math.min(room, small ? 115 : 162);
-      if (width >= 45) {
+      let leftEnd = left;
+      if ((m.returnMark || m.returnPath) && width>=45) {
+        const slots: [string,string,string,number][] = [['endReview',width>=84?'History':'',practiceBack(m),Math.min(width,110)]];
+        const remaining=room-slots[0][3];
+        if (remaining>=82 && !m.auto && m.match?.trialChoice && !m.match.tape?.actions.length)
+          slots.push(['','',m.match.trialChoice,Math.min(remaining,168)]);
+        this.ribbon(left,topBar,slots,toolbarH,small?12:14);
+        leftEnd = left + slots.reduce((sum, item) => sum + item[3], 0);
+      } else if (width >= 45) {
         const title = (m.practice ? '重打  ·  ' : '') + '第 ' + v.roundNumber + ' 局';
         this.plaque(left, topBar, width, toolbarH);
         const caption = !m.lan && m.match?.arena ? arenaHud(m.match.arena,v.roundNumber) : m.challenge ? (m.challenge.index+1)+'  ·  '+themes[m.challenge.goal][0]
           : width < 105 ? title : title + '  ·  ' + score.join(' ∶ ');
         this.text(caption, left + width / 2,
           topBar + toolbarH / 2, small ? 12 : 13, fg, width - 8, true);
+        leftEnd = left + width;
+      }
+      if (luanChan) {
+        const attacker3 = (duel || asking) && last?.seat === 3;
+        const s3Active = a === 3;
+        const s3Zoom = s3Active ? (p ? 1.045 : compact ? 1.03 : 1.055) : attacker3 ? (compact ? 1.02 : 1.035) : 1;
+        const s3H = metrics.topSeatHorizontal ? metrics.topSeatH : metrics.seatH * s3Zoom;
+        const seat3Top = metrics.seatPos[3].y - s3H / 2;
+        const s3HasCue = !metrics.topSeatHorizontal && Boolean(attacker3 || (s3Active && (duel || asking || kind === 'GOUJI_YIELDED')));
+        const cueH = small ? 15 : 19;
+        const s3CueAbove = s3HasCue && (seat3Top - cueH >= topBar + toolbarH || (!small && seat3Top > cueH));
+        const banner = luanChanBannerRect({
+          w,
+          topBar,
+          toolbarH,
+          leftEnd,
+          rightStart: right,
+          seat3Top,
+          seat3CueTop: s3CueAbove ? seat3Top - cueH - 1 : undefined,
+          compact,
+          portrait: p,
+          mode: luanChan,
+        });
+        if (banner) {
+          // Keep the calligraphy legible first. The flanking landscapes are a pair
+          // and fit in the remaining space without stretching or moving the title.
+          const { x, y, w: titleW, h: titleH, gapLeft, gapRight } = banner;
+          const span = Math.min(titleH * 2.75, x - gapLeft, gapRight - x - titleW);
+          if (span >= titleH * 1.8) {
+            const theme = night ? 'night' : 'day';
+            const height = span / 2.75;
+            const top = y + (titleH - height) / 2;
+            banner.landscapeStart = this.ops.length;
+            this.photo(`luanchan-left-${theme}.png`, x - span, top, span, height);
+            this.photo(`luanchan-right-${theme}.png`, x + titleW, top, span, height);
+          }
+          banner.opIndex = this.ops.length;
+          this.photo(luanChanBannerFile(luanChan, night), banner.x, banner.y, banner.w, banner.h);
+          this.luanChanBanner = banner;
+        }
       }
     } else if (!menuTools) {
       const tools: [string, string, string, number][] = [
@@ -527,7 +772,7 @@ export class Board {
         this.ribbon(
           left,
           topBar,
-          [['endReview', 'History', '退出重打', small ? 105 : 125]],
+          [['endReview', 'History', practiceBack(m), small ? 105 : 125]],
           toolbarH,
           small ? 12 : 14
         );
@@ -562,8 +807,11 @@ export class Board {
               ? '接牌'
               : undefined;
       const showCount = (m.practice || (m.challenge && m.challenge.goal !== 'point')) && i !== 0;
+      const shortHand = Boolean(luanChan && !s.finishRank && !s.burningActive && s.handCount > 0 && s.handCount <= 4);
+      const urgentShort = shortHand && s.handCount <= 2;
+      const finishedFade = Boolean(luanChan && s.finishRank);
       const tag = s.finishRank ? RANK_LABELS[s.finishRank] : s.burningActive ? '烧牌'
-        : showCount ? roles[i]+' '+s.handCount+'张' : roles[i];
+        : (shortHand || showCount) ? roles[i]+' '+s.handCount+'张' : roles[i];
       const horizontal = i === 3 && metrics.topSeatHorizontal;
       const sw = horizontal ? metrics.topSeatW : metrics.seatW,
         sh = horizontal ? metrics.topSeatH : metrics.seatH;
@@ -632,14 +880,22 @@ export class Board {
             Math.abs(next - w / 2) < (Math.max(centerPile.maxRowW, this.mobile ? ownerWidth : 134) + l) / 2 + 3 &&
             cy + chipH / 2 > centerPile.topY &&
             cy - chipH / 2 < centerPile.topY + centerPile.totalH + centerPile.plaqueGap + centerPile.pillH;
-          if (pileOverlap && !s.finishRank && !s.burningActive) footLabel = label;
-          else {
+          if (pileOverlap) {
+            if (!s.finishRank && !s.burningActive && !shortHand) footLabel = label;
+            else if (!shortHand) {
+              this.plaque(next - l / 2, cy - chipH / 2, l, chipH);
+              this.rect(next + (i <= 3 ? 4 - l / 2 : l / 2 - 6), cy - 5.5, 2, 11, '8CB83324');
+              this.text(label, next, cy, 11, fg, l - 8);
+            }
+          } else {
             this.plaque(next - l / 2, cy - chipH / 2, l, chipH);
             this.rect(next + (i <= 3 ? 4 - l / 2 : l / 2 - 6), cy - 5.5, 2, 11, '8CB83324');
             this.text(label, next, cy, 11, fg, l - 8);
           }
         }
       }
+      const portrait = { start: this.ops.length, end: 0, cx: x, cy: y, w: sw, h: sh, zoom: 1, horizontal };
+      this.portraits[i] = portrait;
       if (i === 3 && metrics.topSeatHorizontal) {
         const width = metrics.topSeatW,
           height = metrics.topSeatH;
@@ -647,15 +903,20 @@ export class Board {
           top = y - height / 2;
         this.rect(left - 2, top - 2, width + 4, height + 4, active ? gold : seal, 6);
         this.rect(left, top, width, height, night ? '102638' : ivory, 4);
-        this.photo('avatar' + match.avatars[i] + '.png', left, top, height, height);
+        this.ops.push([1, left, top, height, height, 'avatar' + match.avatars[i] + '.png', finishedFade ? 0.56 : 1]);
         this.text(s.nickname, x + height * 0.5, y - height * 0.25, 12, fg, width - height - 6, true);
-        this.rect(left + height, y, width - height, height * 0.5, seal, 2);
-        if (!cue) this.text(tag, x + height * 0.5, y + height * 0.25, 11, ivory, width - height - 4, true);
+        this.rect(left + height, y, width - height, height * 0.5, urgentShort ? (night ? 'B53828' : seal) : seal, 2);
+        if (urgentShort && !cue) this.rect(left + height, y, width - height, 1.2, gold);
+        if (!cue) this.text(tag, x + height * 0.5, y + height * 0.25, 11, urgentShort ? 'FFE6A3' : ivory, width - height - 4, true);
         trim(left + width, top);
+        portrait.end = this.ops.length;
         continue;
       }
       const zoom = active ? (p ? 1.045 : compact ? 1.03 : 1.055) : strike ? (compact ? 1.02 : 1.035) : 1;
       const side = sw * zoom, height = sh * zoom, left = x - side / 2, top = y - height / 2;
+      portrait.w = side;
+      portrait.h = height;
+      portrait.zoom = zoom;
       const role = i === 3 ? 3 : i % 2 ? 1 : 2;
       const played = i === last?.seat;
       const state = active ? 'active' : strike ? 'attack' : played ? 'played' : 'idle';
@@ -663,19 +924,28 @@ export class Board {
       const strip = Math.max(14, Math.round(sw * 0.23)) * zoom;
       const foot = height - side;
       this.ops.push([1, left - side / 44, top - height / 54, side * 46 / 44, height * 56 / 54,
-        'seat-' + (night ? 'night' : 'day') + '-' + role + '-' + state + '.png', opacity]);
+        'seat-' + (night ? 'night' : 'day') + '-' + role + '-' + state + '.png', (finishedFade ? 0.82 : 1) * opacity]);
       this.ops.push([1, left + 2, top + 2, side - 4, side - 4, 'avatar-seat-' + match.avatars[i] + '.png',
-        (active || played || a == null ? 1 : 0.84) * opacity]);
+        (finishedFade ? 0.56 : active || played || a == null ? 1 : 0.84) * opacity]);
       if (i !== 0 || s.nickname !== '我') {
         this.rect(left + 2, top + side - strip, side - 4, strip, night ? 'DB071B1C' : 'DBF6EFE0');
         this.text(s.nickname, x, top + side - strip / 2,
           Math.max(10, Math.min(13, Math.round(sw * 0.145))) * zoom, fg, side - 6, true);
       }
-      const color = active ? '241504' : role === 3 ? 'FFECC8' : role === 2
-        ? night ? gold : '6F4411' : night ? 'C8D8D2' : '3B4D49';
+      if (urgentShort && !active && !footLabel) {
+        // Match the inset in prepare.mjs (seat area 88 × 108). Keep the gold
+        // active frame intact when it is this player's turn.
+        const inset = (side * 2) / 88;
+        this.photo('luanchan-urgency.png', left + inset, top + side, side - 2 * inset, foot - height * 2 / 108);
+      }
+      const color = urgentShort && !footLabel
+        ? (active ? '8C1D14' : 'FFF0C2')
+        : active ? '241504' : role === 3 ? 'FFECC8' : role === 2
+          ? night ? gold : '6F4411' : night ? 'C8D8D2' : '3B4D49';
       this.text(footLabel || tag, x, top + height - foot / 2,
         Math.max(10, Math.min(11.5, Math.round(sw * 0.13))) * zoom, color, side - 5, true);
       trim(left + side, top);
+      portrait.end = this.ops.length;
     }
     this.seatEnd = this.ops.length;
     const selected = v.myHand.filter((c) => m.selected.has(c.id));
@@ -709,6 +979,11 @@ export class Board {
       const who = last.seat === 0 ? '我' : v.seats[last.seat].nickname;
       const pattern = trickCardLabel(last.cards);
       const mark = last.isBurn ? '烧' : last.isGouji ? '够' : '';
+      const burn = last.isBurn;
+      const paperTheme = this.panelTheme;
+      const whoColor = burn ? ivory : night ? ivory : paperTheme.ink;
+      const sepColor = burn || night ? '99F6D28C' : paperTheme.border;
+      const patternColor = burn || night ? gold : paperTheme.accent;
       if (this.mobile) {
         const label = who + ' · ' + pattern;
         const bw = Math.min(metrics.trickCenter.maxW, ownerWidth);
@@ -718,18 +993,19 @@ export class Board {
         const end = right - (last.seat === 0 ? 7 : 22);
         const textLeft = x + av + 11, textRight = end - (mark ? 21 : 0);
         this.rect(x, y + 1.5, bw, bh, '48031416', 7);
-        this.rect(x, y, bw, bh, gold, 7);
-        this.rect(x + 1.2, y + 1.2, bw - 2.4, bh - 2.4, last.isBurn ? seal : pine, 6);
+        this.rect(x, y, bw, bh, burn || night ? gold : paperTheme.border, 7);
+        this.rect(x + 1.2, y + 1.2, bw - 2.4, bh - 2.4, burn ? seal : night ? pine : paperTheme.base, 6);
         this.photo('avatar' + match.avatars[last.seat] + '.png', x + 4, y + 3, av, av);
-        this.rect(x + av + 7, y + 5, 1, bh - 10, '99F6D28C');
-        this.text(label, (textLeft + textRight) / 2, mid, compact ? 13 : 14, ivory, textRight - textLeft, true);
+        this.rect(x + av + 7, y + 5, 1, bh - 10, sepColor);
+        this.text(label, (textLeft + textRight) / 2, mid, compact ? 13 : 14, whoColor, textRight - textLeft, true);
         if (mark) {
-          this.rect(end - 18, mid - 8, 16, 16, last.isBurn ? gold : 'B83324', 3);
-          this.text(mark, end - 10, mid, 11, last.isBurn ? ink : ivory, 14, true);
+          this.rect(end - 18, mid - 8, 16, 16, burn ? gold : 'B83324', 3);
+          this.text(mark, end - 10, mid, 11, burn ? ink : ivory, 14, true);
         }
         if (last.seat !== 0) {
           const pos = metrics.seatPos[last.seat];
           const angle = Math.atan2(pos.y - pile.cy, pos.x - pile.cx);
+          if (!burn && !night) this.rect(right - 21, mid - 8, 16, 16, pine, 8);
           this.ops.push([1, right - 21, mid - 8, 16, 16, 'owner-arrow.png', 1, angle]);
         }
         this.ownerEnd = this.ops.length;
@@ -745,22 +1021,26 @@ export class Board {
         const x = pile.cx - bw / 2, mid = y + bh / 2;
         const left = x + bh + 4, right = x + bw - stamp - 8;
         const divider = left + (right - left) * (nameW + 8) / (nameW + patternW + 16);
-        this.plaque(x, y, bw, bh, last.isBurn ? 'alert' : 'ink');
+        this.plaque(x, y, bw, bh, burn ? 'alert' : undefined);
         this.photo('avatar' + match.avatars[last.seat] + '.png', x + 4, y + 3, bh - 6, bh - 6);
-        this.text(who, (left + divider - 6) / 2, mid, font, ivory, divider - left - 6, true);
-        this.rect(divider, y + 7, 1, bh - 14, '99F6D28C');
-        this.text(pattern, (divider + 6 + right) / 2, mid, font, gold, right - divider - 6, true);
+        this.text(who, (left + divider - 6) / 2, mid, font, whoColor, divider - left - 6, true);
+        this.rect(divider, y + 7, 1, bh - 14, sepColor);
+        this.text(pattern, (divider + 6 + right) / 2, mid, font, patternColor, right - divider - 6, true);
         if (mark) {
           const sz = bh - 8, end = x + bw - 5;
-          this.rect(end - sz, y + 4, sz, sz, last.isBurn ? gold : 'B83324', 2);
-          this.text(mark, end - sz / 2, mid, small ? 9.5 : 10.5, last.isBurn ? ink : ivory, sz - 1, true);
+          this.rect(end - sz, y + 4, sz, sz, burn ? gold : 'B83324', 2);
+          this.text(mark, end - sz / 2, mid, small ? 9.5 : 10.5, burn ? ink : ivory, sz - 1, true);
         }
       }
     } else if (v.phase === 'TRIBUTING' || v.phase === 'RETURNING_TRIB') {
-      const phase = v.phase === 'TRIBUTING' ? '进贡' : '还贡';
-      const label = a !== null && a !== 0 ? v.seats[a].nickname + ' · ' + phase : phase;
-      this.photo(night ? 'ink-wash.png' : 'paper-wash.png', w / 2 - 146, cy - 75, 292, 150);
-      this.text(label, w / 2, cy, compact ? 16 : p ? 20 : 24, fg, 240, true);
+      const turn = tributePrompt(v,a,m.selected)!;
+      const bw = Math.min(metrics.trickCenter.maxW+12,small?226:276), bh=compact?52:p?65:75;
+      const cx = metrics.trickCenter.x;
+      this.plaque(cx-bw/2,cy-bh/2,bw,bh);
+      this.text(turn.title,cx,cy-bh*.18,compact?14:p?17:20,fg,bw-30,true);
+      this.text(turn.detail,cx,cy+bh*.2,compact?12:p?14:16,this.panelTheme.accent,bw-22,true);
+      this.text('›',cx+bw/2-13,cy-bh*.18,18,this.panelTheme.accent,14);
+      this.area('exchange',cx-bw/2,cy-bh/2,bw,bh);
     }
     if (m.cursor) {
       this.targets = [];
@@ -768,37 +1048,47 @@ export class Board {
       const status = '第 ' + (c.index + 1) + ' / ' + c.count + ' 手  ·  ' + c.description;
       const panelW = Math.min(554, w - (showTitle ? 258 : 16));
       const panelX = (w - panelW)/2;
-      const textW = Math.min(224, panelW*0.61);
-      const left = panelX+textW+9, length = panelW-textW-30;
+      const link = c.marks.length ? (small ? 60 : 76) : 0;
+      const textW = Math.min(224, (panelW-link)*0.61);
+      const left = panelX+textW+9, length = panelW-link-textW-30;
       const cy = compact ? 15 : 21;
-      this.plaque(panelX, 2, panelW, compact ? 26 : 38);
+      this.plaque(panelX, 2, panelW-link, compact ? 26 : 38);
+      if (link) this.button('marks','关键手',panelX+panelW-link/2+2,cy,link-4,compact ? 26 : 38,'light',small ? 12 : 15);
       this.text(status,panelX+textW/2+4,cy,small ? 12 : 14,fg,textW-10,true);
       const pos = length*c.index/Math.max(1,c.count-1);
       this.rect(left,cy-2,length,4,night ? '547770' : 'D9C399',2);
       if (pos) this.rect(left,cy-2,pos,4,night ? gold : jade,2);
+      for (const mark of c.marks) {
+        const anchor = left+length*mark.index/Math.max(1,c.count-1);
+        const main = mark.index === c.highlight?.index;
+        this.rect(anchor-(main?2:1),cy-(main?8:5),main?4:2,main?16:10,night ? 'FFAC93' : seal,1);
+      }
       this.rect(left+pos-6,cy-6,12,12,night ? gold : seal,6);
       this.area('seek',left-8,cy-13,length+16,26);
       const items = [
         ['earlier', '上一步'],
         ['later', '下一步'],
         ['myMove', '我的决策'],
-        ['retry', c.retry ? '从此重打' : '待我出牌'],
-        ['endReview', m.archived ? '返回牌谱' : '原战报'],
+        ['retry', c.practiceAt==null ? '' : c.practiceAt===c.index ? '从此重打' : '改第'+(c.practiceAt+1)+'手'],
+        ['endReview', m.fromCoach ? '返回教练' : m.archived ? '返回牌谱' : '原战报'],
       ];
       const right = w - 7,
         available = p ? w - metrics.seatW - 24 : w - 2 * metrics.seatW - 30;
       const width = Math.min(102, available / items.length);
       const y = metrics.actionBarBottom - (compact ? 15 : p ? 31 : 20);
       items.forEach(([key, title], i) => {
-        const x = (p ? right - 2.5 * width : w / 2) + width * (i - 2);
+        // Keep the step and exit controls fixed as the scrubber moves.
+        if (key==='retry' && c.practiceAt==null) return;
+        const wide = key==='myMove' && c.practiceAt==null;
+        const x = (p ? right - 2.5 * width : w / 2) + width * (i - 2 + (wide ? .5 : 0));
         this.button(
           key,
           title,
           x,
           y,
-          width - 4,
+          width * (wide ? 2 : 1) - 4,
           small ? 28 : 35,
-          key === 'retry' && c.retry ? 'gold' : 'light',
+          key === 'retry' ? 'gold' : 'light',
           small ? 12 : 16
         );
       });
@@ -845,11 +1135,13 @@ export class Board {
     const buttons: [string, string, string?, number?][] = [];
     if (!m.auto && deciding) {
       buttons.push(['play', choice.label, choice.issue ? 'light' : v.allowedActions.includes('BURN_PLAY') ? 'seal' : 'gold', small ? 52 : 72]);
-      if (v.allowedActions.includes('YIELD_TO_TEAM')) buttons.push(['yield', '让牌']);
+      this.invalid = !!(selected.length && choice.issue);
       if (v.allowedActions.includes('PASS'))
-        buttons.push(['pass', v.allowedActions.includes('BURN_PLAY') ? '不烧' : '过']);
+        buttons.push(['pass', v.allowedActions.includes('BURN_PLAY') ? '不烧' : '过', 'light', small ? 52 : 66]);
+      if (v.allowedActions.includes('YIELD_TO_TEAM')) buttons.push(['yield', '让牌']);
       if (!opening) buttons.push(['hint', '提示']);
     }
+    if (m.practice && m.auto) buttons.push(['finish', '直接结算', 'gold', 90]);
     if (m.challenge) buttons.push(['retryPuzzle', '重试']);
     else buttons.push(['auto', m.auto ? '取消托管' : '托管', m.auto ? 'gold' : 'light', m.auto ? 86 : 60]);
     const extras: typeof buttons = [];
@@ -868,24 +1160,38 @@ export class Board {
       const visible = items.filter(([key]) =>
         key === 'undo' ? m.undo.length > 0 : key === 'clear' ? selected.length > 0 : true
       );
-      // Center the desktop controls above the hand, clear of the self portrait.
-      const sum = (p ? visible : items).reduce((n, b) => n + ideal(b), 0);
-      const tools = items.filter(([key]) => key === 'undo' || key === 'clear').reduce((n, b) => n + ideal(b), 0);
-      const k = Math.min(1, maxW / sum);
-      const center = small ? w / 2 : metrics.handArea.x + metrics.handArea.w / 2;
-      let left = p ? w - 6 - sum * k : Math.min(w - 8 - sum * k, center - (sum - tools) * k / 2);
-      for (const b of visible) {
+      // Reserve the busiest legal row. Suggestions and selected cards must
+      // never shift play/pass under a moving pointer.
+      const primary = items[0][0] === 'play';
+      const budget = primary ? (small ? 52 * 4 + 60 : 72 + 66 + 58 * 2 + 60) + gap * 5 +
+        (p ? 0 : 95 + 86 + 56 * 2 + gap * 4) : 0;
+      const sum = items.reduce((n, b) => n + ideal(b), 0);
+      const k = Math.min(1, maxW / Math.max(sum, budget));
+      const center = p ? w - 6 - maxW / 2 : metrics.handArea.x + metrics.handArea.w / 2;
+      let left = center - (primary ? budget : sum) * k / 2;
+      const toolStart = visible.findIndex(b => extras.includes(b));
+      for (const [i,b] of visible.entries()) {
         const width = ideal(b) * k;
         const origin = p && b[0] === 'prompt' ? w - 6 - maxW : left;
         const x = origin + width / 2;
-        if (b[0] === 'prompt') {
+        if (toolStart >= 0 && i >= toolStart) {
+          const next = visible[i+1];
+          if (i === toolStart) {
+            const toolWidth = visible.slice(i).reduce((n,t) => n + ideal(t)*k,0);
+            this.plaque(origin+gap/2,y-bh*.43,toolWidth-gap,bh*.86);
+          }
+          if (next) this.rect(origin+width-.5,y-bh*.23,1,bh*.46,night ? '876B44' : 'BC9F70');
+          this.text(b[1],x,y,small ? 11 : 12,fg,width-5);
+          this.area(b[0],origin,y-bh/2,width,bh);
+        } else if (b[0] === 'prompt') {
           if (b[1]) {
             this.plaque(origin + gap / 2, y - bh / 2, width - gap, bh);
             this.text(b[1], x, y, small ? 11 : 12, fg, width - gap - 6, true);
           }
         } else {
           const disabled = b[0] === 'play' && !!choice.issue;
-          this.button(b[0], b[1], x, y, width - gap, bh, b[2] ?? 'light', 13);
+          const main = b[0] === 'play' || b[0] === 'pass';
+          this.button(b[0], b[1], x, y, width - gap, main || small ? bh : bh - 4, b[2] ?? 'light', main ? 14 : 12);
           if (disabled) this.rect(left + gap / 2, y - bh / 2, width - gap, bh, night ? '780E2432' : '7CF6ECD6', 4);
         }
         left += width;
@@ -933,6 +1239,10 @@ export class Board {
           this.photo(face(c), x, y, cardW, cardH);
           if (marked)
             this.photo('pick-ring.png', x - cardW / 35, y - cardH / 50, (cardW * 222) / 210, (cardH * 312) / 300);
+          if (marked && this.invalid) {
+            this.rect(x, y, cardW, cardH, '23C33A24', cardW * .07);
+            this.rect(x + 2, y + 1, cardW - 4, 3, 'B83A24', 1.5);
+          }
           if (locked || !playable) this.rect(x, y, cardW, cardH, locked ? '63032016' : '3D031915', cardW * 0.07);
           boxes.push({
             id: c.id,
@@ -959,14 +1269,16 @@ export class Board {
     this.targets = [];
     const x = this.w / 2,
       top = (this.h - height) / 2;
-    this.photo('ledger.png', x - width / 2, top, width, height);
+    const { ledger, ink, rim } = this.panelTheme;
+    this.photo(ledger, x - width / 2, top, width, height);
     this.text(title, x, top + 44, 30, ink, width - 55, true);
-    this.rect(x - width / 2 + 32, top + 79, width - 64, 1, 'CEB685');
+    this.rect(x - width / 2 + 32, top + 79, width - 64, 1, rim);
     for (const dir of [-1, 1])
       this.ops.push([1, x + dir * (width * 0.36) - 30, top + 42, 60, 4, 'gold-ray.png', 0.9]);
     return top;
   }
   modal(m: Model) {
+    const { ink, jade, red: seal } = this.panelTheme;
     const x = this.w / 2,
       a = m.settings;
     const close = (y: number, text = '返回') => this.button('back', text, x, y, 189, 52, 'green', 21);
@@ -986,16 +1298,20 @@ export class Board {
       return;
     }
     if (['arena','arenaReplace','prize','partner'].includes(m.sheet)) return arenaPage(this,m);
-    if (m.sheet === 'coach') return coachPage(this,m);
+    if (m.sheet === 'coach') return m.coachPath ? pathReport(this,m,m.coachPath.frame) : coachPage(this,m);
     if (m.sheet === 'journey') return journeyPage(this,m);
     if (m.sheet === 'challenges' || m.sheet === 'challengeEnd') return challengePage(this,m);
     if (m.sheet === 'career' || m.sheet === 'seals' || m.sheet === 'archive') return careerPage(this, m);
     if (m.sheet === 'confirmPlay') {
-      const cards = (m.lan?.board?.view.myHand ?? m.match!.state.seats[0].hand).filter(c => m.selected.has(c.id));
-      const y = this.panel(530, 274, '确认出牌？');
-      this.text(trickCardLabel(cards), x, y + 133, 22, ink, 455);
-      this.button('back', '取消', x - 106, y + 217, 163, 50, 'light', 18);
-      this.button('playNow', '出牌', x + 106, y + 217, 163, 50, 'green', 18);
+      const view = m.lan?.board?.view ?? viewFor(m.match!);
+      const cards = view.myHand.filter(c => m.selected.has(c.id));
+      const action = playActionLabel(view, cards);
+      const y = this.panel(530, 340, '确认' + action + '？');
+      const dense = cards.length > 4;
+      pocketCards(this.ops,cards,x,y + (dense ? 154 : 165),dense ? 82 : 96,440);
+      if (dense) this.text(trickCardLabel(cards), x, y+233, 19, ink, 456);
+      this.button('back', '取消', x - 109, y + 280, 190, 56, 'light', 19);
+      this.button('playNow', action, x + 109, y + 280, 190, 56, 'green', 19);
     } else if (m.sheet === 'options') {
       const y = this.panel(620, 514, '对局设置');
       const row = (title: string, kind: string, labels: string[], active: number, cy: number) => {
@@ -1091,6 +1407,40 @@ export class Board {
       ];
       lines.forEach((t, i) => this.text(t, x, y + 170 + i * 32, 18, i >= 5 ? seal : ink, 555));
       close(y + 448);
+    } else if (m.sheet === 'credits') {
+      const { accent, rim } = this.panelTheme;
+      const y = this.panel(620, 508, '制作名单');
+      const left = x - 254;
+      const labelX = x - 198;
+      const valX = x + 62;
+      const divider = (dy: number) => this.rect(left, y + dy, 508, 1, 'A0' + rim);
+      this.text('齐鲁够级  ·  Qilu Gouji Contributors', x, y + 107, 19, accent, 540, true);
+      divider(130);
+
+      this.text('开发工具', labelX, y + 166, 16, accent, 108, true);
+      this.text('OpenAI Codex  ·  Google Gemini', valX, y + 153, 16, ink, 396);
+      this.text('Google Antigravity (agy)', valX, y + 179, 16, ink, 396);
+      divider(199);
+
+      this.text('美术辅助', labelX, y + 221, 16, accent, 108, true);
+      this.text('OpenAI 图像生成', valX, y + 221, 16, ink, 396);
+
+      this.text('配乐与配音', labelX, y + 253, 16, accent, 108, true);
+      this.text('Sound', valX, y + 253, 16, ink, 396);
+
+      this.text('技术', labelX, y + 285, 16, accent, 108, true);
+      this.text('TypeScript / Rust / wgpu / winit', valX, y + 285, 16, ink, 396);
+      divider(307);
+
+      this.text('字体', labelX, y + 340, 16, accent, 108, true);
+      this.text('Ma Shan Zheng (OFL)', valX, y + 327, 16, ink, 396);
+      this.text('Latin Modern Roman (GUST)', valX, y + 353, 16, ink, 396);
+
+      this.text('图标', labelX, y + 387, 16, accent, 108, true);
+      this.text('Lucide (ISC / MIT)', valX, y + 387, 16, ink, 396);
+      divider(409);
+
+      close(y + 454);
     } else if (m.sheet === 'paused') {
       const y = this.panel(510, 435, '牌局暂停');
       this.button('scene', titles[m.scene] + '  ›', x - 108, y + 131, 196, 53, 'light');
@@ -1098,8 +1448,8 @@ export class Board {
       this.button('audio', '声音设置', x - 108, y + 206, 196, 53, 'light');
       this.button('motion', m.motion ? '动画  ·  开启' : '动画  ·  关闭', x + 108, y + 206, 196, 53, 'light');
       this.button('lacquer', m.lacquer ? '桌面  ·  漆案' : '桌面  ·  临水', x - 108, y + 281, 196, 53, 'light');
-      this.button('paperUI', m.paperUI ? '界面  ·  素笺' : '界面  ·  随景', x + 108, y + 281, 196, 53, 'light');
-      this.button('home', m.practice ? '退出重打' : '存档返回', x - 108, y + 369, 196, 53, 'light');
+      this.button('paperUI', '界面  ·  ' + paperNames[m.paperUI], x + 108, y + 281, 196, 53, 'light');
+      this.button('home', m.practice ? practiceBack(m) : '存档返回', x - 108, y + 369, 196, 53, 'light');
       this.button('back', '继续对局', x + 108, y + 369, 196, 53, 'green');
     } else if (m.sheet === 'history' && m.match) {
       const rows = m.match.log,
@@ -1117,9 +1467,14 @@ export class Board {
         );
         this.text(t, x + 36, y + 117 + i * 39, 20, ink, 428);
       });
-      if ((m.page + 1) * 8 < rows.length) this.button('older', '更早', x - 185, y + 452, 130, 53, 'light');
-      if (m.page > 0) this.button('newer', '更近', x + 185, y + 452, 130, 53, 'light');
-      close(y + 452);
+      const exchange=hasTributeExchange(m.match.state);
+      const nav=exchange?207:185;
+      if ((m.page + 1) * 8 < rows.length) this.button('older', '更早', x-nav, y+452, exchange?100:130, 53, 'light');
+      if (m.page > 0) this.button('newer', '更近', x+nav, y+452, exchange?100:130, 53, 'light');
+      if (exchange) {
+        this.button('exchange','进还贡',x-76,y+452,137,53,'light');
+        this.button('back','返回',x+76,y+452,137,53,'green');
+      } else close(y+452);
     } else {
       const bad = m.sheet === 'damaged',
         y = this.panel(530, 274, bad ? '无法读取存档' : '另开新局');

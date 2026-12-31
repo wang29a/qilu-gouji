@@ -941,7 +941,7 @@
 .exp-controls .hand-decision[data-risk=true] { border-color: #c34a2f; }
 /* Hold the rack in place while a delayed move or reconnect is being confirmed. */
 .table-controls:has(.table-confirmation) .hand-toolbar { visibility: hidden; }
-.game-shell:has(.table-confirmation) .table-tools .turn-guide { visibility: hidden; }
+.table-tools:has(~ .table-controls .table-confirmation) .turn-guide { visibility: hidden; }
 .exp-controls .exp-hand-toolbar > div:empty { display: none !important; }
 @media (orientation: portrait) and (max-width: 760px) {
   .exp-controls .hand-decision { margin-right: auto; padding-inline: 6px; font-size: 11px; }

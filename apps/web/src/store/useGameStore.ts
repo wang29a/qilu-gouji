@@ -1,4 +1,5 @@
 import { tablePreferences, type TablePreferences } from '@gouji/table/preferences';
+import { restoredHandIds } from '@gouji/table/handPresentation';
 import { marksFor, type InkMark } from '@gouji/table/ink';
 import type {
   Arena, ArenaMode, ArenaPrize, ArenaRecords, BotLevel,
@@ -82,7 +83,7 @@ interface GameStoreState {
   startNextRound: (prize?:ArenaPrize) => void;
   sendGameAction: (action: GameAction) => void;
   toggleTrustee: (enabled: boolean) => void;
-  setPaused: (paused: boolean) => void;
+  setPaused: (paused: boolean, source?: 'peek') => void;
   sendSignal: (signalId: QuickSignalId) => void;
 
   toggleCardSelection: (cardId: number) => void;
@@ -94,6 +95,29 @@ interface GameStoreState {
 
 let wsClient: WsClient | null = null;
 let bannerSeq = 1;
+
+// Keep draft ids in this tab only. Never persist an action or its confirmation.
+const handKey = (roomId: string) => 'gouji_hand_' + roomId;
+function keepHand({ playerId, roomSnapshot: room, tableView: view, seq, selectedCardIds: ids }: GameStoreState) {
+  if (!playerId || !room || !view?.soloPause || !view.canSave) return;
+  try {
+    const key = handKey(room.roomId);
+    if (!ids.length) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, JSON.stringify({playerId,matchId:view.matchId,seq,ids}));
+  } catch { /* Unavailable browser storage must not block a pause or save. */ }
+}
+
+function recoverHand({playerId,roomSnapshot:room}: GameStoreState, view: PlayerTableView, seq: number) {
+  if (!playerId || !room || !view.soloPause || !view.canSave) return;
+  try {
+    const key = handKey(room.roomId);
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return;
+    sessionStorage.removeItem(key);
+    const saved = JSON.parse(raw);
+    if (saved?.playerId === playerId && saved.matchId === view.matchId) return restoredHandIds(view,seq,saved);
+  } catch { /* Ignore a damaged draft and keep the normal preselection. */ }
+}
 
 function clearedRoom() {
   return { pendingPlay: undefined, actionState: 'ready' as const, enteringRoom: false, preview: undefined, roomSnapshot: null, tableView: null, dealMatchId: null, selectedCardIds: [], banners: [], seatSignal: null, seq: 0 };
@@ -234,6 +258,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (wsClient) return;
     // Events carry the count. The matching view arrives next with the revealed ranks.
     let pending: Extract<S2CMessage, { type: 'game:events' }> | undefined;
+    const pauseInBackground = () => {
+      const { connected, actionState, tableView: view, setPaused } = get();
+      keepHand(get());
+      if (!connected || actionState === 'syncing' || !view?.soloPause || view.watchSpeed === 'finish') return;
+      if (!view.soloPause.paused || view.soloPause.peek) setPaused(true);
+    };
     wsClient = new WsClient(
       (msg: S2CMessage) => {
         switch (msg.type) {
@@ -309,20 +339,32 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
               setTimeout(() => { if (get().banners[0]?.id === id) set({ banners: [] }); }, 3500);
             }
             pending = undefined;
-            const finishedTurn = before.tableView?.turnSubState.actor === msg.view.viewerSeat &&
-              before.seq !== msg.seq;
+            // Tribute is simultaneous. The placeholder actor is the future
+            // lead, so a different player can advance seq while we still owe
+            // the same cards. Preserve their order until our own hand settles.
+            const {phase,viewerSeat,pendingTributes}=msg.view;
+            const stillOwes=phase==='TRIBUTING'
+              ? pendingTributes.some(t=>t.fromSeat===viewerSeat && t.submittedCount<t.count)
+              : phase==='RETURNING_TRIB' && pendingTributes.some(t=>t.toSeat===viewerSeat && t.returnedCount<t.count);
+            const finishedTurn = before.tableView?.phase!==phase || (before.seq!==msg.seq &&
+              (phase==='PLAYING' ? before.tableView?.turnSubState.actor===viewerSeat : !stillOwes));
             const opening = msg.view.turnSubState.mustPlayFour && msg.view.turnSubState.actor === msg.view.viewerSeat;
-            const submitting = msg.view.allowedActions.includes('SUBMIT_TRIBUTE');
-            const newPayment = submitting && (before.tableView?.matchId !== msg.view.matchId ||
-              !before.tableView?.allowedActions.includes('SUBMIT_TRIBUTE'));
-            const filteredSel = newPayment ? suggestedTribute(msg.view).map(c => c.id)
+            // Pausing hides allowedActions. A fresh paused save still needs a
+            // default suggestion, but resuming it must preserve manual edits.
+            const newPayment = msg.view.phase === 'TRIBUTING' &&
+              (!sameMatch || before.tableView?.phase !== 'TRIBUTING') &&
+              (msg.view.allowedActions.includes('SUBMIT_TRIBUTE') || msg.view.soloPause?.paused);
+            const restored = !sameMatch ? recoverHand(before, msg.view, msg.seq) : undefined;
+            const filteredSel = restored ?? (newPayment ? suggestedTribute(msg.view).map(c => c.id)
               : opening ? msg.view.myHand.filter(c => c.rank === '4').map(c => c.id)
               : finishedTurn || before.tableView?.matchId !== msg.view.matchId
-              ? [] : before.selectedCardIds.filter((id) => validIds.has(id));
+              ? [] : before.selectedCardIds.filter((id) => validIds.has(id)));
             // Seat updates may broadcast the same sequence while a move is in flight.
             const waiting = before.actionState === 'sending' && sameMatch && before.seq === msg.seq;
             set({ pendingPlay: undefined, tableView: timedView(msg, before.latencyMs), banners, dealMatchId, seq: msg.seq,
               actionState: waiting ? 'sending' : 'ready', selectedCardIds: filteredSel });
+            // The first snapshot or a reconnect can arrive after the tab was hidden.
+            if (document.hidden) pauseInBackground();
             break;
           }
 
@@ -384,8 +426,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       }
     );
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      window.addEventListener('pagehide', () => keepHand(get()));
       document.addEventListener('visibilitychange', () => {
-        if (document.hidden) pending = undefined;
+        if (document.hidden) {
+          pending = undefined;
+          pauseInBackground();
+        }
         else if (get().connected) {
           wsClient?.pingNow();
         }
@@ -417,14 +463,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   saveExit: () => {
     const v = get().tableView;
-    if (v?.canSave) wsClient?.send({ type: 'room:save_exit', matchId: v.matchId });
+    if (v?.canSave) {
+      keepHand(get());
+      wsClient?.send({ type: 'room:save_exit', matchId: v.matchId });
+    }
   },
   resume: roomId => {
     if (!get().enteringRoom && wsClient?.send({ type: 'lobby:resume', roomId })) {
       set({ enteringRoom: true, errorMsg: null });
     }
   },
-  deleteSave: roomId => wsClient?.send({ type: 'lobby:delete_save', roomId }),
+  deleteSave: roomId => {
+    if (wsClient?.send({ type: 'lobby:delete_save', roomId })) {
+      try { sessionStorage.removeItem(handKey(roomId)); } catch { /* No draft storage. */ }
+    }
+  },
   setWatchSpeed: speed => {
     const v = get().tableView;
     if (v?.watchSpeed) wsClient?.send({ type: 'game:watch', matchId: v.matchId, speed });
@@ -465,9 +518,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   toggleTrustee: (enabled) => wsClient?.send({ type: 'game:toggle_trustee', enabled }),
-  setPaused: (paused) => {
-    const { tableView } = get();
-    if (tableView?.soloPause) wsClient?.send({ type: 'game:set_paused', matchId: tableView.matchId, paused });
+  setPaused: (paused, source) => {
+    const { connected, tableView, pendingPlay } = get();
+    if (!connected || !tableView?.soloPause || tableView.watchSpeed === 'finish') return;
+    if (paused && pendingPlay) set({ pendingPlay: undefined });
+    wsClient?.send({ type: 'game:set_paused', matchId: tableView.matchId, paused,
+      ...(source === 'peek' && { peek:true }) });
   },
   sendSignal: (signalId) => {
     if (wsClient) {

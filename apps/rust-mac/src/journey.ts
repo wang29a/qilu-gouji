@@ -1,9 +1,9 @@
 import { BOT_LEVEL_NAMES, BOT_PROFILES, JOURNEY, SERIES_NAMES, journeyLineup, journeyStop, journeyTitle } from '@gouji/shared';
 import type { Board, Model } from './paint.js';
-
-const ink = '143C37', jade = '146352', bronze = '815329', cream = 'FFF3D4';
+import { pigment } from './panelTheme.js';
 
 export function journeyPage(b: Board, m: Model) {
+  const { ink, accent: bronze, selected: active, selectedInk, tile } = b.panelTheme;
   const x = b.w/2, y = b.panel(632, 520, '山东够级江湖');
   const stage = journeyStop(m.page,JOURNEY.length);
   const saved = m.journeyMatch;
@@ -13,10 +13,10 @@ export function journeyPage(b: Board, m: Model) {
   b.text(journeyTitle(m.cleared)+'    ·    已收集 '+m.cleared+' / '+JOURNEY.length,x,y+103,17,bronze,510);
   JOURNEY.forEach((stop, i) => {
     const cx = x+(i-3)*79, selected = i === m.page;
-    b.rect(cx-36,y+128,72,71,selected ? jade : i<m.cleared ? 'A43624' : 'EBDEC1',5);
-    b.text(stop.place,cx,y+150,20,selected || i<m.cleared ? cream : ink,68,true);
+    b.rect(cx-36,y+128,72,71,selected ? active : i<m.cleared ? pigment.seal : tile,5);
+    b.text(stop.place,cx,y+150,20,selected ? selectedInk : i<m.cleared ? pigment.cream : ink,68,true);
     const label = resume && saved.stage === i ? '进行中' : i<m.cleared ? stop.trophy : i===m.cleared ? '应战' : '待解锁';
-    b.text(label,cx,y+179,15,selected || i<m.cleared ? cream : bronze,68);
+    b.text(label,cx,y+179,15,selected ? selectedInk : i<m.cleared ? pigment.cream : bronze,68);
     b.area('stop-'+i,cx-36,y+128,72,71);
   });
   b.text('第 '+(m.page+1)+' 站   ·   '+stage.name,x,y+231,23,ink,530,true);

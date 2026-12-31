@@ -10,7 +10,9 @@ import { preview } from 'vite';
 import { fixtureSave } from '../../rust-mac/tests/fixture.ts';
 
 process.chdir(fileURLToPath(new URL('../../rust-mac/', import.meta.url)));
-const app = 'dist/齐鲁够级 Metal.app/Contents';
+const app = process.argv.includes('--preview')
+  ? 'dist/齐鲁够级 · 棋逢对手.app/Contents'
+  : 'dist/齐鲁够级 Metal.app/Contents';
 const snapshots = process.argv.includes('--snapshots');
 const js = readFileSync(app + '/Resources/assets/game.js', 'utf8');
 const server = await preview({

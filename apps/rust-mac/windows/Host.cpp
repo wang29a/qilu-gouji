@@ -83,7 +83,7 @@ extern "C" BYTE* qilu_bitmap(const char* key,double size,double limit,bool bold,
 extern "C" bool qilu_png(const char* path,BYTE* data,int w,int h) {
     Bitmap image(w,h,w*4,PixelFormat32bppPARGB,data);
     const CLSID png={0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0x00,0x00,0xf8,0x1e,0xf3,0x2e}};
-    return image.Save(wide(path).c_str(),&png)==Ok;
+    return image.Save(wide(path).c_str(),&png,nullptr)==Ok;
 }
 
 static int music=0, level=0;
@@ -96,10 +96,48 @@ static void CALLBACK restoreVolume(HWND,UINT,UINT_PTR id,DWORD) {
     KillTimer(nullptr,id);
     if(restore==id) { restore=0; if(music) volume(level); }
 }
-extern "C" void qilu_sound(int track,int gain,const short* pcm,size_t count) {
-    static std::vector<BYTE> wav;
+// PlaySound replaces all earlier clips in the process. Each slot owns
+// a stable PCM buffer and header until its own output device releases it.
+struct TurnPlayer {
+    HWAVEOUT device=nullptr;
+    WAVEHDR header{};
+    std::vector<short> samples;
+    ULONGLONG until=0;
+
+    bool stop() {
+        if(!device) return true;
+        if(header.dwFlags & WHDR_PREPARED) {
+            if(!(header.dwFlags & WHDR_DONE)) waveOutReset(device);
+            if(waveOutUnprepareHeader(device,&header,sizeof(header))!=MMSYSERR_NOERROR) return false;
+        }
+        until=0;
+        header={};
+        return true;
+    }
+    void replace(const short* pcm,size_t count) {
+        if(!stop() || !count) return;
+        if(!device) {
+            WAVEFORMATEX format{WAVE_FORMAT_PCM,1,24000,48000,2,16,0};
+            if(waveOutOpen(&device,WAVE_MAPPER,&format,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR) {
+                device=nullptr;
+                return;
+            }
+        }
+        samples.assign(pcm,pcm+count);
+        header.lpData=reinterpret_cast<LPSTR>(samples.data());
+        header.dwBufferLength=DWORD(samples.size()*sizeof(short));
+        if(waveOutPrepareHeader(device,&header,sizeof(header))!=MMSYSERR_NOERROR) return;
+        if(waveOutWrite(device,&header,sizeof(header))==MMSYSERR_NOERROR)
+            until=GetTickCount64()+count/24+90;
+    }
+    ~TurnPlayer() {
+        if(device && stop()) waveOutClose(device);
+    }
+};
+extern "C" void qilu_sound(int track,int gain,int slot,const short* pcm,size_t count) {
+    static TurnPlayer players[4];
     if(track<0) {
-        if(!wav.empty()) { PlaySoundW(nullptr,nullptr,0); wav.clear(); }
+        for(auto& p:players) p.stop();
         if(restore) { KillTimer(nullptr,restore); restore=0; }
         track=0;
     }
@@ -113,21 +151,14 @@ extern "C" void qilu_sound(int track,int gain,const short* pcm,size_t count) {
                 mciSendStringW(L"play qilu repeat",nullptr,0,nullptr);
             }
         }
-    } else if(music && gain!=level) volume(gain);
+    } else if(music && gain!=level) volume(restore?gain*2/5:gain);
     level=gain;
-    if(!count) return;
-    PlaySoundW(nullptr,nullptr,0);
-    // 24 kHz mono, signed 16-bit PCM.
-    static const BYTE header[44]={'R','I','F','F',0,0,0,0,'W','A','V','E','f','m','t',' ',
-        16,0,0,0,1,0,1,0,192,93,0,0,128,187,0,0,2,0,16,0,'d','a','t','a',0,0,0,0};
-    wav.assign(header,header+44);
-    DWORD bytes=DWORD(count*2), total=bytes+36;
-    memcpy(wav.data()+4,&total,4); memcpy(wav.data()+40,&bytes,4);
-    auto start=reinterpret_cast<const BYTE*>(pcm);
-    wav.insert(wav.end(),start,start+bytes);
-    if(PlaySoundW(reinterpret_cast<LPCWSTR>(wav.data()),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT) && music) {
-        if(restore) KillTimer(nullptr,restore);
-        restore=SetTimer(nullptr,0,UINT(count/24+90),restoreVolume);
-        if(restore) volume(level*2/5);
-    }
+    if(slot<0 || slot>=4) return;
+    players[slot].replace(pcm,count);
+    if(!music) return;
+    if(restore) { KillTimer(nullptr,restore); restore=0; }
+    ULONGLONG end=0, now=GetTickCount64();
+    for(const auto& p:players) end=max(end,p.until);
+    if(end>now) restore=SetTimer(nullptr,0,UINT(end-now),restoreVolume);
+    volume(restore?level*2/5:level);
 }

@@ -13,6 +13,7 @@ export class ReplayRecorder {
   }
 
   private opening(before: GameState): ReplayGame {
+    const anti = before.antiTribute ?? this.antiTribute;
     // Record actual hands at the first playable turn, after all forced exchanges.
     return this.game ??= {
       summary: {
@@ -20,7 +21,8 @@ export class ReplayRecorder {
         mode: this.mode, humans: this.owners.length, level: this.level, createdAt: Date.now(), count: 0,
       },
       rules: before.rules,
-      ...(this.antiTribute ? { antiTribute: this.antiTribute } : {}),
+      ...(anti && { antiTribute: anti }),
+      ...(before.tributeShortfall && { tributeShortfall: before.tributeShortfall }),
       players: this.seats.map(s => ({
         nickname: s.isBot ? s.nickname!.replace(/\(AI\)$/, '') : s.nickname!,
         avatar: s.avatar, exemptBieSan: before.seats[s.seat].exemptBieSan, hand: before.seats[s.seat].hand.slice(),

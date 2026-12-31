@@ -3,7 +3,7 @@
 import type { PlayerTableView, PublicGameEvent } from '@gouji/shared';
 import { turnAccent, type Accent } from '@gouji/table/impact';
 import { LANDING_CONTACT, landing } from '@gouji/table/motion';
-import { botVoice, cardCall, reaction, recordedCall, type SpeechOptions } from '@gouji/table/speech';
+import { botVoice, cardCall, passVolume, reaction, recordedCall, voiceGap, type SpeechOptions } from '@gouji/table/speech';
 import pass from '../assets/audio/pass.mp3?url';
 import passTimes from '../assets/audio/pass.json';
 import calls from '../assets/audio/calls.mp3?url';
@@ -38,15 +38,19 @@ type SpeechLine = {
 };
 export type MusicScene = 'idle' | 'play' | 'duel' | 'urgent';
 
+function instantTable() {
+  return document.documentElement?.dataset.simple === 'true' ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 // The first card lands before the rest of a fan. Use the same flight as the table.
 function cardSound(play: Play, view?: PlayerTableView) {
   const last = view?.currentTrick.lastPlay ?? view?.currentTrick.uncontestedBurn;
   const cards = last?.seat === play.seat && last.cards.length === play.count ? last.cards : undefined;
   const feel = cards && landing(cards, play.isBurn);
   const weight = feel?.weight ?? Math.min(1, (play.count - 1) / 5);
-  const { simple, edition } = document.documentElement?.dataset ?? {};
-  const instant = simple === 'true' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const impact = instant ? 0 : edition === 'renew' && feel ? feel.duration * LANDING_CONTACT : play.isBurn ? 0.30 : 0.23;
+  const edition = document.documentElement?.dataset.edition;
+  const impact = instantTable() ? 0 : edition === 'renew' && feel ? feel.duration * LANDING_CONTACT : play.isBurn ? 0.30 : 0.23;
   return { cards, weight, impact };
 }
 
@@ -344,7 +348,7 @@ export class SoundEngine {
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       const gain = ctx.createGain();
-      gain.gain.value = (kind === 'pass' ? 0.59 : channel === 'calls' ? 0.76 : 0.68) * (this.volume.voice / 100);
+      gain.gain.value = (kind === 'pass' ? passVolume(view) : channel === 'calls' ? 0.76 : 0.68) * (this.volume.voice / 100);
       source.connect(gain).connect(master);
       // Adjacent recordings each carry a short breath. Trim only the quiet
       // tail at an internal splice, leaving single ranks and final syllables intact.
@@ -402,13 +406,14 @@ export class SoundEngine {
     }
 
     if (line && canReact && at - now < 1.4) {
-      if (queued) at += 0.14;
+      const gap = voiceGap(line.key, queued, result, !instantTable(), this.animationRate);
+      if (queued) at += gap;
       else if (result) {
-        const start = this.nextSpeechStart(now, 'result', contact + 0.05);
+        const start = this.nextSpeechStart(now, 'result', contact + gap);
         if (start === undefined) return;
         at = start;
       } else if (this.speaking.size) return;
-      else at = now + contact + 0.10;
+      else at = now + contact + gap;
       this.lastLine = at;
       if (result) this.lastResult = at;
       this.spoken.add(line.key);

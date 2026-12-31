@@ -39,20 +39,18 @@ function isGoujiRankKey(rank: Rank): rank is GoujiRankKey {
 export function parsePlay(cards: readonly Card[], rules: RuleConfig): ParsedPlay | null {
   if (cards.length === 0) return null;
 
-  // Check duplicate card IDs
-  const idSet = new Set<number>();
-  for (const c of cards) {
-    if (idSet.has(c.id)) return null;
-    idSet.add(c.id);
-  }
-
+  const idSet = cards.length > 1 ? new Set<number>() : undefined;
   let smallJokerCount = 0;
   let bigJokerCount = 0;
   let twoCount = 0;
-  const normalRanks = new Set<Rank>();
+  let normalRank: Rank | undefined;
   let normalCount = 0;
 
   for (const c of cards) {
+    if (idSet) {
+      if (idSet.has(c.id)) return null;
+      idSet.add(c.id);
+    }
     if (c.rank === 'SJ') {
       smallJokerCount++;
     } else if (c.rank === 'BJ') {
@@ -60,13 +58,11 @@ export function parsePlay(cards: readonly Card[], rules: RuleConfig): ParsedPlay
     } else if (c.rank === '2') {
       twoCount++;
     } else {
-      normalRanks.add(c.rank);
+      if (normalRank && normalRank !== c.rank) return null;
+      normalRank = c.rank;
       normalCount++;
     }
   }
-
-  // Cannot mix different normal ranks (3..A)
-  if (normalRanks.size > 1) return null;
 
   // Mixed jokers check
   if (!rules.wildcard.allowMixedJokers && smallJokerCount > 0 && bigJokerCount > 0) {
@@ -123,7 +119,7 @@ export function parsePlay(cards: readonly Card[], rules: RuleConfig): ParsedPlay
   }
 
   // Case 3: Normal cards (3..A), optionally with 2s and/or jokers
-  const baseRank = [...normalRanks][0]!;
+  const baseRank = normalRank!;
 
   // If 2s are included alongside normal cards, twoAsWildcard must be enabled
   if (twoCount > 0 && !rules.wildcard.twoAsWildcard) {
@@ -171,12 +167,16 @@ export function canBeat(prev: ParsedPlay, next: ParsedPlay, rules: RuleConfig): 
   // parsePlay enforces a single natural rank, with any wildcard 2s taking
   // that rank. A better joker never compensates for a lower or equal base.
   if (!next.isPureJoker && next.baseWeight <= prev.baseWeight) return false;
+  return beatsJokers(prev, next.bigJokerCount, rules);
+}
+
+function beatsJokers(prev: ParsedPlay, bigCount: number, rules: RuleConfig) {
   if (!prev.hasJoker) return true;
-  if (prev.bigJokerCount === 0) return next.bigJokerCount > 0;
+  if (prev.bigJokerCount === 0) return bigCount > 0;
 
   // A big joker caps the trick unless this room allows exactly two over one.
   return rules.wildcard.doubleBeatsSingleBigJoker === true &&
-    prev.bigJokerCount === 1 && next.bigJokerCount === 2;
+    prev.bigJokerCount === 1 && bigCount === 2;
 }
 
 /**
@@ -263,6 +263,8 @@ export function passesPostPlayChecks(
   return true;
 }
 
+const rankOrder: Rank[] = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
+
 /**
  * Find legal plays in `hand` that beat `prevPlay`.
  * Returns card arrays sorted roughly from weakest/cheapest to strongest.
@@ -294,13 +296,14 @@ export function findBeatingPlays(
     }
   };
 
-  // Candidate base ranks in ascending weight order
-  const rankOrder: Rank[] = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
+  // A two or joker attached to a natural rank never raises its base.
+  // Pure jokers bypass this test and are still tried separately below.
+  const higher = rankOrder.filter(rank => RANK_WEIGHT[rank] > prevPlay.baseWeight && groups.has(rank));
 
   // 1. Pure rank plays (no joker, no 2-wildcard)
   if (!prevPlay.hasJoker && !opts.mustHangJoker) {
-    for (const r of rankOrder) {
-      const pool = groups.get(r) ?? [];
+    for (const r of higher) {
+      const pool = groups.get(r)!;
       if (pool.length >= needCount) {
         tryAdd(pool.slice(0, needCount));
         if (results.length >= maxResults) return results;
@@ -310,10 +313,9 @@ export function findBeatingPlays(
 
   // 2. Plays with 2 as wildcard (no joker)
   if (rules.wildcard.twoAsWildcard && !prevPlay.hasJoker && !opts.mustHangJoker && twos.length > 0) {
-    for (const r of rankOrder) {
+    for (const r of higher) {
       if (r === '2') continue;
-      const pool = groups.get(r) ?? [];
-      if (pool.length === 0) continue;
+      const pool = groups.get(r)!;
       if (pool.length + twos.length >= needCount && pool.length < needCount) {
         const takeTwo = needCount - pool.length;
         tryAdd([...pool, ...twos.slice(0, takeTwo)]);
@@ -322,49 +324,36 @@ export function findBeatingPlays(
     }
   }
 
-  // 3. Plays with joker(s) attached
-  const jokerPools: Card[][] = [];
-  // Generate small combinations of jokers up to min(needCount, sjs+bjs)
+  // Increasing joker count, then big-joker count, is already the
+  // required cost order. Stop as soon as maxResults is reached.
   const maxJ = Math.min(needCount, sjs.length + bjs.length);
   for (let jTotal = 1; jTotal <= maxJ; jTotal++) {
-    for (let bjCount = 0; bjCount <= Math.min(jTotal, bjs.length); bjCount++) {
+    for (let bjCount = Math.max(0, jTotal - sjs.length); bjCount <= Math.min(jTotal, bjs.length); bjCount++) {
       const sjCount = jTotal - bjCount;
-      if (sjCount > sjs.length) continue;
       if (!rules.wildcard.allowMixedJokers && bjCount > 0 && sjCount > 0) continue;
-      jokerPools.push([...bjs.slice(0, bjCount), ...sjs.slice(0, sjCount)]);
-    }
-  }
-
-  // Sort jokerPools by cost (total jokers asc, big jokers asc)
-  jokerPools.sort((a, b) => {
-    if (a.length !== b.length) return a.length - b.length;
-    const bjA = a.filter((c) => c.rank === 'BJ').length;
-    const bjB = b.filter((c) => c.rank === 'BJ').length;
-    return bjA - bjB;
-  });
-
-  for (const jCards of jokerPools) {
-    const remNeed = needCount - jCards.length;
-    if (remNeed === 0) {
-      tryAdd(jCards);
-      if (results.length >= maxResults) return results;
-      continue;
-    }
-
-    for (const r of rankOrder) {
-      const pool = groups.get(r) ?? [];
-      if (pool.length >= remNeed) {
-        tryAdd([...pool.slice(0, remNeed), ...jCards]);
+      if (!beatsJokers(prevPlay, bjCount, rules)) continue;
+      const jCards = [...bjs.slice(0, bjCount), ...sjs.slice(0, sjCount)];
+      const remNeed = needCount - jCards.length;
+      if (remNeed === 0) {
+        tryAdd(jCards);
         if (results.length >= maxResults) return results;
-      } else if (
-        rules.wildcard.twoAsWildcard &&
-        r !== '2' &&
-        pool.length > 0 &&
-        pool.length + twos.length >= remNeed
-      ) {
-        const takeTwo = remNeed - pool.length;
-        tryAdd([...pool, ...twos.slice(0, takeTwo), ...jCards]);
-        if (results.length >= maxResults) return results;
+        continue;
+      }
+
+      for (const r of higher) {
+        const pool = groups.get(r)!;
+        if (pool.length >= remNeed) {
+          tryAdd([...pool.slice(0, remNeed), ...jCards]);
+          if (results.length >= maxResults) return results;
+        } else if (
+          rules.wildcard.twoAsWildcard &&
+          r !== '2' &&
+          pool.length + twos.length >= remNeed
+        ) {
+          const takeTwo = remNeed - pool.length;
+          tryAdd([...pool, ...twos.slice(0, takeTwo), ...jCards]);
+          if (results.length >= maxResults) return results;
+        }
       }
     }
   }
@@ -385,7 +374,6 @@ export function findLeadPlays(
   const sjs = groups.get('SJ') ?? [];
   const bjs = groups.get('BJ') ?? [];
 
-  const rankOrder: Rank[] = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
 
   const tryAdd = (cards: Card[]) => {
     if (!passesPostPlayChecks(hand, cards, rules, opts)) return;

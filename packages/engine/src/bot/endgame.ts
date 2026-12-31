@@ -1,18 +1,55 @@
 import { sortCardsDesc, type Card, type GameAction, type SeatIndex } from '@gouji/shared';
 import { shuffleCards } from '../deck.js';
+import { burnFilter, trackBurns } from '../burnHistory.js';
 import { canForfeitPoint, canYieldToTeam, hasOpeningGroup, isFourLocked } from '../gouji.js';
 import { findLeadPlays, groupHandByRank } from '../pattern.js';
-import { applyAction } from '../reducer.js';
+import { beginRollout } from '../phases/playing.js';
 import type { GameState } from '../state.js';
 import { isSafe, unseenCards } from './memory.js';
 import { canWaitForTrap, solveDuel } from './duel.js';
-import { struggled, teamLeads } from './partnership.js';
+import { canSwingRound, struggled, teamLeads } from './partnership.js';
 
 type Policy = (state: GameState, seat: SeatIndex) => GameAction;
 
+// Late in a round short hands often consist of a single rank with a
+// stopper. Deal whole ranks from the shuffled pool when possible, starting
+// with the shortest hands. Never move an already reserved three or four.
+function dealGroups(shuffled: Card[], slots: SeatIndex[], reserved: GameState['seats']) {
+  const hands = new Map<SeatIndex, Card[]>();
+  const sizes = [...new Set(slots)].map(seat => ({ seat, size: slots.filter(s => s === seat).length }));
+  const take = (index: number) => shuffled.splice(index, 1)[0]!;
+  for (const { seat, size } of sizes.sort((a,b) => a.size - b.size)) {
+    const hand: Card[] = [];
+    hands.set(seat, hand);
+    if (size === shuffled.length) {
+      hand.push(...shuffled);
+      break;
+    }
+    if (size === 1 || reserved[seat].hand.some(c => c.rank === '4')) {
+      const stopper = shuffled.findIndex(c => c.weight >= 15);
+      if (stopper >= 0) hand.push(take(stopper));
+    }
+    while (hand.length < size) {
+      const groups = groupHandByRank(shuffled);
+      const group = [...groups.values()].find(g => g[0]!.weight < 15 && g.length <= size - hand.length);
+      if (!group) {
+        hand.push(take(0));
+        continue;
+      }
+      for (const card of group) hand.push(take(shuffled.indexOf(card)));
+      const spare = shuffled.filter(c => c.weight >= 15);
+      if (spare.length >= size - hand.length) {
+        for (const card of spare.slice(0, size - hand.length)) hand.push(take(shuffled.indexOf(card)));
+      }
+    }
+  }
+  return [...new Set(slots)].flatMap(s => hands.get(s)!);
+}
+
 // Build alternative deals from public information. Never use the deal seed,
 // other players' actual card identities, or the server's burn eligibility queue.
-function sample(state: GameState, seat: SeatIndex, unseen: Card[], sampleIndex: number): GameState | undefined {
+export function hiddenDeals(state: GameState, seat: SeatIndex, unseen: Card[], budget: number, grouped = 0,
+    exactOnly = false) {
   const pool = unseen.slice();
   const seats = state.seats.map(p => p.seat === seat ? p : { ...p, hand: [] }) as GameState['seats'];
   // Relative order makes a rotated position produce identical samples.
@@ -31,16 +68,76 @@ function sample(state: GameState, seat: SeatIndex, unseen: Card[], sampleIndex: 
       p.hand.push(...pool.splice(index, 1));
     }
   }
-  const shuffled = shuffleCards(pool, 7919 * (sampleIndex + 1) + pool.length);
-  for (const p of clockwise) {
-    const extra = shuffled.splice(0, state.seats[p.seat].hand.length - p.hand.length);
-    p.hand = sortCardsDesc([...p.hand, ...extra]);
+  // The list of unknown slots is fixed by the public hand sizes. Never
+  // use the original hands as a shortcut, even when there is only one deal.
+  const slots = clockwise.flatMap(p =>
+    Array<SeatIndex>(state.seats[p.seat].hand.length - p.hand.length).fill(p.seat));
+  if (slots.length !== pool.length) return;
+  function assign(cards: Card[]): GameState {
+    const result = seats.map(p => p.seat === seat ? p : { ...p, hand: p.hand.slice() }) as GameState['seats'];
+    cards.forEach((card, i) => result[slots[i]!]!.hand.push(card));
+    for (const p of result) if (p.seat !== seat) p.hand = sortCardsDesc(p.hand);
+    return { ...state, seats: result };
   }
-  return { ...state, seats };
+  // With two unknown hands, enumerate each allocation if it fits inside
+  // the same search budget. Keep distinct physical copies equiprobable:
+  // drawing one of two kings is twice as likely as drawing a lone queen.
+  const receivers = new Set(slots);
+  if (receivers.size <= 1) return grouped ? [] : [assign(pool)];
+  if (receivers.size === 2 && pool.length <= budget) {
+    const take = slots.indexOf(slots.at(-1)!);
+    let ways = 1;
+    for (let n = 1; n <= take; n++) ways = ways * (pool.length - n + 1) / n;
+    if (ways <= budget) {
+      if (grouped) return []; // All allocations were already scored.
+      const deals: GameState[] = [];
+      const first: Card[] = [];
+      function visit(start: number) {
+        if (first.length === take) {
+          deals.push(assign([...first, ...pool.filter(c => !first.includes(c))]));
+          return;
+        }
+        for (let i = start; i <= pool.length - take + first.length; i++) {
+          first.push(pool[i]!);
+          visit(i + 1);
+          first.pop();
+        }
+      }
+      visit(0);
+      return deals;
+    }
+  }
+  if (exactOnly) return;
+  return Array.from({length: grouped || budget}, (_, i) => {
+    const cards = shuffleCards(pool, 7919 * (i + 1) + pool.length);
+    return assign(grouped ? dealGroups(cards, slots, seats) : cards);
+  });
 }
 
-function score(start: GameState, seat: SeatIndex, action: GameAction, policy: Policy) {
-  let next = applyAction(start, seat, action).state;
+// A few lucky survivors of rejection sampling can dominate all other
+// moves. Only replace the normal estimate if we can check every split
+// AND play every remaining case within the existing largest rollout budget.
+export function burnDeals(state: GameState, seat: SeatIndex, unseen: Card[]) {
+  if (!state.luanChanActive || !state.burnHistory || state.rules.deckMode !== 'single4' ||
+      !state.rules.bieSan.enabled || !state.rules.bieSan.sixThrees) return;
+  const all = hiddenDeals(state, seat, unseen, 96, 0, true);
+  if (!all || all.length <= 1) return;
+  const accept = burnFilter(state, seat);
+  if (!accept) return;
+  const possible = all.filter(accept);
+  if (!possible.length || possible.length === all.length || possible.length > 12) return;
+  return possible;
+}
+
+function playOut(start: GameState, action: GameAction, policy: Policy) {
+  return runRollout(beginRollout(start), action, policy);
+}
+
+// Offline audits attach a recording step to the same simulator, so the
+// timing-sensitive live path does not have to build a second transcript.
+export function runRollout(rollout: ReturnType<typeof beginRollout>, action: GameAction, policy: Policy) {
+  const next = rollout.state;
+  rollout.step(action);
   for (let step = 0; step < 160 && next.phase === 'PLAYING'; step++) {
     const sub = next.turnSubState;
     const actor = sub.actor;
@@ -48,9 +145,13 @@ function score(start: GameState, seat: SeatIndex, action: GameAction, policy: Po
     // In a heads-up finish the other master can instead force a trap.
     const wait = next.finishOrder.length === 4 && sub.kind === 'NORMAL_CLOCKWISE' &&
       canWaitForTrap(next, actor, next.seats[sub.lastPlay.seat].hand);
-    next = applyAction(next, actor, wait ? { type: 'PASS' } : policy(next, actor)).state;
+    rollout.step(wait ? { type: 'PASS' } : policy(next, actor));
   }
-  const result = next.settlement;
+  return next.settlement;
+}
+
+function score(start: GameState, seat: SeatIndex, action: GameAction, policy: Policy) {
+  const result = playOut(start, action, policy);
   if (!result) return;
   const team = start.seats[seat].team;
   // Only transfers across teams matter here. A teammate giving a tribute
@@ -135,7 +236,7 @@ export function planEndgame(state: GameState, seat: SeatIndex, base: GameAction,
   const unseen = sortCardsDesc(unseenCards(state, seat));
   if (unseen.length !== state.seats.reduce((n, p) => n + (p.seat === seat ? 0 : p.hand.length), 0)) return base;
   const scores = options.map(() => ({
-    wins: 0, rankSum: 0, last: 0, net: 0, trapped: 0, trapMargin: 0, margin: 0,
+    wins: 0, groupWins: 0, rankSum: 0, last: 0, net: 0, trapped: 0, trapMargin: 0, margin: 0,
   }));
   const known = active.length === 2 && state.seats.every(p => p.finishRank === null || !p.hand.length);
   // Once down to a singleton and the reserved 3, the next lead is
@@ -156,9 +257,10 @@ export function planEndgame(state: GameState, seat: SeatIndex, base: GameAction,
       }
     }
   }
-  for (let i = 0; i < samples; i++) {
-    const deal = sample(state, seat, unseen, i);
-    if (!deal) return base;
+  const exact = trackBurns && active.length >= 3 ? burnDeals(state, seat, unseen) : undefined;
+  const deals = exact ?? hiddenDeals(state, seat, unseen, samples);
+  if (!deals) return base;
+  for (const deal of deals) {
     const weight = misses.some(({player, width}) =>
       [...groupHandByRank(deal.seats[player].hand).values()].some(g =>
         g.length === width && g[0]!.weight >= 11 && g[0]!.weight <= 13)) ? 0.5 : 1;
@@ -175,6 +277,25 @@ export function planEndgame(state: GameState, seat: SeatIndex, base: GameAction,
       scores[j]!.margin += weight * outcome!.margin;
     });
   }
+  // A tie between passing and overcalling can hide a short rival ready
+  // to go out, or an ally who can take the trick. Test those alternatives
+  // on the same three grouped deals before comparing places and tribute.
+  // These are stress cases, not additional equally likely random samples.
+  if (!exact && teamEndgame && sub.kind === 'NORMAL_CLOCKWISE' && active.length >= 3 &&
+      rules.bieSan.enabled && rules.wildcard.twoAsWildcard) {
+    const most = Math.max(...scores.map(s => s.wins));
+    const tied = scores.map((_, i) => i).filter(i => scores[i]!.wins === most);
+    // These extra worlds break ties on team wins only. Once the
+    // remaining places cannot change the winning team, all their votes
+    // are identical. The main search still scores places, traps and tribute.
+    if (tied.length > 1 && canSwingRound(state.seats)) {
+      for (const deal of hiddenDeals(state, seat, unseen, samples, 3) ?? []) {
+        const outcomes = tied.map(i => playOut(deal, options[i]!, policy));
+        if (outcomes.some(o => !o)) continue;
+        tied.forEach((i,j) => { scores[i]!.groupWins += Number(outcomes[j]!.winningTeam === me.team); });
+      }
+    }
+  }
   // One extra team win always takes precedence. For equal wins, a place
   // gained by any ally offsets one card of tribute or one exposure to a
   // trap. This preserves close calls without letting one trap veto a run
@@ -184,6 +305,7 @@ export function planEndgame(state: GameState, seat: SeatIndex, base: GameAction,
   scores.forEach((value, i) => {
     const incumbent = scores[best]!;
     const advantage = (value.wins - incumbent.wins) ||
+      (value.groupWins - incumbent.groupWins) ||
       (balance(value) - balance(incumbent)) ||
       (value.net - incumbent.net) || (incumbent.trapped - value.trapped) ||
       (incumbent.last - value.last) ||

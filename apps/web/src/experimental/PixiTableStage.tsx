@@ -1,10 +1,15 @@
+import { heldCard, MagnifiedCard } from '../components/Table/TableFeel.js';
+import { pressure, holdMs } from '@gouji/table/tableFeel';
+import { isNightScene } from '@gouji/table/scenes';
+import type { Card } from '@gouji/shared';
+import { portraitGesture } from '@gouji/table/portrait';
 import { TableEffects } from './tableEffects.js';
 import { landing, LANDING_CONTACT } from '@gouji/table/motion';
 import { tableCues } from '@gouji/table/tableCues';
 import { canForfeitPoint } from '@gouji/engine';
 import type { PlayerTableView } from '@gouji/shared';
 import { Application } from 'pixi.js';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { groupCards } from '../components/Hand/HandRows.js';
 import { quickFollows } from '@gouji/table/quickFollow';
 import { computeFreshBannerId } from '../components/Table/HexTableHUD.js';
@@ -89,6 +94,7 @@ function sameIdList(a: readonly number[], b: readonly number[]): boolean {
 }
 
 export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
+  const [zoomed, zoom] = useState<{card:Card;x:number;y:number}>();
   const hostRef = useRef<HTMLDivElement>(null);
   const selectedCardIds = useGameStore(s => s.selectedCardIds);
   const dealMatchId = useGameStore(s => s.preferences.openingDeal ? s.dealMatchId : null);
@@ -269,7 +275,14 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       currentSelected: [] as number[],
     };
 
+    let timer: number | undefined, magnified = false, lastHaptic = 0;
+    const endHold = () => {
+      clearTimeout(timer);
+      if (magnified) zoom(undefined);
+      magnified = false;
+    };
     const resetPointer = () => {
+      endHold();
       dragState.active = false;
       dragState.dragging = false;
       dragState.startBox = null;
@@ -287,7 +300,9 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       const st = stateRef.current;
       const v = st.view;
       const scene = currentSceneId();
-      const day = scene !== 'taishan';
+      const day = !isNightScene(scene);
+      // Landscape lighting and interface paper are independent.
+      const lightPaper = document.documentElement.dataset.paperTone !== 'ink';
       const surface = currentSurfaceMode();
       const finished = !!v.seats[v.viewerSeat].finishRank;
 
@@ -301,6 +316,8 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
           '--exp-controls-bottom',
           `${Math.max(0, Math.round(app.screen.height - metrics.actionBarBottom))}px`
         );
+        layoutEl.style.setProperty('--pile-x', metrics.trickCenter.x+'px');
+        layoutEl.style.setProperty('--pile-y', metrics.trickCenter.y+'px');
         layoutEl.style.setProperty('--exp-controls-h', `${metrics.actionH}px`);
         layoutEl.style.setProperty(
           '--exp-self-right',
@@ -311,7 +328,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       scenery.setScene(scene, requestRender);
       // Never commit a stale swipe over a server selection, a new hand or a shortcut.
       if (dragState.active && (
-        before.matchId !== v.matchId || before.phase !== v.phase ||
+        v.soloPause?.paused || before.matchId !== v.matchId || before.phase !== v.phase ||
         before.myHand.length !== v.myHand.length || before.viewerSeat !== v.viewerSeat ||
         (v.turnSubState.mustPlayFour && v.turnSubState.actor === v.viewerSeat) ||
         !sameIdList(st.selectedCardIds, dragState.currentSelected)
@@ -325,7 +342,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
         openedMatch = v.matchId;
         scenery.startDeal();
       }
-      scenery.setCombatFocus(duel || asking, v.luanChanActive);
+      scenery.setCombatFocus(duel || asking, v.luanChanActive, pressure(v).amount);
       scenery.setTurnCalm(v.phase === 'PLAYING' && actor === v.viewerSeat);
 
       const focusOffset =
@@ -359,39 +376,42 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       if (st.motion && st.seq === prevMeta.seq + 1 && before.matchId === v.matchId &&
           !v.soloPause?.paused && (v.watchSpeed ?? 1) === 1) {
         const marks = st.freshMarks?.marks ?? [];
-        for (const cue of tableCues(before, v, marks)) {
+        const cues = tableCues(before, v, marks);
+        seats.react(portraitGesture(v, marks, cues, contact));
+        for (const cue of cues) {
           // The seat stamp already includes first place, trapped and failed burns.
           if (cue.kind === 'rank' && marks.some(mark => mark.seat === cue.seat)) continue;
           effects.play(cue, v.viewerSeat, metrics, contact);
         }
       } else if (!st.motion || before.matchId !== v.matchId || st.seq !== prevMeta.seq) {
         effects.update(0, false);
+        seats.react();
       }
       before = v;
 
       if (isContinuous && !played && actor !== prevMeta.actor && prevMeta.actor !== null) {
         const passerOffset = (prevMeta.actor - v.viewerSeat + 6) % 6;
         const passLabel = v.seats[prevMeta.actor]?.lastActionLabel === '让牌' ? '让牌' : '过';
-        if (st.motion) seats.triggerPass(passerOffset, passLabel, day);
+        if (st.motion) seats.triggerPass(passerOffset, passLabel, lightPaper);
       }
 
       if (!st.motion) {
         const offset = st.seatSignal ? (st.seatSignal.seat - v.viewerSeat + 6) % 6 : null;
-        seats.showStaticSignal(offset, st.seatSignal?.text ?? '', day);
+        seats.showStaticSignal(offset, st.seatSignal?.text ?? '', lightPaper);
         lastSignalId = st.seatSignal?.id ?? 0;
       } else if (st.seatSignal && st.seatSignal.id !== lastSignalId) {
         lastSignalId = st.seatSignal.id;
         const sigOffset = (st.seatSignal.seat - v.viewerSeat + 6) % 6;
         effects.gesture(st.seatSignal.text, sigOffset, metrics);
-        seats.triggerPass(sigOffset, st.seatSignal.text, day, 1.85);
+        seats.triggerPass(sigOffset, st.seatSignal.text, lightPaper, 1.85);
       }
 
-      seats.sync(v, metrics, avatars, day, st.freshMarks, st.motion, contact);
+      seats.sync(v, metrics, avatars, lightPaper, st.freshMarks, st.motion, contact);
       trick.sync(
         v,
         metrics,
         avatars,
-        day,
+        { day, lightPaper, selected:st.selectedCardIds },
         st.motion,
         isContinuous,
         !!st.freshMarks?.marks.some(mark => mark.kind === 'counter'),
@@ -402,6 +422,11 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
           }
         }
       );
+      if (layoutEl && (v.phase==='TRIBUTING' || v.phase==='RETURNING_TRIB')) {
+        const box=trick.getTrickBoxes().plaque!;
+        layoutEl.style.setProperty('--exchange-width',box.width+'px');
+        layoutEl.style.setProperty('--exchange-height',box.height+'px');
+      }
       hand.sync(v, metrics, st.selectedCardIds, st.dealMatchId, st.motion, day);
 
       prevMeta = { matchId: v.matchId, seq: st.seq, actor, cardId };
@@ -477,6 +502,13 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       const opening = st.view.turnSubState.actor === st.view.viewerSeat && st.view.turnSubState.mustPlayFour;
       if (opening) return;
 
+      if (e.pointerType === 'touch') {
+        const card = st.view.myHand.find(c => c.id === hit.id);
+        if (card) timer = window.setTimeout(() => {
+          magnified = true;
+          zoom(heldCard(card,e));
+        }, holdMs);
+      }
       dragSlide.start(hit, pt.x, pt.y);
       dragState.active = true;
       dragState.dragging = false;
@@ -518,6 +550,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       lastPointerAt = performance.now();
       const dist = Math.hypot(pt.x - dragState.startX, pt.y - dragState.startY);
       if (!dragState.dragging && (dist >= 7 || (hit && dragState.startBox && hit.id !== dragState.startBox.id))) {
+        endHold();
         dragState.dragging = true;
       }
 
@@ -534,6 +567,10 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
             adding: dragState.adding,
             opening: false,
           });
+          if (e.pointerType === 'touch' && !sameIdList(next,dragState.currentSelected) && performance.now()-lastHaptic > 36) {
+            lastHaptic = performance.now();
+            navigator.vibrate?.(8);
+          }
           dragState.currentSelected = next;
           stateRef.current.setSelectedCardIds(next);
           requestRender();
@@ -544,6 +581,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
     const finishPointer = (e: PointerEvent, commitTap: boolean) => {
       if (!dragState.active || e.pointerId !== dragState.pointerId) return;
       lastPointerAt = performance.now();
+      if (magnified) commitTap = false;
       const wasDragging = dragState.dragging;
       const startBox = dragState.startBox;
       resetPointer();
@@ -663,7 +701,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
       });
       attrObserver.observe(document.documentElement, {
         attributes: true,
-        attributeFilter: ['data-scene', 'data-surface', 'data-theme', 'data-paper', 'data-simple'],
+        attributeFilter: ['data-scene', 'data-surface', 'data-theme', 'data-paper-tone', 'data-simple'],
       });
       if (host.parentElement) {
         attrObserver.observe(host.parentElement, { childList: true });
@@ -690,6 +728,7 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
         app.canvas.removeEventListener('pointerleave', onPointerLeave);
         app.destroy(true, { children: true, texture: false, textureSource: false });
       }
+      clearTimeout(timer);
       delete window.__expTable;
     };
   }, []);
@@ -698,5 +737,6 @@ export function PixiTableStage({ view, onPushUndo }: PixiTableStageProps) {
     syncFnRef.current?.();
   }, [view, selectedCardIds, dealMatchId, seq, freshId, seatSignal, roomSnapshot, motion]);
 
-  return <div ref={hostRef} className="exp-canvas-host" aria-label="PixiJS 实验牌桌画布" />;
+  return <><div ref={hostRef} className="exp-canvas-host" aria-label="PixiJS 实验牌桌画布" />
+    {zoomed && <MagnifiedCard {...zoomed}/>}</>;
 }

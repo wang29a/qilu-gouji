@@ -141,6 +141,34 @@ describe('焕新版与原生版共用同一副牌', () => {
     expect(tap('redeal').save).toBeUndefined();
     expect(JSON.stringify(t.model.match)).toBe(before);
   });
+  it('复盘每手的桌心、出牌人和余牌对应动作之后，重打仍取动作之前', () => {
+    const m=deal(defaults,undefined,30);
+    while (!m.state.settlement && m.seq<600) advance(m);
+    const replay=new Review(m);
+    let last: number[] = [];
+    let by: number | null = null;
+    let closed=0;
+    for (const [index,action] of m.tape!.actions.entries()) {
+      const {cursor,match}=replay.seek(index);
+      const seat=actor(match.state)!;
+      if(action.type==='PLAY_CARDS') {
+        last=action.cardIds.slice().sort();
+        by=seat;
+      }
+      if(match.state.phase!=='PLAYING') continue;
+      const frame=cursor.frame!;
+      const expected=applyAction(match.state,seat,action).state;
+      if(!expected.currentTrickLastPlay && last.length) closed++;
+      expect(frame.currentTrick.lastPlay?.cards.map(c=>c.id).sort()??[]).toEqual(last);
+      expect(frame.currentTrick.lastPlay?.seat??null).toBe(by);
+      expect(frame.myHand).toEqual(expected.seats[0].hand);
+      if(seat===0 && action.type==='PLAY_CARDS') {
+        expect(match.state.seats[0].hand.map(c=>c.id)).toEqual(expect.arrayContaining(action.cardIds));
+        expect(frame.myHand.some(c=>action.cardIds.includes(c.id))).toBe(false);
+      }
+    }
+    expect(closed).toBeGreaterThan(0);
+  });
   it('牌谱覆盖进还贡、连续免过和走科，重打隔离，下一局仍按原比分进贡', () => {
     const m = deal(defaults, undefined, 1);
     while (!m.state.settlement && m.seq < 900) advance(m);

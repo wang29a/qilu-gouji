@@ -1,3 +1,4 @@
+import { windSeconds } from '@gouji/table/portrait';
 import { RANK_LABELS } from '@gouji/shared';
 import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import { getBurnSweepTexture, getCardBackTexture, getPetalMoteTexture, getSoftGlowTexture, getWaterStreakTexture } from './pixiAssets.js';
@@ -193,7 +194,7 @@ export class TableEffects {
     const toward = a.y + b.y < 2 * m.trickCenter.y ? 1 : -1;
     const side = (a.x + b.x < m.width ? 1 : -1) * bend * (Math.abs(dx) < Math.abs(dy) || (tribute && m.portrait) ? 1 : 0.32);
     const rise = toward * bend;
-    this.start(this.paths, wind ? 0.93 : tribute ? 0.68 : 0.43, node => {
+    this.start(this.paths, wind ? windSeconds : tribute ? 0.68 : 0.43, node => {
       const trail = Array.from({ length: wind ? 18 : 9 }, (_, i) => {
         const leaf = wind && i % 4 === 3;
         const sp = leaf ? new Graphics()

@@ -1,3 +1,4 @@
+import { revealMs } from '@gouji/table/tableFeel';
 import { expect, it } from 'vitest';
 import { chooseBotAction, isPublicForcedPass } from '@gouji/engine';
 import { ACHIEVEMENTS, ACHIEVEMENT_GROUPS, personalRecord, type ReplayStep } from '@gouji/shared';
@@ -55,7 +56,9 @@ it('结算立即存档，重启、看印谱、复盘重打和另开新局不重�
   let save = '';
   for (let i = 0; i < 600 && !s.table.model.match!.state.settlement; i++) save = s.send('tick').save!;
   const { start } = s.table.board.newSeal!;
-  const press = s.send('frame',0,0,270);
+  const reveal = s.send('frame',0,0,1200);
+  expect(reveal.ops.some(op => op[5] === s.table.model.match!.state.moment!.kind)).toBe(true);
+  const press = s.send('frame',0,0,revealMs-1200+5);
   expect(press.ops[start][3]).toBeGreaterThan(s.table.board.ops[start][3]);
   expect(s.send('frame',0,0,240).ops).toEqual(s.table.board.ops);
   const progress = JSON.parse(save).career;

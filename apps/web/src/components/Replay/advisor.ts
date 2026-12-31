@@ -1,3 +1,4 @@
+import { trickCardLabel } from '@gouji/table/tableLabels';
 import {
   canOpenPoint,
   canForfeitPoint,
@@ -14,7 +15,6 @@ import type { GameAction, PlayerTableView, ReplayStep, SeatIndex } from '@gouji/
 import { suggestedPlays } from '@gouji/table/decision';
 import { outcome, type Daily, type Goal } from './daily.js';
 import { advance, type Branch } from './practice.js';
-import { describeCards } from './review.js';
 
 export interface MasterAdvice {
   action: GameAction;
@@ -200,7 +200,7 @@ export function analyzeMasterDecision(
 
   const idSet = new Set(action.cardIds);
   const cards = view.myHand.filter((c) => idSet.has(c.id));
-  const cardsText = describeCards(cards);
+  const cardsText = trickCardLabel(cards);
   const isIronPlay = isGuaranteedTopPlay(view, cards);
   const parsed = parsePlay(cards, view.rules);
   const prefix = view.turnSubState.mustPlayFour

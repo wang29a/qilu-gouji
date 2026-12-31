@@ -1,6 +1,7 @@
+import { memo } from 'react';
 import './scenery.css';
 
-export function TableScenery() {
+export const TableScenery = memo(function TableScenery() {
   return <div className="table-scenery" aria-hidden>
     <svg className="willow" viewBox="0 0 160 168">
       {[0, 1, 2].map(i => <g key={i} transform={`translate(${20+i*45} -5) scale(${[1,.73,.52][i]})`}>
@@ -20,4 +21,4 @@ export function TableScenery() {
     </span>
     <i className="mist" /><i className="lanterns" /><i className="reflection" />
   </div>;
-}
+});

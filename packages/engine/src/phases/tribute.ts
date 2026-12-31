@@ -183,13 +183,17 @@ export function initTributePhase(
   const payers = new Set(valid.map(t => t.fromSeat));
   const antiSeats = [...payers].filter(s => checkSeatAntiTribute(state.seats[s].hand, state.rules));
   const pending: PendingTributeState[] = [];
+  delete state.antiTribute;
+  delete state.tributeShortfall;
   if (antiSeats.length) {
+    state.antiTribute = [...antiSeats];
     state.firstLeadSeat = antiSeats[0]!;
     events.push({ type: 'ANTI_TRIBUTE_TRIGGERED', seats: antiSeats });
   } else {
     const left = state.seats.map(s => s.hand.filter(c => isTributeRank(c.rank)).length);
     for (const t of valid) {
       const count = Math.min(t.count, left[t.fromSeat]!);
+      if (count < t.count) state.tributeShortfall = (state.tributeShortfall ?? 0) + (t.count - count);
       if (!count) continue;
       left[t.fromSeat] -= count;
       pending.push({ ...t, count, submittedCards: [], returnedCards: [] });

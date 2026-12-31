@@ -6,13 +6,14 @@ import {
   applyAction,
   botPauseMs,
   FORCED_PASS_HOLD_MS,
-  canForfeitPoint,
   chooseBotAction,
   createMatchState,
+  duelLength,
   isPublicForcedPass,
   mulberry32,
   projectStateForSeat,
   returnTributeIssue,
+  successivePasses,
   type CreateMatchParams,
   type GameState,
 } from '@gouji/engine';
@@ -35,7 +36,7 @@ import {
   type PublicGameEvent,
 } from '@gouji/shared';
 import { hintCards, returnCountFor, selectionIssue } from '@gouji/table/decision';
-import { burnActionLabel, trickCardLabel } from '@gouji/table/tableLabels';
+import { playActionLabel, trickCardLabel } from '@gouji/table/tableLabels';
 
 // The native VMs have no DOM structuredClone. GameState is the same JSON value
 // used for solo checkpoints. Preserve undefined fields and shared references.
@@ -77,10 +78,17 @@ export interface Match {
   avatars: number[];
   log: string[];
   seq: number;
+  // Unsubmitted card ids belong to this checkpoint, never to the replay.
+  selection?: { seq: number; ids: number[] };
   tape?: RoundTape;
+  // Only a replay branch overrides ordinary live-table trustee strength.
+  trusteeLevel?: BotLevel;
+  // Only present on a practice branch, never a live game or its save.
+  trialChoice?: string;
   facts?: RoundFacts;
   reward?: { earned: Achievement[]; gain: number; promoted: boolean };
   previous?: GameAction['type'];
+  moment?: 'special' | 'wind';
 }
 export const defaults: Settings = { preset: 0, decks: 4, level: 'expert', series: 'free', avatar: 0 };
 
@@ -174,13 +182,8 @@ export function playChoice(
     return { label: '还贡', issue, action: { type: 'RETURN_TRIBUTE', cardIds: ids } };
   }
   const asBurn = view.allowedActions.includes('BURN_PLAY');
-  const label = view.turnSubState.mustPlayFour
-    ? '开点'
-    : cards.some((c) => c.rank === '4') && canForfeitPoint(view, 0)
-      ? '弃点'
-      : (burnActionLabel(view) ?? '出牌');
   return {
-    label,
+    label: playActionLabel(view,cards),
     issue: cards.length ? selectionIssue(view, cards) : '请先选牌',
     action: { type: 'PLAY_CARDS', cardIds: ids, asBurn },
   };
@@ -196,7 +199,7 @@ export function advance(match: Match, manual?: GameAction, visuals?: PublicGameE
   if (manual && (seat !== sender || forced)) throw Error('请等轮到你操作');
   const action: GameAction =
     manual ??
-    (forced ? { type: 'PASS' } : chooseBotAction(before, seat, seat === 0 ? 'regular' : match.settings.level));
+    (forced ? { type: 'PASS' } : chooseBotAction(before, seat, seat === 0 ? match.trusteeLevel ?? 'regular' : match.settings.level));
   const cards =
     action.type === 'PLAY_CARDS' ? before.seats[seat].hand.filter((c) => action.cardIds.includes(c.id)) : [];
   let { state, events } = applyAction(before, seat, action);
@@ -227,7 +230,22 @@ export function advance(match: Match, manual?: GameAction, visuals?: PublicGameE
   }
   match.state = state;
   match.seq++;
+  delete match.selection;
   match.previous = action.type;
+  const allEvents = events;
+  match.moment = allEvents.some(
+    (e) =>
+      e.type === 'MEN_EXECUTED' ||
+      e.type === 'POINT_OPENED' ||
+      e.type === 'BURN_STARTED' ||
+      e.type === 'BURN_SUCCEEDED' ||
+      e.type === 'BURN_BROKEN' ||
+      (e.type === 'PLAYER_FINISHED_RANK' && e.rank === 1)
+  )
+    ? 'special'
+    : allEvents.some((e) => e.type === 'JIE_FENG')
+      ? 'wind'
+      : undefined;
   const name = before.seats[seat].nickname;
   const label = cards.length
     ? trickCardLabel(cards)
@@ -254,14 +272,75 @@ export const playPaces = [
   { speed: 4, label: '快速' },
 ];
 
-export function delay(match: Match, auto: boolean, speed: number, watchSpeed = 1) {
+function soloTiming(match: Match, forced: boolean): { base: number; read: number } {
+  if (forced) return { base: FORCED_PASS_HOLD_MS, read: 1200 };
+  const s = match.state;
+  if (s.phase !== 'PLAYING') return { base: 1400, read: 700 };
+  const sub = s.turnSubState;
+  const last = s.currentTrickLastPlay;
+  const prevPlay = s.currentTrickHistory.at(-2);
+  const special =
+    match.previous === 'PLAY_CARDS' &&
+    Boolean(
+      match.moment === 'special' ||
+        (last &&
+          (last.isBurn ||
+            s.seats[last.seat].finishRank === 1 ||
+            (prevPlay && s.seats[prevPlay.seat].wasMenedBy === last.seat)))
+    );
+  const hold = special ? 500 : 0;
+  // Only public hand counts are inspected — never private card identities.
+  const live = s.seats.filter((p) => !p.finishRank && p.hand.length > 0);
+  const menThreat = Boolean(
+    last &&
+      !s.seats[last.seat].finishRank &&
+      s.seats[last.seat].hand.length === 1 &&
+      !s.seats[last.seat].exemptBieSan &&
+      s.rules.bieSan.enabled &&
+      s.rules.menPai.enabled
+  );
+  const endgameKey = s.finishOrder.length < 4 && (menThreat || live.some((p) => p.hand.length <= 4));
+
+  if (sub.kind === 'NORMAL_CLOCKWISE' && match.previous === 'PASS') {
+    const streak = successivePasses(s);
+    if (streak <= 1) return { base: 1000, read: 600 };
+    if (streak === 2) return { base: 520, read: 280 };
+    return { base: 400, read: 220 };
+  }
+  if (sub.kind === 'GOUJI_OPPONENT') {
+    const duelBase = duelLength(s.currentTrickHistory) > 1 ? 2800 : 3300;
+    return { base: duelBase + hold + (endgameKey ? 240 : 0), read: 1400 };
+  }
+  if (sub.kind === 'BURN_WINDOW') {
+    if (match.previous === 'PASS') return { base: 1450 + (endgameKey ? 180 : 0), read: 760 };
+    return { base: 2550 + hold + (endgameKey ? 220 : 0), read: 1350 };
+  }
+  if (sub.kind === 'LEAD') {
+    if (match.moment === 'wind' || match.moment === 'special') return { base: 2400, read: 1150 };
+    if (match.previous === 'PASS') return { base: endgameKey ? 1950 : 1600, read: endgameKey ? 900 : 680 };
+    return { base: endgameKey ? 2200 : 1950, read: 1050 };
+  }
+  if (match.previous === 'PLAY_CARDS') {
+    const bonus = menThreat ? 340 : endgameKey ? 240 : 0;
+    return { base: 1650 + hold + bonus, read: special || menThreat ? 1320 : 1120 };
+  }
+  return { base: 1180, read: 580 };
+}
+
+export function delay(match: Match, auto: boolean, speed: number, watchSpeed = 1, online = false) {
   const seat = actor(match.state);
   if (seat === null) return 0;
   const forced = isPublicForcedPass(match.state);
   if (!forced && seat === 0 && !auto) return 0;
-  const base = forced ? FORCED_PASS_HOLD_MS : botPauseMs(match.state, match.previous);
+  if (online) {
+    const base = forced ? FORCED_PASS_HOLD_MS : botPauseMs(match.state, match.previous);
+    if (match.state.seats[0].finishRank) return Math.round(base / watchSpeed);
+    if (speed <= 1) return Math.round(base / speed);
+    const read = forced || match.previous === 'PLAY_CARDS' ? 1200 : 600;
+    return Math.round(read + (base - read) / speed);
+  }
+  const { base, read } = soloTiming(match, forced);
   if (match.state.seats[0].finishRank) return Math.round(base / watchSpeed);
   if (speed <= 1) return Math.round(base / speed);
-  const read = forced || match.previous === 'PLAY_CARDS' ? 1200 : 600;
-  return Math.round(read + (base - read) / speed);
+  return Math.round(read + Math.max(0, base - read) / speed);
 }

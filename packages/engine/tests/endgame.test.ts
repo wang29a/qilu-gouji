@@ -1,6 +1,10 @@
+import { beginRollout } from '../src/phases/playing.js';
+import { burnDeals, hiddenDeals } from '../src/bot/endgame.js';
+import { unseenCards } from '../src/bot/memory.js';
+import { canSwingRound } from '../src/bot/partnership.js';
 import { expect, it } from 'vitest';
 import { PRESET_SHANDONG_BIESAN as rules, type Rank, type SeatIndex, type TributeRequirement } from '@gouji/shared';
-import { applyAction, chooseBotAction, createDeckForMode, createMatchState, type GameState } from '../src/index.js';
+import { projectStateForSeat, applyAction, chooseBotAction, createDeckForMode, createMatchState, type GameState } from '../src/index.js';
 
 const seats = ([0, 1, 2, 3, 4, 5] as const).map(seat => ({
   seat, playerId: String(seat), nickname: String(seat), isBot: true,
@@ -154,8 +158,46 @@ it('已有头科时，保留三 Q 和能贴对 A 的 2，避免给对头递四�
     }
     return next.settlement!.rankings.filter(p => p.team === 1).map(p => p.finishRank);
   }
-  expect(teamRanks(press)).toEqual([1,5,6]);
+  // The remaining long hand can now take a single with a big joker
+  // and run out in groups against two reserved threes. Still a loss.
+  expect(teamRanks(press)).toEqual([1,4,6]);
   expect(teamRanks(hold)).toEqual([1,2,3]);
+});
+
+it.each(['expert','master'] as const)('%s 用最后的大王抢到牌权，剩下三组都超过敌方可跟张数', level => {
+  const s = position([
+    ['BJ','10','10','10','10','4','3'], ['BJ','3'], [],
+    ['BJ','Q','Q','Q','J','J','J','8','8','8','7','7','7','3'], [], [],
+  ], [2,4,5], 0);
+  const led = applyAction(s,0,{type:'PLAY_CARDS',cardIds:s.seats[0].hand.filter(c=>c.rank==='10').map(c=>c.id)}).state;
+  const at = applyAction(led,1,{type:'PASS'}).state;
+  const move = chooseBotAction(at,3,level);
+  expect(move.type).toBe('PLAY_CARDS');
+  if (move.type !== 'PLAY_CARDS') throw Error('没有接住四张 10');
+  const ranks = at.seats[3].hand.filter(c => move.cardIds.includes(c.id)).map(c => c.rank);
+  expect(ranks).toContain('BJ');
+  expect(new Set(ranks).size).toBe(2);
+  let next=applyAction(at,3,move).state;
+  const lengths:number[]=[];
+  for(let i=0;i<20 && next.seats[3].finishRank===null;i++){
+    const actor=next.turnSubState.actor;
+    const action=chooseBotAction(next,actor,level);
+    if(actor!==3)expect(action.type).toBe('PASS');
+    else if(action.type==='PLAY_CARDS')lengths.push(action.cardIds.length);
+    next=applyAction(next,actor,action).state;
+  }
+  expect(lengths).toEqual([3,3,3,1]);
+  expect(next.seats[3].finishRank).toBe(4);
+});
+
+it.each(['expert','master'] as const)('%s 不用三个 2 抢联邦已经稳拿的三张', level=>{
+  const s=position([
+    [],[],['8','8','8','7','7','7','7','6','6','6','3'],['2','Q','3'],['2','2','2','3'],[],
+  ],[0,1,5],2);
+  const led=applyAction(s,2,{type:'PLAY_CARDS',cardIds:s.seats[2].hand.filter(c=>c.rank==='6').map(c=>c.id)}).state;
+  const turn=applyAction(led,3,{type:'PASS'}).state;
+  expect(chooseBotAction(turn,4,level)).toEqual({type:'PASS'});
+  expect(finish(applyAction(turn,4,{type:'PASS'}).state).seats[2].finishRank).toBe(4);
 });
 
 it('双人残局避开单 10，利用对手必须憋 3 连出双张，保住联邦胜局', () => {
@@ -174,6 +216,32 @@ it('联邦刚走完，不能把最后一张 3 白让给敌方接手', () => {
   expect(end.seats[0].wasMenedBy).toBeNull();
 });
 
+it('二打一，对手余一张单牌和底三，留大王闷住最后一手', () => {
+  let state = position([[], [], [], ['BJ','Q','Q','9','9','9','9','8','8','8','3'],
+    ['2','SJ','3'], ['K','3']], [1,0,2], 4);
+  state = applyAction(state, 4, { type: 'PLAY_CARDS', cardIds: [state.seats[4].hand[0]!.id] }).state;
+  state = applyAction(state, 5, { type: 'PASS' }).state;
+  const pass = chooseBotAction(state, 3, 'expert');
+  expect(pass).toEqual({ type: 'PASS' });
+  state = applyAction(state, 3, pass).state;
+  state = applyAction(state, 4, { type: 'PLAY_CARDS', cardIds: [state.seats[4].hand[0]!.id] }).state;
+  state = applyAction(state, 5, { type: 'PASS' }).state;
+  const cut = chooseBotAction(state, 3, 'expert');
+  expect(applyAction(state, 3, cut).state.seats[4].wasMenedBy).toBe(3);
+});
+
+it('联邦稳拿三张时仍可接走整组三张 Q，下一手对 K 贴 2 收尾', () => {
+  let state = position([['BJ','J','3'], [], ['2','K','K','Q','Q','Q','3'], [],
+    ['Q','Q','J','J','10','10','10','3'], ['SJ','A','3']], [1,3], 4);
+  state = applyAction(state, 4, { type: 'PLAY_CARDS',
+    cardIds: state.seats[4].hand.filter(c => c.rank === '10').map(c => c.id) }).state;
+  state = applyAction(state, 5, { type: 'PASS' }).state;
+  state = applyAction(state, 0, { type: 'PASS' }).state;
+  const take = chooseBotAction(state, 2, 'expert');
+  expect(take).toEqual({ type: 'PLAY_CARDS', cardIds: state.seats[2].hand.filter(c => c.rank === 'Q').map(c => c.id) });
+  expect(finish(applyAction(state, 2, take).state).seats[2].finishRank).toBe(3);
+});
+
 it('多人接风只在后面还有敌家能拦时保护牌权', () => {
   const s = position([['2','A','3'], ['9','3'], ['6','6','3'], [], ['3'], []], [3,5], 4);
   const wind = step(s);
@@ -181,6 +249,47 @@ it('多人接风只在后面还有敌家能拦时保护牌权', () => {
   if (wind.turnSubState.kind !== 'NORMAL_CLOCKWISE') throw Error('应进入顺时针跟牌');
   wind.turnSubState.queue = [2];
   expect(chooseBotAction(wind, 0, 'expert').type).toBe('PASS');
+});
+
+it('逐一核对六个名次的归属，包括先被闷出局的尾名', () => {
+  // Each bit in a complete mask assigns that place to one federation.
+  const places = [1,2,3,4,5,6];
+  const assignments = Array.from({length:64}, (_, n) => n)
+    .filter(mask => places.filter(r => mask & (1 << (r-1))).length === 3);
+  for (const full of assignments) for (let known=0; known<64; known++) {
+    const seats = places.map(r => ({
+      team: Number(!!(full & (1 << (r-1)))), finishRank: known & (1 << (r-1)) ? r : null,
+    }));
+    const winners = new Set(assignments.filter(mask => ((mask ^ full) & known) === 0).map(mask => {
+      const team = (r: number) => mask & (1 << (r-1));
+      return places.reduce((sum,r) => sum + (team(r) ? r : -r), 0) < 0;
+    }));
+    expect(canSwingRound(seats)).toBe(winners.size === 2);
+  }
+});
+
+it('争第五时才拆对 Q 拦敌方接风，胜负已定时保留整组', () => {
+  function wind(order:SeatIndex[]) {
+    const s = position([['3'], ['2','Q','Q','10','10','10','10','3'],
+      ['BJ','K','K','J','J','9','9','9','8','8','8','3'], [], [], []],order,0);
+    return applyAction(s,0,{type:'PLAY_CARDS',cardIds:[s.seats[0].hand[0]!.id]}).state;
+  }
+  const live = wind([4,5,3]);
+  const action = chooseBotAction(live,1,'expert');
+  expect(action).toEqual({type:'PLAY_CARDS',cardIds:[live.seats[1].hand[1]!.id]});
+  for (const level of ['beginner','regular'] as const) expect(chooseBotAction(live,1,level).type).toBe('PASS');
+  for (const order of [[5,3,4],[3,4,5]] as SeatIndex[][]) {
+    expect(chooseBotAction(wind(order),1,'expert').type).toBe('PASS');
+  }
+});
+
+it('后面还有联邦能拦接风时不抢拆，联邦只剩底三时自己拦', () => {
+  const s = position([['3'], ['2','Q','Q','10','10','10','10','3'],
+    ['K','K','9','9','9','3'], ['A','3'], [], []], [5,4],0);
+  const reply = applyAction(s,0,{type:'PLAY_CARDS',cardIds:[s.seats[0].hand[0]!.id]}).state;
+  expect(chooseBotAction(reply,1,'expert').type).toBe('PASS');
+  reply.seats[3].hand.shift();
+  expect(chooseBotAction(reply,1,'expert')).toEqual({type:'PLAY_CARDS',cardIds:[s.seats[1].hand[1]!.id]});
 });
 
 it('已有玩家被闷时，仍能从公开牌推断残局，使用最后一张大王接 K', () => {
@@ -270,6 +379,58 @@ it('多张贡必须逐张交最大牌，允许任选同点花色，按贡单顺�
   expect(submit(a!.id,king.id).seats[0].hand).toEqual([b]);
 });
 
+function facingEight(order: SeatIndex[] = [5,4,2,3], hidden: Rank[] = []) {
+  const s = position([['2','Q','Q','Q','Q','7','7','7','3'], ['BJ','8','8','8','8','3'],
+    hidden, [], [], []], order, 1);
+  return applyAction(s, 1, { type: 'PLAY_CARDS', cardIds: [s.seats[1].hand[1]!.id] }).state;
+}
+
+it('争第五时拆 Q 接单 8，胜负已定时高手仍留整组', () => {
+  const s = facingEight();
+  const before = structuredClone(s);
+  expect(chooseBotAction(s, 0, 'regular').type).toBe('PASS');
+  expect(chooseBotAction(facingEight([4,2,5,3]), 0, 'expert').type).toBe('PASS');
+  expect(finish(applyAction(s, 0, { type: 'PASS' }).state).settlement?.winningTeam).toBe(1);
+  for (const level of ['expert','master'] as const) {
+    const reply = applyAction(s, 0, chooseBotAction(s, 0, level)).state;
+    expect(reply.currentTrickLastPlay).toMatchObject({ seat: 0, baseRank: 'Q', totalCount: 1 });
+    expect(finish(reply).settlement?.winningTeam).toBe(0);
+  }
+  expect(s).toEqual(before);
+});
+
+it('高手只凭公开余牌救局，烧牌失败留下暗牌时放弃精算', () => {
+  const s = facingEight();
+  const reply = chooseBotAction(s, 0, 'expert');
+  expect(reply.type).toBe('PLAY_CARDS');
+  // Changing the hidden ranks alone must not affect the decision.
+  const masked = structuredClone(s);
+  for (const c of masked.seats[1].hand) Object.assign(c, { rank: '4', weight: 4 });
+  expect(chooseBotAction(masked, 0, 'expert')).toEqual(reply);
+  expect(chooseBotAction(facingEight([5,4,2,3], ['K']), 0, 'expert').type).toBe('PASS');
+});
+
+it('十八张牌的底三不占可拆组合，大师接单 J 保住第五', () => {
+  const s = position([[], [], [], ['SJ','A','A','Q','Q','9','9','8','8','8','8','8','7','7','7','7','7','3'],
+    ['2','Q','Q','Q','J','3'], []], [0,1,2,5], 4);
+  const table = applyAction(s, 4, { type: 'PLAY_CARDS', cardIds: [s.seats[4].hand[4]!.id] }).state;
+  expect(finish(applyAction(table, 3, { type: 'PASS' }).state).seats[3].finishRank).toBe(6);
+  const take = step(table);
+  expect(take.currentTrickLastPlay).toMatchObject({ seat: 3, baseRank: 'Q', totalCount: 1 });
+  expect(finish(take).seats[3].finishRank).toBe(5);
+});
+
+it('领牌保留一张 6 做后手，四张同出会丢掉联邦胜局', () => {
+  const s = position([[], [], [], ['BJ','Q','6','6','6','6','3'], ['2','10','10','10','3'], []], [1,0,2,5], 3);
+  const four = s.seats[3].hand.filter(c => c.rank === '6').map(c => c.id);
+  expect(finish(applyAction(s, 3, { type: 'PLAY_CARDS', cardIds: four }).state).settlement?.winningTeam).toBe(0);
+  for (const level of ['expert','master'] as const) {
+    const lead = applyAction(s, 3, chooseBotAction(s, 3, level)).state;
+    expect(lead.currentTrickLastPlay).toMatchObject({ baseRank: '6', totalCount: 3 });
+    expect(finish(lead).settlement?.winningTeam).toBe(1);
+  }
+});
+
 it('只剩三张 9 和一张 3 时，大师根据公开余牌决定留后手还是整组走', () => {
   const s = position([['9','9','9','3'], ['K','K','K','3'], ['Q','2','2','3'], ['Q','K','3'], [], []], [4,5], 0);
   const lead = chooseBotAction(s, 0, 'master');
@@ -291,7 +452,13 @@ it('三家乱缠时大师能替联邦盖住倒数第二手，避免敌家直接�
   const covered = step(next);
   expect(covered.currentTrickLastPlay?.seat).toBe(2);
   expect(covered.currentTrickLastPlay?.cards.map(c => c.rank)).toEqual(['9']);
-  expect(finish(covered).seats[0].wasMenedBy).toBeNull();
+  // The recap must not confirm a concealed three while play is live.
+  expect(projectStateForSeat(covered, 3).moment).toBeUndefined();
+  const result = finish(covered);
+  expect(result.seats[0].wasMenedBy).toBeNull();
+  expect(projectStateForSeat(result, 3).moment).toEqual({
+    kind: '护三', seat: 2, cards: covered.currentTrickLastPlay!.cards,
+  });
   const passed = applyAction(next, 2, { type: 'PASS' }).state;
   const queen = passed.seats[3].hand.find(c => c.rank === 'Q')!;
   expect(applyAction(passed, 3, { type: 'PLAY_CARDS', cardIds: [queen.id] }).state.seats[0].wasMenedBy).toBe(3);
@@ -416,4 +583,116 @@ it('敌家只余 9 和 3，比较打掉最后一张 2 和放过的名次代价',
   const cut = finish(applyAction(played, 1, claim).state);
   expect(pass.seats[3].finishRank).toBe(4);
   expect(cut.seats[3].finishRank).toBe(3);
+});
+
+it('残局小牌池按实体牌穷举分配，保留底三，不读取别家手牌和种子', () => {
+  const s = position([['6','3'], ['3','K'], ['3','K','Q'], [], [], []], [3,4,5], 0);
+  const enumerate = () => hiddenDeals(s, 0, unseenCards(s, 0), 5)!.map(d =>
+    d.seats.slice(1, 3).map(p => p.hand.map(c => c.rank)));
+  const hands = enumerate();
+  expect(hands).toHaveLength(3);
+  expect(hands.filter(([a]) => a!.includes('K'))).toHaveLength(2);
+  expect(hands.every(pair => pair.every(hand => hand.at(-1) === '3'))).toBe(true);
+  [s.seats[1].hand[1], s.seats[2].hand[2]] = [s.seats[2].hand[2]!, s.seats[1].hand[1]!];
+  s.seed++;
+  expect(enumerate()).toEqual(hands);
+  expect(hiddenDeals(s, 0, unseenCards(s, 0), 5, 3)).toEqual([]);
+  expect(hiddenDeals(s, 0, unseenCards(s, 0), 2)).toHaveLength(2);
+});
+
+it('问烧证据只筛完整的分法，不因暗牌和种子变化偷看答案', () => {
+  const s = position([['8','3'],['A','A','3'],[],[],[],['9','3']], [2,3,4], 0);
+  const pool = unseenCards(s,0);
+  expect(burnDeals(s,0,pool)).toBeUndefined();
+  s.burnHistory = { 1:{ shown:[],windows:[{ against:['K','K'],offset:0,offered:true,exempt:false }] } };
+  const show = () => burnDeals(s,0,pool)?.map(d=>d.seats[1].hand.map(c=>c.rank));
+  expect(show()).toEqual([['A','A','3']]);
+  const a=s.seats[1].hand, b=s.seats[5].hand;
+  [a[0],b[0]]=[b[0]!,a[0]!];
+  s.seed+=17;
+  expect(show()).toEqual([['A','A','3']]);
+  s.burnHistory[1]!.windows[0]!.offered=false;
+  // Either physical ace can share this seat with the nine.
+  expect(show()).toEqual([['A','9','3'],['A','9','3']]);
+  expect(hiddenDeals(s,0,pool,2,0,true)).toBeUndefined();
+  expect(hiddenDeals(s,0,pool,3,0,true)).toHaveLength(3);
+});
+
+it('超过分配预算或完整续打预算时，不能拿部分结果当穷举', () => {
+  const s=position([['8','3'],['A','A','3'],[],[],[],['5','6','7','8','9','10','3']], [2,3,4], 0);
+  s.burnHistory={1:{ shown:[],windows:[{ against:['K','K'],offset:0,offered:false,exempt:false }] }};
+  const pool=unseenCards(s,0);
+  expect(hiddenDeals(s,0,pool,96,0,true)).toHaveLength(28);
+  expect(burnDeals(s,0,pool)).toBeUndefined(); // 27 legal cases
+  s.burnHistory[1]!.windows[0]!.offered=true;
+  expect(burnDeals(s,0,pool)).toHaveLength(1);
+  const large=position([['8','3'],['A','A','A','A','3'],[],[],[],['5','6','7','8','9','10','3']], [2,3,4], 0);
+  large.burnHistory=s.burnHistory;
+  expect(hiddenDeals(large,0,unseenCards(large,0),96,0,true)).toBeUndefined();
+  expect(burnDeals(large,0,unseenCards(large,0))).toBeUndefined();
+});
+
+it('四家乱缠，联邦已有头科时用四张 9 接四张 6，争取三科', () => {
+  // Deal 969683799. Taking this four-wide trick prevents the rival
+  // with four tens and two kickers from keeping the lead unopposed.
+  const s = position([
+    ['2','8','8','8','7','7','7','3'], ['BJ','7','7','7','7','7','7','3'], [], [],
+    ['SJ','2','K','K','K','Q','Q','Q','9','9','9','9','3'],
+    ['SJ','2','10','10','10','10','6','6','6','6','3'],
+  ], [2,3], 5);
+  for (const p of s.seats) p.hasPlayedNonThree = true;
+  s.seats[5].openedPoint = false;
+  s.seats[5].forfeitedPoint = true;
+  const attack = applyAction(s, 5, { type: 'PLAY_CARDS',
+    cardIds: s.seats[5].hand.filter(c => c.rank === '6').map(c => c.id) }).state;
+  const pass = { type: 'PASS' } as const;
+  const reply = applyAction(applyAction(attack, 0, pass).state, 1, pass).state;
+  const action = chooseBotAction(reply, 4, 'master');
+  expect(action).toEqual({ type: 'PLAY_CARDS',
+    cardIds: s.seats[4].hand.filter(c => c.rank === '9').map(c => c.id) });
+  expect(finish(applyAction(reply, 4, pass).state).settlement?.winningTeam).toBe(1);
+  const end = finish(applyAction(reply, 4, action).state);
+  expect(end.seats[4].finishRank).toBe(3);
+  expect(end.settlement?.winningTeam).toBe(0);
+});
+
+it('整组补算只用公开信息，保留底三、未出的 4、各家余牌数和完整的未知牌池', () => {
+  const s = position([
+    ['J','3'], ['2','3'], ['7','7','4','3'], ['K','K','K','BJ','3'], [], [],
+  ], [4,5], 0);
+  const unknown = unseenCards(s, 0);
+  const ids = unknown.map(c => c.id).sort((a,b) => a-b);
+  const sample = () => hiddenDeals(s, 0, unseenCards(s, 0), 5, 3)!;
+  const ranks = () => sample().map(g => g.seats.map(p => p.hand.map(c => c.rank)));
+  const before = ranks();
+  expect(before).toHaveLength(3);
+  for (const deal of sample()) {
+    expect(deal.seats.map(p => p.hand.length)).toEqual([2,2,4,5,0,0]);
+    expect(deal.seats.slice(1).flatMap(p => p.hand.map(c => c.id)).sort((a,b) => a-b)).toEqual(ids);
+    expect(deal.seats[1].hand[0]!.weight).toBeGreaterThanOrEqual(15);
+    expect(deal.seats[2].hand.some(c => c.rank === '4')).toBe(true);
+    expect(deal.seats.slice(1,4).every(p => p.hand.at(-1)?.rank === '3')).toBe(true);
+  }
+  [s.seats[1].hand[0], s.seats[3].hand[0]] = [s.seats[3].hand[0]!, s.seats[1].hand[0]!];
+  s.seed++;
+  expect(ranks()).toEqual(before);
+});
+
+it('从同一手起算两条路线，推演不得修改原局或另一条路线', () => {
+  const s = position([['Q','3'], ['K','3'], ['7','3'], ['A','3'], [], []], [4,5], 0);
+  const play = { type: 'PLAY_CARDS' as const, cardIds: [s.seats[0].hand[0]!.id] };
+  const turn = applyAction(s, 0, play).state;
+  const snapshot = structuredClone(turn);
+  const take = beginRollout(turn);
+  const pass = beginRollout(turn);
+  const king = { type: 'PLAY_CARDS' as const, cardIds: [turn.seats[1].hand[0]!.id] };
+  const ref = applyAction(turn, 1, king);
+  expect(take.step(king)).toEqual(ref.events);
+  expect(take.state).toEqual(ref.state);
+  expect(take.state.seats[0].wasMenedBy).toBe(1);
+  expect(pass.state).toEqual(snapshot);
+  pass.step({ type: 'PASS' });
+  expect(pass.state.seats[0].wasMenedBy).toBeNull();
+  expect(take.state).toEqual(ref.state);
+  expect(turn).toEqual(snapshot);
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Table } from '../src/index.js';
+import { paperPanel } from '../src/panelTheme.js';
 import { fixtureSave } from './fixture.js';
 import { trickLayout } from '@gouji/table/tableLayout';
 
@@ -164,7 +165,7 @@ describe('桌面缩放和触控坐标一致', () => {
     tap('lacquer');
     const saved = tap('paperUI').save!;
     const c = client(1366, 768, false, saved);
-    expect(c.t.model).toMatchObject({ zoom: 150, lacquer: true, paperUI: true });
+    expect(c.t.model).toMatchObject({ zoom: 150, lacquer: true, paperUI: 'xuan' });
   });
   it('悬停只抬起目标牌，回到原位时没有额外的出牌、计时或存档操作', () => {
     const { t, send, tap } = client(1366, 768);
@@ -333,5 +334,125 @@ describe('Android 出牌归属和飞牌', () => {
     expect(start.ops.some((op) => op[5].startsWith('我 · '))).toBe(false);
     expect(plate.ops.some((op) => op[5] === '我 · 三张 Q')).toBe(true);
     expect(plate.ops.some((op) => op[5] === 'owner-arrow.png')).toBe(false);
+  });
+});
+
+describe('桌面和手机出牌人名牌随纸色统一', () => {
+  function saveWithPlay(opts: {
+    scene: number;
+    paperUI: 'scene' | 'xuan' | 'ink';
+    isGouji: boolean;
+    isBurn: boolean;
+  }) {
+    const parsed = JSON.parse(fixtureSave(false, opts.scene));
+    const last = parsed.match.state.currentTrickLastPlay;
+    last.isGouji = opts.isGouji;
+    last.isBurn = opts.isBurn;
+    if (parsed.match.state.turnSubState?.lastPlay) {
+      parsed.match.state.turnSubState.lastPlay.isGouji = opts.isGouji;
+      parsed.match.state.turnSubState.lastPlay.isBurn = opts.isBurn;
+    }
+    parsed.paperUI = opts.paperUI === 'ink' ? 'ink' : opts.paperUI === 'xuan';
+    parsed.motion = false;
+    return JSON.stringify(parsed);
+  }
+
+  it.each([
+    { label: '日景随景(亮)', scene: 0, paperUI: 'scene' as const, dark: false },
+    { label: '夜景手动素笺(亮)', scene: 1, paperUI: 'xuan' as const, dark: false },
+    { label: '夜景随景(夜)', scene: 1, paperUI: 'scene' as const, dark: true },
+    { label: '日景手动夜色(夜)', scene: 0, paperUI: 'ink' as const, dark: true },
+  ])('桌面名牌：$label 覆盖普通、够级、烧牌', ({ scene, paperUI, dark }) => {
+    for (const kind of [
+      { isGouji: false, isBurn: false, mark: '' },
+      { isGouji: true, isBurn: false, mark: '够' },
+      { isGouji: true, isBurn: true, mark: '烧' },
+    ]) {
+      const { t } = client(1200, 700, false, saveWithPlay({ scene, paperUI, ...kind }));
+      const { ops, trick } = t.board;
+      expect(trick).toBeDefined();
+      const plateStart = trick!.start + trick!.cards.length;
+      const plateOps = ops.slice(plateStart, plateStart + (kind.mark ? 7 : 5));
+      const bg = plateOps[0];
+      const who = plateOps[2];
+      const sep = plateOps[3];
+      const pat = plateOps[4];
+      expect(bg[0]).toBe(1);
+      expect(who[0]).toBe(2);
+      expect(sep[0]).toBe(0);
+      expect(pat[0]).toBe(2);
+      if (kind.isBurn) {
+        expect(bg[5]).toMatch(/^alert-plaque-\d+\.png$/);
+        expect(who[6]).toBe('FFF4D8');
+        expect(sep[5]).toBe('99F6D28C');
+        expect(pat[6]).toBe('F6D28C');
+        expect(plateOps[5][5]).toBe('F6D28C');
+        expect(plateOps[6][5]).toBe('烧');
+        expect(plateOps[6][6]).toBe('113835');
+      } else {
+        expect(bg[5]).toMatch(dark ? /^ink-plaque-\d+\.png$/ : /^paper-plaque-\d+\.png$/);
+        expect(who[6]).toBe(dark ? 'FFF4D8' : paperPanel.ink);
+        expect(sep[5]).toBe(dark ? '99F6D28C' : paperPanel.border);
+        expect(pat[6]).toBe(dark ? 'F6D28C' : paperPanel.accent);
+        if (kind.mark) {
+          expect(plateOps[5][5]).toBe('B83324');
+          expect(plateOps[6][5]).toBe('够');
+          expect(plateOps[6][6]).toBe('FFF4D8');
+        }
+      }
+    }
+  });
+
+  it.each([
+    { label: '日景随景(亮)', scene: 0, paperUI: 'scene' as const, dark: false },
+    { label: '夜景手动素笺(亮)', scene: 1, paperUI: 'xuan' as const, dark: false },
+    { label: '夜景随景(夜)', scene: 1, paperUI: 'scene' as const, dark: true },
+    { label: '日景手动夜色(夜)', scene: 0, paperUI: 'ink' as const, dark: true },
+  ])('手机牌下条：$label 覆盖普通、够级、烧牌与亮色箭头圆衬', ({ scene, paperUI, dark }) => {
+    for (const kind of [
+      { isGouji: false, isBurn: false, mark: '' },
+      { isGouji: true, isBurn: false, mark: '够' },
+      { isGouji: true, isBurn: true, mark: '烧' },
+    ]) {
+      const { t } = client(390, 844, true, saveWithPlay({ scene, paperUI, ...kind }));
+      const { ops, trick, ownerEnd } = t.board;
+      const plateOps = ops.slice(trick!.start + trick!.cards.length, ownerEnd);
+      const border = plateOps[1];
+      const fill = plateOps[2];
+      const sep = plateOps[4];
+      const label = plateOps[5];
+      expect(border[0]).toBe(0);
+      expect(fill[0]).toBe(0);
+      expect(sep[0]).toBe(0);
+      expect(label[0]).toBe(2);
+      const arrowIdx = plateOps.findIndex((o) => o[0] === 1 && o[5] === 'owner-arrow.png');
+      expect(arrowIdx).toBeGreaterThan(0);
+      const arrow = plateOps[arrowIdx];
+      if (kind.isBurn) {
+        expect(border[5]).toBe('F6D28C');
+        expect(fill[5]).toBe('A13C2E');
+        expect(sep[5]).toBe('99F6D28C');
+        expect(label[6]).toBe('FFF4D8');
+        expect(plateOps[arrowIdx - 1][5]).not.toBe('103F3B');
+      } else if (dark) {
+        expect(border[5]).toBe('F6D28C');
+        expect(fill[5]).toBe('103F3B');
+        expect(sep[5]).toBe('99F6D28C');
+        expect(label[6]).toBe('FFF4D8');
+        expect(plateOps[arrowIdx - 1][5]).not.toBe('103F3B');
+      } else {
+        expect(border[5]).toBe(paperPanel.border);
+        expect(fill[5]).toBe(paperPanel.base);
+        expect(sep[5]).toBe(paperPanel.border);
+        expect(label[6]).toBe(paperPanel.ink);
+        const backing = plateOps[arrowIdx - 1];
+        expect(backing).toEqual([0, arrow[1], arrow[2], arrow[3], arrow[4], '103F3B', 8]);
+      }
+      if (kind.mark) {
+        const markText = plateOps.find((o) => o[0] === 2 && o[5] === kind.mark)!;
+        expect(markText).toBeDefined();
+        expect(markText[6]).toBe(kind.isBurn ? '113835' : 'FFF4D8');
+      }
+    }
   });
 });

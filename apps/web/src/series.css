@@ -84,10 +84,8 @@
   }
   .report-title { padding-bottom:0; border:0; }
   .report-title h2 { font-size:17px; }
-  .report-body .scorecard,.report-ranks,.report-dues { margin:0; }
+  .report-body .scorecard,.report-ranks { margin:0; }
   .report-ranks { grid-area:1/2/3/3; }
-  .report-dues { grid-column:1/-1; }
-  .report-dues > div:last-child { gap:5px; }
   .report-actions { margin-top:12px; border-top:1px solid var(--color-slate-700); }
   .report-actions button:first-child { margin-right:auto; }
 }
@@ -97,7 +95,7 @@
   .report-body { gap:7px 12px; }
   .report-title > div > div { padding:6px; }
   .report-title h2 { font-size:15px; }
-  .report-body .scorecard,.report-dues { padding:7px; }
+  .report-body .scorecard { padding:7px; }
   .scorecard > div,.scorecard span,.scorecard small { font-size:11px; }
   .report-body .score-teams { margin-block:6px; flex-direction:column; gap:3px; }
   .report-body .score-teams > div { width:100%; justify-content:space-between; }
@@ -110,7 +108,6 @@
   .report-title { padding-bottom:8px; }
   .report-title > div > div { padding:7px; }
   .round-report { padding:12px; }
-  .report-body .scorecard,.report-ranks,.report-dues { margin-top:8px; }
-  .report-dues { padding:8px; }
+  .report-body .scorecard,.report-ranks { margin-top:8px; }
   .report-actions { padding-top:10px; }
 }

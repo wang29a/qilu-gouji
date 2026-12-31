@@ -1,12 +1,12 @@
 import { Coach, useCoach } from '../Replay/Coach.js';
 import { Dialog } from '../Dialog.js';
 import { useEffect, useState } from 'react';
-import { personalRecord, type ReplayView } from '@gouji/shared';
+import { personalRecord, type ReplayView, type RoundMoment } from '@gouji/shared';
 import { useGameStore } from '../../store/useGameStore.js';
 import { keyMoment, myKeyDecision } from '../Replay/review.js';
 import { ReplayDialog } from '../Replay/ReplayDialog.js';
 
-export function useRoundReview(match: string, ended: boolean) {
+export function useRoundReview(match: string, ended: boolean, shown?: RoundMoment) {
   const token = useGameStore(s => s.token);
   const [game, setGame] = useState<ReplayView>();
   const [open, setOpen] = useState<{ match: string; index: number; practice?: number; backLabel?: string }>();
@@ -27,8 +27,9 @@ export function useRoundReview(match: string, ended: boolean) {
   const current = game?.summary.matchId === match ? game : undefined;
   const coach = useCoach(current,true);
   const [coaching,setCoaching] = useState<string>();
-  const moment = current && keyMoment(current);
-  const decision = current && moment ? myKeyDecision(current, moment) : undefined;
+  const moment = current && keyMoment(current, shown);
+  // Keep the independent manual decision when the featured trick was all AI.
+  const decision = current && moment ? myKeyDecision(current, moment) ?? (shown && myKeyDecision(current)) : undefined;
   const badges = current ? personalRecord(current, current.viewer)?.badges ?? [] : [];
   return {
     show: (index = 0) => setOpen({ match, index }),

@@ -10,7 +10,12 @@ const travelMs = 460;
 const landMs = 240;
 const sweepMs = 940;
 
-export function OpeningDeal() {
+export function OpeningDeal({ matchId }: { matchId: string }) {
+  const active = useGameStore(s => s.preferences.openingDeal && s.dealMatchId === matchId);
+  return active ? <DealAnimation key={matchId} /> : null;
+}
+
+function DealAnimation() {
   const layer = useRef<HTMLDivElement>(null);
   const [done, setDone] = useState(false);
 

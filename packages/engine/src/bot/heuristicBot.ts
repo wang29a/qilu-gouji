@@ -4,34 +4,50 @@ import {
   type BotStyle,
   type Card,
   type GameAction,
+  type PlayerTableView,
   type RuleConfig,
   type SeatIndex,
 } from '@gouji/shared';
 import { groupHandByRank, findBeatingPlays, findLeadPlays, parsePlay, passesPostPlayChecks } from '../pattern.js';
-import type { GameState } from '../state.js';
+import { getClockwiseActiveSeatsAfter, type GameState } from '../state.js';
 import { canForfeitPoint, canOpenPoint, duelLength, hasOpeningGroup, isFourLocked, isPureGouji } from '../gouji.js';
 import { returnableCards, tributePayment } from '../phases/tribute.js';
 import { BOT_SKILLS, type BotSkills } from './skills.js';
-import { behindOnPoints, changeWidth, needsOpening, styleLead, supportLead } from './partnership.js';
+import { behindOnPoints, canSwingRound, changeWidth, needsOpening, openingChances, styleLead, supportLead } from './partnership.js';
 import { isSafe } from './memory.js';
-import { finishLine } from './finish.js';
+import { finishLine, keepProtectedGroup } from './finish.js';
+import { solveDuel } from './duel.js';
 import { planEndgame } from './endgame.js';
 import { chooseReply } from './reply.js';
 
 // One display interval for the whole chain of publicly forced passes.
 export const FORCED_PASS_HOLD_MS = 1700;
 
+// Active seat order stays fixed until someone plays again. Old pass
+// labels can survive a change of leader within this trick.
+export function successivePasses(state: GameState | PlayerTableView) {
+  const sub = state.turnSubState;
+  if (sub.kind !== 'NORMAL_CLOCKWISE' || sub.actor == null) return 0;
+  const last = 'currentTrick' in state ? state.currentTrick.lastPlay : state.currentTrickLastPlay;
+  if (!last) return 0;
+  return Math.max(0, getClockwiseActiveSeatsAfter(state, last.seat).indexOf(sub.actor));
+}
+
 /** Allow time to read the table without revealing anything about the bot's next move. */
 export function botPauseMs(state: GameState, previousAction?: GameAction['type']): number {
   if (state.phase !== 'PLAYING') return 1400;
   const { kind } = state.turnSubState;
   if (kind === 'LEAD') return 2300;
+  const last = state.currentTrickLastPlay;
+  const previous = state.currentTrickHistory.at(-2);
+  const highlight = previousAction === 'PLAY_CARDS' && last && (last.isBurn ||
+    state.seats[last.seat].finishRank === 1 || (previous && state.seats[previous.seat].wasMenedBy === last.seat));
+  const hold = highlight ? 450 : 0;
   if (kind === 'GOUJI_OPPONENT') {
-    return duelLength(state.currentTrickHistory) > 1 ? 2600 : 3100;
+    return (duelLength(state.currentTrickHistory) > 1 ? 2600 : 3100) + hold;
   }
-  // After a pass the table hasn't changed. Keep full thinking time for burns.
-  if (kind === 'NORMAL_CLOCKWISE' && previousAction === 'PASS') return 1000;
-  return previousAction === 'PASS' || previousAction === 'YIELD_TO_TEAM' ? 1300 : 2100;
+  if (kind === 'NORMAL_CLOCKWISE' && previousAction === 'PASS') return successivePasses(state) > 1 ? 780 : 1000;
+  return previousAction === 'PASS' || previousAction === 'YIELD_TO_TEAM' ? 1300 : 2100 + hold;
 }
 
 /**
@@ -47,14 +63,21 @@ export function chooseBotAction(state: GameState, seat: SeatIndex, level: BotLev
 export function chooseWithSkills(state: GameState, seat: SeatIndex, skills: BotSkills, style?: BotStyle): GameAction {
   const replies: Card[][] | undefined = skills.lookAhead ? [] : undefined;
   const action = chooseTacticalAction(state, seat, skills, replies, style);
-  if (!replies || state.phase !== 'PLAYING') return action;
+  if (state.phase !== 'PLAYING') return action;
+  if (!replies) {
+    if (skills.guardFinish && state.luanChanActive && state.finishOrder.length === 4 && canSwingRound(state.seats)) {
+      const rival = state.seats.find(p => p.finishRank === null && p.team !== state.seats[seat].team);
+      if (rival) return solveDuel(state, seat, rival.seat, action, 'round') ?? action;
+    }
+    return action;
+  }
   const policy = skills.raceForFirst && skills.teamPoints === BOT_SKILLS.expert.teamPoints ? BOT_SKILLS.expert :
     { ...BOT_SKILLS.expert, raceForFirst: skills.raceForFirst, teamPoints: skills.teamPoints };
   return planEndgame(state, seat, action, replies, skills.teamEndgame,
     (s, actor) => chooseTacticalAction(s, actor, policy));
 }
 
-function chooseTacticalAction(state: GameState, seat: SeatIndex, skills: BotSkills, replies?: Card[][], style?: BotStyle): GameAction {
+export function chooseTacticalAction(state: GameState, seat: SeatIndex, skills: BotSkills, replies?: Card[][], style?: BotStyle): GameAction {
   const player = state.seats[seat];
   const rules: RuleConfig = state.rules;
 
@@ -147,7 +170,8 @@ function chooseTacticalAction(state: GameState, seat: SeatIndex, skills: BotSkil
       const prepareBurn = style === 'burn' && skills.planBurn && rules.shaoPai.enabled &&
         player.hand.some(c => c.rank === 'BJ') && player.hand.some(c => c.rank === 'SJ');
       const catchUp = (behind || (style && (!skills.teamwork || player.hand.length < 16) && behindOnPoints(state, seat))) && needsOpening(state, seat);
-      if ((firstTrick || early) && !press && !prepareBurn && !catchUp) {
+      const chances = skills.teamwork && early && !firstTrick ? openingChances(state, seat, candidates) : [];
+      if ((firstTrick || early) && !press && !prepareBurn && !catchUp && !chances.length) {
         const small = candidates.find(cards => cards[0]!.weight < (firstTrick ? 15 : 10) &&
           !parsePlay(cards, rules)!.isGouji);
         if (small) {
@@ -157,7 +181,7 @@ function chooseTacticalAction(state: GameState, seat: SeatIndex, skills: BotSkil
         }
       }
       // Beginners lead long natural groups but keep top pairs for later.
-      const openings = candidates.filter(cards =>
+      const openings = chances.length ? chances : candidates.filter(cards =>
         (skills.seekPoint || cards.length >= 3) && isPureGouji(parsePlay(cards, rules)!));
       // More cards and higher ranks both narrow the opponent's replies.
       const strength = (cards: Card[]) => cards[0]!.weight + 2 * cards.length;
@@ -178,6 +202,10 @@ function chooseTacticalAction(state: GameState, seat: SeatIndex, skills: BotSkil
       if (feed) return { type: 'PLAY_CARDS', cardIds: feed.map(c => c.id) };
     }
 
+    if (skills.guardFinish && !sub.mustHangJoker) {
+      const lead = keepProtectedGroup(state, seat, candidates);
+      if (lead) return { type: 'PLAY_CARDS', cardIds: lead.map(c => c.id) };
+    }
     if (!sub.mustHangJoker) {
       const preference = styleLead(state, seat, candidates, style);
       if (preference) return { type: 'PLAY_CARDS', cardIds: preference.map(c => c.id) };

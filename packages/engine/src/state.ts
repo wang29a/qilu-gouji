@@ -4,13 +4,16 @@ import type {
   MatchPhase,
   PlayerFinishRank,
   Rank,
+  RoundMoment,
   RoundSettlement,
   RuleConfig,
   SeatIndex,
   TeamIndex,
   TributeExchangeRecord,
   TributeRequirement,
+  TrickPlayView,
 } from '@gouji/shared';
+import type { BurnHistory } from './burnHistory.js';
 
 export interface PlayerSeatState {
   seat: SeatIndex;
@@ -36,14 +39,7 @@ export interface PlayerSeatState {
   lastPlayedCards: Card[];
 }
 
-export interface TrickPlay {
-  seat: SeatIndex;
-  cards: Card[];
-  baseRank: Rank | null;
-  totalCount: number;
-  isGouji: boolean;
-  isBurn: boolean;
-}
+export type TrickPlay = TrickPlayView;
 
 export type TurnSubState =
   | { kind: 'LEAD'; actor: SeatIndex; mustHangJoker: boolean; mustPlayFour?: boolean }
@@ -84,14 +80,20 @@ export interface GameState {
   turnSubState: TurnSubState;
   currentTrickLeader: SeatIndex | null;
   currentTrickLastPlay: TrickPlay | null;
+  previousTrick?: TrickPlay[];
+  moment?: RoundMoment;
   currentTrickHistory: TrickPlay[];
   uncontestedBurn?: TrickPlay;
   /** Counts only face-up plays, retained after each trick is cleared. */
   playedRanks: Partial<Record<Rank, number>>;
+  /** Optional public evidence for offline policy comparisons. */
+  burnHistory?: BurnHistory;
   /** Public evidence by trick, including the one in progress. */
   recentTricks: { count: number; played: SeatIndex[]; passedLow: SeatIndex[] }[];
   playedFourSeats: SeatIndex[];
   buyThreeRecords: BuyThreeRecord[];
+  antiTribute?: SeatIndex[];
+  tributeShortfall?: number;
   pendingTributes: PendingTributeState[];
   tributeRecords: TributeExchangeRecord[];
   settlement: RoundSettlement | null;
@@ -134,7 +136,7 @@ export function reachesLuanChan(state: PublicRanks & Pick<GameState, 'rules'>, f
   return trigger > 0 && getActiveSeats(state).length - Number(finishing) <= trigger;
 }
 
-export function getClockwiseActiveSeatsAfter(state: GameState, fromSeat: SeatIndex): SeatIndex[] {
+export function getClockwiseActiveSeatsAfter(state: PublicRanks, fromSeat: SeatIndex): SeatIndex[] {
   const result: SeatIndex[] = [];
   let curr = nextSeatClockwise(fromSeat);
   for (let i = 0; i < 5; i++) {

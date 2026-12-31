@@ -95,12 +95,22 @@ export function projectStateForSeat(
           ? sub.attacker
           : null,
     },
+    ...(state.previousTrick && { previousTrick: state.previousTrick }),
+    ...(state.settlement && state.moment && { moment: state.moment }),
     currentTrick: {
       leader: state.currentTrickLeader,
       lastPlay: state.currentTrickLastPlay,
       ...(state.uncontestedBurn && { uncontestedBurn: state.uncontestedBurn }),
-      history: state.currentTrickHistory,
+      // Keep replies separate. Clients use a change to history as a play
+      // signal, and a pass must never replay a flight or a voice line.
+      history: state.currentTrickHistory.map(({replies: _replies,...play})=>play),
+      ...(state.currentTrickHistory.some(p=>p.replies?.length) && {
+        repliesByPlay: state.currentTrickHistory.map(p=>
+          (p.replies??[]).map(({seat,kind})=>({seat,kind}))),
+      }),
     },
+    ...(state.antiTribute && { antiTribute: [...state.antiTribute] }),
+    ...(state.tributeShortfall && { tributeShortfall: state.tributeShortfall }),
     pendingTributes: state.pendingTributes.map((t) => ({
       fromSeat: t.fromSeat,
       toSeat: t.toSeat,

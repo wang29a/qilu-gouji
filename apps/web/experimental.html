@@ -17,7 +17,9 @@
           d.scene = scene;
           d.theme = day ? 'day' : 'night';
           d.surface = localStorage.getItem('gouji_surface') === 'lacquer' ? 'lacquer' : 'water';
-          d.paper = localStorage.getItem('gouji_paper') === 'scene' ? 'scene' : 'xuan';
+          var paper = localStorage.getItem('gouji_paper');
+          d.paper = paper === 'scene' || paper === 'ink' ? paper : 'xuan';
+          d.paperTone = d.paper === 'scene' ? (day ? 'xuan' : 'ink') : d.paper;
           d.simple = String(localStorage.getItem('gouji_simple') === '1');
           d.edition = 'renew';
           var m = document.querySelector('meta[name="theme-color"]');

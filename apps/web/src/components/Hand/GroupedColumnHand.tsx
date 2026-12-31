@@ -1,3 +1,4 @@
+import { selectionIssue } from '@gouji/table/decision';
 import { canForfeitPoint, isTributeRank } from '@gouji/engine';
 import { RANK_DISPLAY, type Card, type PlayerTableView } from '@gouji/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -12,8 +13,11 @@ const portraitQuery = '(orientation: portrait) and (max-width: 760px)';
 
 export function GroupedColumnHand({ view, large = false }: { view: PlayerTableView; large?: boolean }) {
   const { myHand: hand, rules } = view;
-  const { actionState, selectedCardIds, toggleCardSelection, setSelectedCardIds, clearSelection } =
-    useGameStore();
+  const actionState = useGameStore(s => s.actionState);
+  const selectedCardIds = useGameStore(s => s.selectedCardIds);
+  const toggleCardSelection = useGameStore(s => s.toggleCardSelection);
+  const setSelectedCardIds = useGameStore(s => s.setSelectedCardIds);
+  const clearSelection = useGameStore(s => s.clearSelection);
 
   const opening = view.turnSubState.actor === view.viewerSeat && view.turnSubState.mustPlayFour;
   const mayForfeit = canForfeitPoint(view, view.viewerSeat);
@@ -225,7 +229,7 @@ export function GroupedColumnHand({ view, large = false }: { view: PlayerTableVi
   const { rows, rackStyle } = arrangeHand(columns, hand.length, portrait, large);
 
   return (
-    <div className="hand-panel flex flex-col gap-2" inert={actionState !== 'ready' || view.soloPause?.paused}>
+    <div className="hand-panel flex flex-col gap-2" data-invalid={!!selectionIssue(view, selected)} inert={actionState !== 'ready' || view.soloPause?.paused}>
       <div className="hand-toolbar flex items-center justify-between px-2 text-xs text-slate-300">
         <div className="mr-2 flex min-w-0 items-center gap-2">
           {large && <span className="rack-count">手牌 <b>{hand.length}</b> 张</span>}

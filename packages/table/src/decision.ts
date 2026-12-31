@@ -74,6 +74,12 @@ export function returnCountFor(view: PlayerTableView) {
     t.toSeat === view.viewerSeat ? n + t.count - t.returnedCount : n, 0);
 }
 
+// Returning the same cards in a different order may pay different people.
+export function sameSelection(view: PlayerTableView, current: readonly number[], next: readonly number[]) {
+  return current.length===next.length && next.every((id,i)=>
+    view.phase==='RETURNING_TRIB'?current[i]===id:current.includes(id));
+}
+
 // Keyboard and touch must cycle through the same legal candidates.
 export function hintCards(view: PlayerTableView, selected: Card[], plays?: Card[][]) {
   if (view.allowedActions.includes('SUBMIT_TRIBUTE')) return suggestedTribute(view);

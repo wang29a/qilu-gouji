@@ -6,8 +6,10 @@ import { ActionBar } from '../src/components/ActionBar/ActionBar.js';
 import { analyzeMasterDecision } from '../src/components/Replay/advisor.js';
 import { RulesPage } from '../src/components/Rules/RulesPage.js';
 
-const store = { selectedCardIds: [] as number[] };
-vi.mock('../src/store/useGameStore.js', () => ({ useGameStore: () => store }));
+const store = { selectedCardIds: [] as number[], connected: true, actionState: 'ready' };
+vi.mock('../src/store/useGameStore.js', () => ({
+  useGameStore: (select?: (state: typeof store) => unknown) => select ? select(store) : store,
+}));
 const seats = ([0,1,2,3,4,5] as const).map(seat => ({
   seat, nickname: String(seat), playerId: String(seat), isBot: seat !== 0,
 })) as Parameters<typeof createMatchState>[0]['seats'];

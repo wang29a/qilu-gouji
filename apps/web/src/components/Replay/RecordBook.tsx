@@ -10,7 +10,8 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
 import { Avatar } from '../Avatar.js';
 import { readSolvedPuzzles } from './daily.js';
-import { practices } from './practice.js';
+import type { SavedTrial } from '@gouji/table/savedTrial';
+import { practices, practiceGroups } from './practice.js';
 import {
   ACHIEVEMENT_SEAL_GLYPHS,
   careerStats,
@@ -30,7 +31,7 @@ import {
 } from './career.js';
 import './career.css';
 
-type Open = (id: string) => void;
+type Open = (id: string, saved?:SavedTrial) => void;
 type Rank = PersonalRecord['rank'];
 const tabs = ['总览', '成就', '对局', '本机练习'] as const;
 
@@ -393,7 +394,7 @@ export default function RecordBook({ open, hidden }: { open: Open; hidden: boole
   const allGames = rows ?? [];
   const games = selectGames(allGames, filters, limit);
   const solvedPuzzles = readSolvedPuzzles(player).size;
-  const saved = player ? practices(player) : [];
+  const saved = player && !hidden && tab==='本机练习' ? practiceGroups(practices(player)) : [];
   const active = Object.values(filters).filter(Boolean).length;
   const list = rank ? games.filter((g) => g.rank === rank) : games;
 
@@ -442,14 +443,19 @@ export default function RecordBook({ open, hidden }: { open: Open; hidden: boole
       </div>
       {tab === '本机练习' ? (
         <>
-          <small>保留最近 50 次重打</small>
           {!saved.length && <p>在已完局的新牌谱中选择「换一手」开始练习。</p>}
-          {saved.map((r) => (
-            <button className="record-row" key={r.id} onClick={() => open(r.matchId)}>
-              <b>
-                {r.won ? '胜' : '负'} · 净贡 {r.net}
-              </b>{' '}
-              第 {r.step} 步重打 <small>{new Date(r.at).toLocaleString('zh-CN')}</small>
+          {saved.map(({row:r,count}) => (
+            <button className="record-row trial-row" key={r.id} onClick={() => open(r.matchId,r.saved)}>
+              <b data-won={r.won}>{r.won ? '胜' : '负'}</b>
+              <span>
+                <strong>{typeof r.label==='string' ? r.label : r.saved ? '重打对照' : '原局'}</strong>
+                <small>第 {r.step} 步 · 净贡 {signed(r.net)}{count>1 && ' · '+count+' 次'}</small>
+              </span>
+              <span className="trial-link">
+                {r.saved?'看对照':'看原局'}
+                <small>{new Date(r.at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}</small>
+              </span>
+              <ChevronRight size={15} aria-hidden="true"/>
             </button>
           ))}
         </>

@@ -286,7 +286,7 @@ wss.on('connection', (ws) => {
         case 'game:set_paused': {
           const room = roomManager.getPlayerRoom(identity.playerId);
           if (!room) throw new Error('不在房间中');
-          room.setPaused(identity.playerId, msg.matchId, msg.paused);
+          room.setPaused(identity.playerId, msg.matchId, msg.paused, msg.peek);
           break;
         }
 

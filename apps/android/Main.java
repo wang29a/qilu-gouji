@@ -31,10 +31,14 @@ public final class Main extends Activity {
     private boolean initialized;
     private float musicGain=1;
     private int fps=60;
-    private long lastAnimation;
+    private long lastAnimation, lastHaptic;
     private Board board;
-    private AtomicFile storage;
-    private AudioTrack player;
+    private AtomicFile storage, backup, hand;
+    // Engine queue only. Never rotate an unreadable primary over the last
+    // accepted checkpoint, including when the user chooses 恢复备份.
+    private byte[] accepted;
+    private final AudioTrack[] players=new AudioTrack[4];
+    private final long[] playingUntil=new long[players.length];
     private MediaPlayer music;
     private String currentSong="";
     private final Runnable restoreMusic=()->volume(.16f);
@@ -79,6 +83,8 @@ public final class Main extends Activity {
             window.setNavigationBarContrastEnforced(false);
         }
         storage=new AtomicFile(new File(getFilesDir(),"solo.json"));
+        backup=new AtomicFile(new File(getFilesDir(),"solo.bak"));
+        hand=new AtomicFile(new File(getFilesDir(),"solo.hand"));
         board=new Board();
         board.setOnApplyWindowInsetsListener((v,insets)->{
             // Only controls are inset. Revealing the transient system bars must
@@ -119,7 +125,31 @@ public final class Main extends Activity {
         if(focused) immersive();
     }
 
+    private static String read(AtomicFile file) {
+        try {
+            String raw=new String(file.readFully(),StandardCharsets.UTF_8);
+            return raw.trim().isEmpty()?"invalid":raw;
+        } catch(FileNotFoundException e) {
+            return file.getBaseFile().exists()?"invalid":"";
+        } catch(IOException e) {
+            return "invalid";
+        }
+    }
+    private static void write(AtomicFile file,byte[] data) throws IOException {
+        FileOutputStream stream=file.startWrite();
+        try {
+            stream.write(data);
+            file.finishWrite(stream);
+        } catch(IOException e) {
+            file.failWrite(stream);
+            throw e;
+        }
+    }
+
     private void send(String type, float x, float y) {
+        send(type,x,y,null);
+    }
+    private void send(String type, float x, float y, float[] history) {
         int w=board.getWidth()-board.getPaddingLeft()-board.getPaddingRight();
         int h=board.getHeight()-board.getPaddingTop()-board.getPaddingBottom();
         if(w<=0 || h<=0 || destroyed || (!board.ready && !type.equals("suspend"))) return;
@@ -137,27 +167,42 @@ public final class Main extends Activity {
                         for(int n;(n=in.read(buf))!=-1;) out.write(buf,0,n);
                         script=out.toString("UTF-8");
                     }
-                    try { raw=new String(storage.readFully(), StandardCharsets.UTF_8); }
-                    catch(FileNotFoundException firstRun) { /* New installation. */ }
+                    raw=read(storage);
+                    if(raw.isEmpty() && !read(backup).isEmpty())raw="invalid";
                 }
                 JSONArray args=new JSONArray().put(initialized?type:"load").put(w).put(h).put(x).put(y)
                     .put(raw).put(edges).put(SystemClock.uptimeMillis()).put(density).put(true);
-                JSONObject frame=new JSONObject(step(script,args.toString(),left,top));
+                if(history!=null)args.put(new JSONArray(history));
+                if(!initialized && !raw.isEmpty() && hand.getBaseFile().length()<=8192)
+                    args.put(11,read(hand));
+                JSONObject result=new JSONObject(step(script,args.toString(),left,top));
+                if(!initialized && result.optBoolean("damaged")) {
+                    String previous=read(backup);
+                    if(!previous.isEmpty()) {
+                        args.put(0,"backup").put(5,previous);
+                        result=new JSONObject(step(null,args.toString(),left,top));
+                    }
+                } else if(!initialized && !raw.isEmpty()) {
+                    accepted=raw.getBytes(StandardCharsets.UTF_8);
+                }
+                final JSONObject frame=result;
                 initialized=true;
                 if(frame.optBoolean("idleNetwork")){ui.post(()->schedulePoll(true));return;}
                 if(frame.optBoolean("unchangedDrag"))return;
-                if(frame.has("save")) {
-                    FileOutputStream stream=null;
-                    try {
-                        stream=storage.startWrite();
-                        stream.write(frame.getString("save").getBytes(StandardCharsets.UTF_8));
-                        storage.finishWrite(stream);
-                    } catch(IOException e) {
-                        if(stream!=null) storage.failWrite(stream);
-                        ui.post(()->send("saveError",0,0));
+                try {
+                    if(frame.has("save")) {
+                        byte[] data=frame.getString("save").getBytes(StandardCharsets.UTF_8);
+                        if(accepted!=null)write(backup,accepted);
+                        write(storage,data);
+                        accepted=data;
+                        hand.delete();
+                    } else if(frame.has("handDraft")) {
+                        write(hand,frame.getString("handDraft").getBytes(StandardCharsets.UTF_8));
                     }
+                } catch(IOException e) {
+                    ui.post(()->send("saveError",0,0));
                 }
-                short[] samples=mix(frame.optJSONArray("mix"));
+                short[][] samples=mixTracks(frame.optJSONArray("audioTracks"));
                 ui.post(()->showFrame(frame,layout,samples));
             } catch(Exception e) {
                 android.util.Log.e("Qilu","Local engine",e);
@@ -167,8 +212,16 @@ public final class Main extends Activity {
     }
     // Compose the browser's timed slices on the serial engine queue. Loading
     // or decoding a sound must never delay a tap on the UI thread.
+    private short[][] mixTracks(JSONArray changes) {
+        if(changes==null)return null;
+        short[][] tracks=new short[players.length][];
+        for(int i=0;i<tracks.length;i++){
+            JSONArray parts=changes.optJSONArray(i);
+            if(parts!=null)tracks[i]=mix(parts);
+        }
+        return tracks;
+    }
     private short[] mix(JSONArray parts) {
-        if(parts==null||parts.length()==0) return null;
         try {
             short[] samples=new short[0];
             for(int i=0;i<parts.length();i++){
@@ -195,7 +248,7 @@ public final class Main extends Activity {
         } catch(IOException|JSONException|RuntimeException e) {android.util.Log.w("Qilu","Mix",e);return null;}
     }
 
-    private void showFrame(JSONObject frame,int layout,short[] samples) {
+    private void showFrame(JSONObject frame,int layout,short[][] samples) {
         if(destroyed) return;
         if(frame.optBoolean("requestExit")) {finish();return;}
         if(layout!=board.revision) return;
@@ -212,6 +265,10 @@ public final class Main extends Activity {
             board.postOnAnimationDelayed(drawNext,delay);
         }
         if(render||sleeping)return;
+        if(frame.optBoolean("haptic") && SystemClock.uptimeMillis()-lastHaptic>=36) {
+            lastHaptic=SystemClock.uptimeMillis();
+            board.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+        }
         String next=frame.optString("turn");
         int ms=frame.optInt("after");
         if(!turn.equals(next)||ms==0) {ui.removeCallbacks(tick); ticking=false;}
@@ -232,20 +289,42 @@ public final class Main extends Activity {
                     currentSong=song;
                 }
             }
-            if(samples!=null&&samples.length>0){
-                if(player!=null)player.release();
-                player=new AudioTrack.Builder()
-                    .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build())
-                    .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                    .setBufferSizeInBytes(samples.length*2).setTransferMode(AudioTrack.MODE_STATIC).build();
-                player.write(samples,0,samples.length);
-                player.play();
-                volume(.064f);
-                ui.removeCallbacks(restoreMusic);
-                ui.postDelayed(restoreMusic,samples.length/24+90);
-            }
+            if(samples!=null)playTracks(samples);
         } catch(IOException|RuntimeException e){android.util.Log.w("Qilu","Audio",e);}
+    }
+    private void releaseTrack(int i){
+        if(players[i]!=null)players[i].release();
+        players[i]=null;
+        playingUntil[i]=0;
+    }
+    private void playTracks(short[][] changes){
+        long until=0;
+        for(int i=0;i<changes.length;i++){
+            short[] pcm=changes[i];
+            if(pcm!=null){
+                releaseTrack(i);
+                if(pcm.length==0)continue;
+                try {
+                    players[i]=new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build())
+                        .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setBufferSizeInBytes(pcm.length*2).setTransferMode(AudioTrack.MODE_STATIC).build();
+                    if(players[i].write(pcm,0,pcm.length)!=pcm.length)throw new IllegalStateException("Short audio write");
+                    players[i].play();
+                    playingUntil[i]=SystemClock.uptimeMillis()+pcm.length/24;
+                } catch(RuntimeException e) {
+                    releaseTrack(i);
+                    android.util.Log.w("Qilu","Audio track "+i,e);
+                }
+            }
+            until=Math.max(until,playingUntil[i]);
+        }
+        ui.removeCallbacks(restoreMusic);
+        if(until>SystemClock.uptimeMillis()){
+            volume(.064f);
+            ui.postAtTime(restoreMusic,until+90);
+        }else volume(.16f);
     }
     private void volume(float v){if(music!=null)music.setVolume(v*musicGain,v*musicGain);}
     private void stopMusic(){
@@ -255,10 +334,15 @@ public final class Main extends Activity {
     }
     private void silence(){
         stopMusic();
-        if(player!=null){player.release();player=null;}
+        for(int i=0;i<players.length;i++)releaseTrack(i);
     }
     @Override protected void onPause() {
         sleeping=true;
+        // A completed frame may still be waiting in the UI queue. It must
+        // not play its voice or schedule its tick after a rapid resume.
+        board.revision++;
+        board.pointer=MotionEvent.INVALID_POINTER_ID;
+        painting=false;
         schedulePoll(false);
         board.removeCallbacks(drawNext);
         ui.removeCallbacks(tick); ticking=false;
@@ -330,6 +414,7 @@ public final class Main extends Activity {
     }
     private final class Board extends SurfaceView implements SurfaceHolder.Callback {
         int revision;
+        private int pointer=MotionEvent.INVALID_POINTER_ID;
         boolean ready;
         Board() {
             super(Main.this);
@@ -337,6 +422,7 @@ public final class Main extends Activity {
         }
         @Override public void surfaceCreated(SurfaceHolder holder) {}
         @Override public void surfaceChanged(SurfaceHolder holder,int format,int w,int h) {
+            pointer=MotionEvent.INVALID_POINTER_ID;
             boolean newlyCreated=!ready;
             Surface surface=holder.getSurface();
             revision++;
@@ -362,15 +448,33 @@ public final class Main extends Activity {
             if(ready && !changed)send("resize",0,0);
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
-            String type;
-            switch(e.getActionMasked()){
-                case MotionEvent.ACTION_DOWN:type="down";break;
-                case MotionEvent.ACTION_MOVE:type="drag";break;
-                case MotionEvent.ACTION_UP:type="up";break;
-                case MotionEvent.ACTION_CANCEL:send("cancel",0,0); return true;
-                default:return true;
+            int action=e.getActionMasked(), left=getPaddingLeft(), top=getPaddingTop();
+            if(action==MotionEvent.ACTION_DOWN) {
+                pointer=e.getPointerId(0);
+                send("down",e.getX()-left,e.getY()-top);
+                return true;
             }
-            send(type,e.getX()-getPaddingLeft(),e.getY()-getPaddingTop());
+            // Pointer indices can change when a second finger touches the
+            // screen. Only the finger which began this gesture can finish it.
+            if(pointer==MotionEvent.INVALID_POINTER_ID)return true;
+            int index=e.findPointerIndex(pointer);
+            if(action==MotionEvent.ACTION_CANCEL || index<0) {
+                pointer=MotionEvent.INVALID_POINTER_ID;
+                send("cancel",0,0);
+            } else if(action==MotionEvent.ACTION_MOVE) {
+                // Copy on the UI thread before Android recycles the event.
+                int count=e.getHistorySize();
+                float[] history=count==0 ? null : new float[count*2];
+                for(int i=0;i<count;i++){
+                    history[i*2]=e.getHistoricalX(index,i)-left;
+                    history[i*2+1]=e.getHistoricalY(index,i)-top;
+                }
+                send("drag",e.getX(index)-left,e.getY(index)-top,history);
+            } else if((action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_POINTER_UP)
+                    && e.getActionIndex()==index) {
+                pointer=MotionEvent.INVALID_POINTER_ID;
+                send("up",e.getX(index)-left,e.getY(index)-top);
+            }
             return true;
         }
     }

@@ -1,8 +1,11 @@
+import { replayKeyHands, replayKeyReview } from '@gouji/table/roundMoment';
 import { analyzeMatch, matchesDecision } from '../src/components/Replay/matchAnalysis.js';
-import { divergence } from '../src/components/Replay/practice.js';
+import { advance, divergence, practiceGroups, practices, rememberPractice, type Branch } from '../src/components/Replay/practice.js';
+import { isSavedTrial, packAction, reopenTrial, saveTrial, unpackAction } from '@gouji/table/savedTrial';
+import { trialReplay } from '@gouji/table/rematch';
 import { PRESET_SHANDONG_BIESAN, RULE_PRESETS, teamNet, type BotLevel, type PlayerTableView, type ReplayStep, type ReplayView, type SeatIndex } from '@gouji/shared';
-import { expect, it } from 'vitest';
-import { applyAction, chooseBotAction, createFullFourDecks, createMatchState, projectStateForSeat, restoreDecision } from '@gouji/engine';
+import { expect, it, vi } from 'vitest';
+import { applyAction, chooseBotAction, isPublicForcedPass, replayDecisions, createFullFourDecks, createMatchState, projectStateForSeat, restoreDecision } from '@gouji/engine';
 import { describeCards, frame, highlight, keyMoment, myKeyDecision, relation, settlementHeadline } from '../src/components/Replay/review.js';
 
 it('rebuilds hands and status on random jumps, including identical cards from separate decks', () => {
@@ -225,4 +228,116 @@ it.each(RULE_PRESETS)('按原高手策略续打，所有原路线都能重现整
     expect(a.sequence[0].text).not.toBe(b.sequence[0].text);
     expect(b.win).toBe(b.rankSum <= 10);
   }
+});
+
+it('异座练习多次改牌后读档保留两栏，切换电脑难度不重算历史',()=>{
+  const game=recordedGame(PRESET_SHANDONG_BIESAN,'regular',3);
+  let baseline=game;
+  let origin:number|undefined, from=0;
+  for(let n=0;n<3;n++) {
+    const decision=[...replayDecisions(baseline)].find(d=>d.index>=from && d.action.type==='PLAY_CARDS' &&
+      !isPublicForcedPass(d.state) && projectStateForSeat(d.state,game.viewer).allowedActions.includes('PASS'))!;
+    const {index,state}=decision;
+    let branch:Branch=advance(baseline,{state,moves:[]},{type:'PASS'});
+    while(!branch.state.settlement) branch=advance(baseline,branch);
+    const saved=saveTrial(game,index,branch,origin===undefined?undefined:{game:baseline,origin});
+    const bytes=JSON.stringify(saved);
+    expect(bytes).not.toMatch(/hand|nickname|settlement|events/);
+    const changed={...game,summary:{...game.summary,level:'master' as const}};
+    const restored=reopenTrial(changed,JSON.parse(bytes));
+    expect(restored.branch).toEqual(branch);
+    expect(restored.reference?.origin).toBe(origin);
+    if (origin!==undefined) {
+      expect(restored.reference!.game.steps).toEqual(baseline.steps);
+      expect(restored.reference!.game.settlement).toEqual(baseline.settlement);
+    }
+    expect(()=>reopenTrial({...game,viewer:2},saved)).toThrow();
+    expect(()=>reopenTrial(game,{...saved,matchId:'other'})).toThrow();
+    expect(()=>reopenTrial(game,{...saved,line:saved.line.slice(0,-1)})).toThrow();
+    expect(isSavedTrial({...saved,line:[[2,324]]})).toBe(false);
+    expect(isSavedTrial({...saved,base:{origin:index+1,line:saved.line}})).toBe(false);
+    baseline=trialReplay(baseline,index,branch.moves,branch.state.settlement);
+    origin??=index;
+    from=index+1;
+  }
+});
+
+it('保存过、让、烧和进还贡的实体牌，完全相同且连续的尝试才合并显示',()=>{
+  for(const a of [
+    {type:'PASS'},{type:'YIELD_TO_TEAM'},{type:'PLAY_CARDS',asBurn:true,cardIds:[0,54]},
+    {type:'SUBMIT_TRIBUTE',cardIds:[323]},{type:'RETURN_TRIBUTE',cardIds:[211]},
+  ] satisfies Parameters<typeof packAction>[0][]) expect(unpackAction(packAction(a))).toEqual(a);
+  const row={id:'1',matchId:'g',step:9,won:false,net:-1,at:1};
+  const same={...row,saved:{v:1 as const,matchId:'g',viewer:0 as const,start:8,line:[packAction({type:'PLAY_CARDS',cardIds:[0]})]}};
+  const other={...same,saved:{...same.saved,line:[packAction({type:'PLAY_CARDS',cardIds:[54]})]}};
+  const groups=practiceGroups([same,structuredClone(same),other,same,row,row]);
+  expect(groups.map(g=>g.count)).toEqual([2,1,1,1,1]);
+});
+
+it('本机练习能读取旧记录，分账号保留 50 次，写满后原记录仍可回看',()=>{
+  const game=recordedGame(PRESET_SHANDONG_BIESAN,'regular',2);
+  const {index,state}=[...replayDecisions(game)].find(d=>!isPublicForcedPass(d.state))!;
+  let branch:Branch={state,moves:[]};
+  while(!branch.state.settlement) branch=advance(game,branch);
+  const legacy={id:'previous',matchId:'earlier',step:15,won:false,net:-1,at:1};
+  const stored=new Map([['gouji_practice_A',JSON.stringify([legacy,null])]]);
+  let full=false;
+  vi.stubGlobal('localStorage',{
+    getItem:(key:string)=>stored.get(key) ?? null,
+    setItem:(key:string,value:string)=>{if(full) throw Error('quota'); stored.set(key,value);},
+  });
+  try {
+    expect(practices('A')).toEqual([legacy]);
+    expect(practices('B')).toEqual([]);
+    for(let i=0;i<51;i++) expect(rememberPractice('A',game,index,branch)).toBeUndefined();
+    expect(practices('A')).toHaveLength(50);
+    expect(practices('B')).toEqual([]);
+    const bytes=stored.get('gouji_practice_A');
+    full=true;
+    expect(rememberPractice('A',game,index,branch)).toContain('无法保存');
+    expect(stored.get('gouji_practice_A')).toEqual(bytes);
+    expect(reopenTrial(game,practices('A')[0].saved!).branch.moves).toEqual(branch.moves);
+  } finally {vi.unstubAllGlobals();}
+});
+
+it('战报和进度条都跳到实际出牌，旧局只有公开事件也能按牌找开点', () => {
+  const game=recordedGame();
+  const first=game.steps[0];
+  const steps:ReplayStep[]=[
+    {...first,events:[]},
+    {seat:1,lead:false,kind:'PASS',cards:[],events:[{type:'POINT_OPENED',seat:first.seat,viaBurn:false}]},
+    {seat:3,lead:true,kind:'PLAY_CARDS',cards:first.cards,events:[
+      {type:'MEN_EXECUTED',bySeat:3,victim:0},{type:'ROUND_ENDED',winningTeam:1},
+    ]},
+  ];
+  const old={...game,steps,rules:undefined};
+  expect(keyMoment(old)).toMatchObject({index:1});
+  expect(replayKeyHands(old)).toMatchObject([{index:0,kind:'开点',seat:first.seat}]);
+  expect(replayKeyHands({...old,settlement:null})).toEqual([]);
+  expect(replayKeyHands({...old,partial:true})).toEqual([]);
+  const broken={...game,steps,rules:RULE_PRESETS.find(p=>p.id==='jinan_tie2')!};
+  expect(replayKeyHands(broken)).toEqual(replayKeyHands(old));
+  for (const view of [old,broken,{...game,partial:true},{...game,settlement:null}])
+    expect(replayKeyReview(view).rewinds.size).toBe(0);
+  expect(keyMoment(broken)?.index).toBe(1);
+});
+
+it('复盘跳点与查看者座位无关，重打仍限本人',()=>{
+  const game=recordedGame();
+  const marks=replayKeyHands(game);
+  expect(marks.length).toBeGreaterThan(0);
+  const other={...game,viewer:((game.viewer+1)%6) as SeatIndex};
+  expect(replayKeyHands(other)).toEqual(marks);
+  const starts=new Set<number>();
+  for (const viewer of [0,1,2,3,4,5] as const) {
+    const {rewinds}=replayKeyReview({...game,viewer});
+    for (const [i,start] of rewinds) {
+      expect(marks.some(m=>m.index===i)).toBe(true);
+      expect(game.steps[start].seat).toBe(viewer);
+      expect(game.steps[start].forcedPass).not.toBe(true);
+      starts.add(start);
+    }
+  }
+  expect(starts.size).toBeGreaterThan(0);
+  for(const turn of replayDecisions(other)) expect(game.steps[turn.index].seat).toBe(other.viewer);
 });

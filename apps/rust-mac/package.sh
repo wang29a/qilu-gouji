@@ -4,6 +4,18 @@ cd "$(dirname "$0")"
 mkdir -p build dist
 version=$(awk -F'"' '/^version = /{print $2;exit}' Cargo.toml)
 archive="dist/Qilu-Metal-$(uname -m).zip"
+app="dist/齐鲁够级 Metal.app"
+bundle_id=com.qilugouji.metal
+display_name=齐鲁够级
+unset QILU_PREVIEW
+if [[ ${1:-} == --preview ]]; then
+  export QILU_PREVIEW=1
+  version=1.2.0
+  bundle_id+=.preview
+  display_name="齐鲁够级 · 棋逢对手"
+  app="dist/$display_name.app"
+  archive="dist/QiluGouji-$version-preview-macOS-$(uname -m).zip"
+fi
 if [[ ${1:-} != --frozen-assets ]]; then
   tmp=$(mktemp -d build/snapshot.XXXXXX)
   trap 'rm -rf "$tmp"' EXIT
@@ -17,7 +29,6 @@ fi
 test -s build/assets/game.js
 # Keep the default deployment target for compiler plugins. The app requires macOS 13 via Info.plist and the Swift bridge.
 cargo build --release --locked
-app="dist/齐鲁够级 Metal.app"
 c="$app/Contents"
 mkdir -p "$c/MacOS" "$c/Resources" "$c/Frameworks" build/Qilu.iconset
 if [[ ${1:-} == --universal ]]; then
@@ -42,9 +53,9 @@ cat > "$c/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.qilugouji.metal</string>
-<key>CFBundleName</key><string>齐鲁够级</string>
-<key>CFBundleDisplayName</key><string>齐鲁够级</string>
+<key>CFBundleIdentifier</key><string>$bundle_id</string>
+<key>CFBundleName</key><string>$display_name</string>
+<key>CFBundleDisplayName</key><string>$display_name</string>
 <key>CFBundleExecutable</key><string>qilu-metal</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Qilu.icns</string>

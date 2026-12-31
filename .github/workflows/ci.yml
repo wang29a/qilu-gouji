@@ -34,6 +34,9 @@ jobs:
       - name: Run unit & simulation tests
         run: pnpm test
 
+      - name: Replay two rounds per deck, rule preset and difficulty
+        run: pnpm qa:rounds
+
       - name: Build production bundles
         run: pnpm build
 

@@ -7,7 +7,8 @@
      04 印泥朱砂 Cinnabar Seal #B83324
    Switchable dimensions on :root:
      data-surface="water" | "lacquer"   (临水留白场 / 半透海棠切角漆案)
-     data-paper="xuan" | "scene"        (日夜统一素笺 / 随景昼素夜漆)
+     data-paper="scene" | "xuan" | "ink"   (随景 / 素笺 / 夜色)
+     data-paper-tone="xuan" | "ink"         (当前纸色)
    ============================================================================ */
 
 :root {
@@ -30,6 +31,10 @@
   --cinnabar-bright: #d94e3b;
 
   /* Unified scroll / book modal tokens (default: 素笺 Xuan Cream) */
+  --scroll-primary: #125348;
+  --scroll-on-primary: #fff6de;
+  --scroll-danger: #94392d;
+  --scroll-switch-off: #827b6e;
   --scroll-bg: #f6efe0;
   --scroll-bg-alt: #efe5cf;
   --scroll-card: #ebe0c9;
@@ -81,8 +86,9 @@
     linear-gradient(180deg, rgba(9, 40, 43, 0.28), rgba(7, 32, 36, 0.44) 52%, rgba(5, 22, 26, 0.58));
 }
 
-/* Unified HUD plaque tokens — Day: 素宣金石 (Xuan Paper & Bronze Ink) */
-:root[data-theme=day] {
+/* Keep the landscape lighting separate from controls and windows. */
+:root[data-theme=day]:where(:not([data-paper-tone=ink])),
+:root[data-paper-tone=xuan] .exp-table-layout {
   --hud-bg: rgba(247, 240, 224, 0.93);
   --hud-bg-strong: #f6efe0;
   --hud-bg-sub: #e8dcc0;
@@ -149,8 +155,12 @@
     linear-gradient(180deg, rgba(244, 250, 250, 0.30), rgba(38, 136, 132, 0.18) 52%, rgba(18, 80, 84, 0.24));
 }
 
-/* 随景模式（夜间自动切为松烟乌漆金字笺） */
-:root[data-paper=scene][data-theme=night] {
+/* 夜色，或随景选到夜景 */
+:root[data-paper][data-paper-tone=ink] {
+  --scroll-primary: #edc47b;
+  --scroll-on-primary: #0a3231;
+  --scroll-danger: #ffab93;
+  --scroll-switch-off: #547371;
   --scroll-bg: #0b2a2b;
   --scroll-bg-alt: #082021;
   --scroll-card: #123839;
@@ -539,11 +549,13 @@
   text-shadow: 0 2px 6px rgba(4, 18, 19, 0.72);
 }
 [data-theme=day] .club-header .brush,
-[data-theme=day] .table-tools .brush {
+[data-theme=day]:where(:not([data-paper-tone=ink])) .table-tools .brush,
+[data-paper-tone=xuan] .exp-table-layout .table-tools .brush {
   color: var(--hud-ink);
   text-shadow: 0 1px 2px rgba(255, 253, 245, 0.85);
 }
-:root[data-theme=day] .table-score {
+:root[data-theme=day]:where(:not([data-paper-tone=ink])) .table-score,
+:root[data-paper-tone=xuan] .exp-table-layout .table-score {
   color: var(--hud-accent);
   text-shadow: 0 1px 2px rgba(255, 253, 245, 0.85);
 }
@@ -892,7 +904,7 @@
   color: var(--xuan-paper);
   border-color: var(--bronze-ochre);
 }
-:root[data-paper='scene'][data-theme='night'] .rule-drawer .drawer-tabs button[aria-pressed='true'] {
+:root[data-paper][data-paper-tone=ink] .rule-drawer .drawer-tabs button[aria-pressed='true'] {
   background: var(--bronze-ochre);
   color: var(--bronze-ink);
   border-color: var(--bronze-bright);
@@ -915,7 +927,7 @@
   gap: 2px;
 }
 .ledger-iron strong { color: var(--cinnabar-seal); font-family: var(--song); font-size: 13px; }
-:root[data-paper='scene'][data-theme='night'] .ledger-iron strong { color: #f2ca7e; }
+:root[data-paper][data-paper-tone=ink] .ledger-iron strong { color: #f2ca7e; }
 .ledger-section {
   display: flex;
   flex-direction: column;
@@ -966,7 +978,7 @@
 .ledger-rank { font-size: 11.5px; font-weight: 700; font-family: var(--song); color: var(--scroll-muted); }
 .ledger-out { font-size: 16px; line-height: 1.2; font-weight: 800; font-family: var(--song); color: var(--scroll-ink); }
 .ledger-cell[data-hot='true'] .ledger-out { color: var(--cinnabar-seal); }
-:root[data-paper='scene'][data-theme='night'] .ledger-cell[data-hot='true'] .ledger-out { color: #f2ca7e; }
+:root[data-paper][data-paper-tone=ink] .ledger-cell[data-hot='true'] .ledger-out { color: #f2ca7e; }
 .ledger-cell small { font-size: 10px; color: var(--scroll-muted); }
 .ledger-facts {
   display: flex;
@@ -1142,7 +1154,7 @@
   color: var(--xuan-paper);
   border-color: var(--bronze-ochre);
 }
-:root[data-paper='scene'][data-theme='night'] .puzzle-filters button[aria-pressed='true'] {
+:root[data-paper][data-paper-tone=ink] .puzzle-filters button[aria-pressed='true'] {
   background: var(--bronze-ochre);
   color: var(--bronze-ink);
   border-color: var(--bronze-bright);
@@ -1268,8 +1280,8 @@
   color: var(--xuan-paper);
   border-color: var(--bronze-ochre);
 }
-:root[data-paper=scene][data-theme=night] .game-shell .scene-menu button[aria-pressed=true],
-:root[data-paper=scene][data-theme=night] .scene-menu button[aria-pressed=true] {
+:root[data-paper][data-paper-tone=ink] .game-shell .scene-menu button[aria-pressed=true],
+:root[data-paper][data-paper-tone=ink] .scene-menu button[aria-pressed=true] {
   background: var(--bronze-ochre);
   color: var(--bronze-ink);
   border-color: var(--bronze-bright);
@@ -1290,8 +1302,8 @@
   background: var(--pine-lacquer);
   color: var(--xuan-paper);
 }
-:root[data-paper=scene][data-theme=night] #audio-settings [aria-checked=true] i,
-:root[data-paper=scene][data-theme=night] #audio-settings [aria-pressed=true] {
+:root[data-paper][data-paper-tone=ink] #audio-settings [aria-checked=true] i,
+:root[data-paper][data-paper-tone=ink] #audio-settings [aria-pressed=true] {
   background: var(--bronze-ochre);
   color: var(--bronze-ink);
 }
@@ -1392,16 +1404,33 @@
   border-color: var(--scroll-border);
 }
 .round-report .score-teams strong { color: var(--cinnabar-seal); }
-:root[data-paper=scene][data-theme=night] .round-report .score-teams strong { color: var(--bronze-bright); }
-.round-report .report-ranks h3 { color: var(--scroll-ink); }
+:root[data-paper][data-paper-tone=ink] .round-report .score-teams strong { color: var(--bronze-bright); }
+.round-report .report-ranks h3 {
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: #893b30;
+  color: #fff3d4;
+  font-size: 15px;
+}
+.round-report .report-ranks [data-mine=true] h3 { background: #146352; }
 .round-report .report-ranks h3 small {
-  color: var(--cinnabar-seal);
-  border: 1px solid var(--cinnabar-seal);
+  color: inherit;
+  border-color: #fff3d480;
+  font-size: 12px;
   border-radius: 2px;
 }
-:root[data-paper=scene][data-theme=night] .round-report .report-ranks h3 small {
-  color: var(--bronze-bright);
-  border-color: var(--bronze-ochre);
+.round-report .result-seat[data-me=true] {
+  background: #d5e5d1;
+  border-radius: 3px;
+}
+:root[data-paper][data-paper-tone=ink] .round-report .result-seat[data-me=true] { background: #1e4b42; }
+.round-report .result-seat { padding-inline: 6px; }
+.round-report .result-seat > span:last-child { padding-right: 4px; }
+@media (max-width: 620px), (max-height: 460px) {
+  .round-report .report-ranks h3 { padding-block: 3px; font-size: 14px; }
+  .round-report .result-seat { padding-block: 3px; font-size: 13px; }
+  .round-report .result-seat .avatar { width: 30px; height: 30px; }
+  .round-report .result-seat small { font-size: 11px; }
 }
 .round-report .result-seat { border-bottom-color: var(--scroll-line); }
 .round-report .result-seat small { color: var(--scroll-muted); }
@@ -1414,7 +1443,7 @@
   padding: 2px 7px;
 }
 .round-report .result-seat[data-me=true] b { color: var(--cinnabar-seal); }
-:root[data-paper=scene][data-theme=night] .round-report .result-seat[data-me=true] b { color: var(--bronze-bright); }
+:root[data-paper][data-paper-tone=ink] .round-report .result-seat[data-me=true] b { color: var(--bronze-bright); }
 .round-report .report-moment {
   border-radius: 3px;
   background: var(--pine-lacquer);
@@ -1441,20 +1470,6 @@
 .overlay .round-report .report-actions .secondary:hover {
   background: var(--scroll-active);
 }
-.round-report .report-dues {
-  border-radius: 3px;
-  background: var(--scroll-card);
-  border: 1px solid var(--scroll-line);
-  color: var(--scroll-ink);
-}
-.round-report .report-dues > div:first-child { color: var(--scroll-accent); }
-.round-report .report-dues span {
-  border-radius: 2px;
-  background: var(--scroll-bg);
-  border: 1px solid var(--scroll-line);
-  color: var(--scroll-ink);
-}
-
 /* Replay, Practice & Career Book (牌谱册页) */
 :root .review-shell,
 :root[data-theme=day] .review-shell {
@@ -1492,9 +1507,9 @@
   border: 1px solid var(--bronze-ochre);
 }
 :root .review-shell .primary:enabled:hover { background: #143f3f; }
-:root[data-paper=scene][data-theme=night] .review-shell [aria-pressed=true]:not(.rank-cards button):not(.equip-btn),
-:root[data-paper=scene][data-theme=night] .review-shell .review-buttons .review-start,
-:root[data-paper=scene][data-theme=night] .review-shell .primary {
+:root[data-paper][data-paper-tone=ink] .review-shell [aria-pressed=true]:not(.rank-cards button):not(.equip-btn),
+:root[data-paper][data-paper-tone=ink] .review-shell .review-buttons .review-start,
+:root[data-paper][data-paper-tone=ink] .review-shell .primary {
   background: var(--bronze-ochre);
   color: var(--bronze-ink);
   border-color: var(--bronze-bright);
@@ -1545,7 +1560,7 @@
   background: var(--pine-lacquer);
   color: var(--xuan-paper);
 }
-:root[data-paper=scene][data-theme=night] .room-form .choice-btn[aria-pressed=true] {
+:root[data-paper][data-paper-tone=ink] .room-form .choice-btn[aria-pressed=true] {
   background: var(--bronze-ochre);
   color: var(--bronze-ink);
 }
@@ -1573,7 +1588,7 @@
 }
 .join-seats strong { color: var(--scroll-accent); }
 .join-seats > div:last-child strong { color: var(--cinnabar-seal); }
-:root[data-paper=scene][data-theme=night] .join-seats > div:last-child strong { color: #ef8370; }
+:root[data-paper][data-paper-tone=ink] .join-seats > div:last-child strong { color: #ef8370; }
 
 /* Rules Book */
 .rules-page { --fine-line: 1px solid var(--scroll-line); }
@@ -1629,7 +1644,7 @@
   color: var(--xuan-paper);
   border-color: var(--bronze-ochre);
 }
-:root[data-paper=scene][data-theme=night] .book-options dt span[data-enabled=true] {
+:root[data-paper][data-paper-tone=ink] .book-options dt span[data-enabled=true] {
   background: var(--bronze-ochre);
   color: var(--bronze-ink);
 }
@@ -1642,7 +1657,7 @@
   background: var(--pine-lacquer);
   color: var(--xuan-paper);
 }
-:root[data-paper=scene][data-theme=night] .court-book button[aria-pressed=true] {
+:root[data-paper][data-paper-tone=ink] .court-book button[aria-pressed=true] {
   background: var(--bronze-ochre);
   color: var(--bronze-ink);
 }
@@ -1903,7 +1918,7 @@
   cursor: pointer;
 }
 .report-badge-chip b { color: var(--cinnabar-seal); font-family: var(--song); }
-:root[data-paper='scene'][data-theme='night'] .report-badge-chip b { color: #f2ca7e; }
+:root[data-paper][data-paper-tone=ink] .report-badge-chip b { color: #f2ca7e; }
 .court-progress {
   margin-left: 10px;
   padding: 2px 9px;

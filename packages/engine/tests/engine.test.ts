@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { burnFilter, observePlayed } from '../src/burnHistory.js';
 import {
   PRESET_FAST_168,
   PRESET_JINAN_TIE2,
@@ -477,6 +478,55 @@ describe('建房规则与实战', () => {
       return applyAction(s, 0, play(cards('Q', 3))).state;
     }
 
+    it('问烧全过后才记录公开机会，能区分主动放过与根本不能烧', () => {
+      const s = challenge();
+      s.burnHistory = {};
+      s.seats[1].openedPoint = s.seats[5].openedPoint = true;
+      s.seats[5].hand.push(...cards('6')); // 没有王，出了三张 A 还剩单 6
+      const pending = applyAction(s, 3, pass).state;
+      expect(pending.turnSubState).toMatchObject({kind:'BURN_WINDOW',actor:1});
+      expect(pending.burnHistory).toEqual({});
+      const done = applyAction(JSON.parse(JSON.stringify(pending)), 1, pass).state;
+      expect(done.burnHistory?.[1]?.windows).toEqual([
+        { against:['Q','Q','Q'],offset:0,offered:true,exempt:false },
+      ]);
+      expect(done.burnHistory?.[5]?.windows[0]?.offered).toBe(false);
+      expect(Object.keys(done.burnHistory!)).toEqual(['1','5']);
+      expect(projectStateForSeat(done,0)).not.toHaveProperty('burnHistory');
+      const accepts = burnFilter(done,0)!;
+      expect(accepts(done)).toBe(true);
+      const moved = structuredClone(done);
+      const a = moved.seats[1].hand, b = moved.seats[5].hand;
+      const i = a.findIndex(c=>c.rank==='BJ'), j = b.findIndex(c=>c.rank==='6');
+      [a[i],b[j]]=[b[j]!,a[i]!];
+      expect(accepts(moved)).toBe(false);
+      expect(burnFilter(done,1)!(moved)).toBe(false);
+      expect(burnFilter(done,5)!(moved)).toBe(false);
+      // Later the small hand can spend its stopper. Burn eligibility
+      // must still be tested on its hand as of the earlier window.
+      const later = structuredClone(done);
+      const spent = later.seats[1].hand.splice(i,1);
+      expect(accepts(later)).toBe(false);
+      observePlayed(later,1,spent);
+      expect(burnFilter(later,0)!(later)).toBe(true);
+      expect(done.burnHistory?.[1]?.shown).toEqual([]);
+      expect(burnFilter({...later,burnHistory:undefined},0)).toBeUndefined();
+    });
+
+    it('有人烧了就不推断排在他后面的座位，没人能烧也能记住', () => {
+      const s = challenge();
+      s.burnHistory = {};
+      s.seats[1].openedPoint = s.seats[5].openedPoint = true;
+      const pending = applyAction(s,3,pass).state;
+      const burning = applyAction(pending,1,{...play(cards('K',3)),asBurn:true}).state;
+      expect(burning.burnHistory).toEqual({});
+      s.seats[1].hand = [...cards('6',4), ...cards('3',2).slice(1)];
+      s.seats[5].openedPoint = false;
+      const closed = applyAction(s,3,pass).state;
+      expect(closed.burnHistory?.[1]?.windows[0]?.offered).toBe(false);
+      expect(closed.burnHistory?.[5]).toBeUndefined();
+    });
+
     it('未开点或关闭烧牌时，不给联邦普通跟牌的机会', () => {
       const s = challenge();
       expect(projectStateForSeat(s, 3).allowedActions).not.toContain('YIELD_TO_TEAM');
@@ -499,6 +549,10 @@ describe('建房规则与实战', () => {
       expect(burn.events).toContainEqual({type:'BURN_STARTED', burner:1, target:0});
       const lead = applyAction(burn.state, 4, pass).state;
       expect(lead.turnSubState).toMatchObject({kind:'LEAD', actor:1, mustHangJoker:true});
+      expect(lead.previousTrick).toMatchObject([
+        {seat:0,replies:[{seat:3,kind:'YIELD_TO_TEAM'}]},
+        {seat:1,isBurn:true,replies:[{seat:4,kind:'PASS'}]},
+      ]);
       expect(() => applyAction(lead, 1, play(cards('8')))).toThrow('每手必须挂王');
       const hanging = applyAction(lead, 1, play([...cards('8'), ...cards('BJ')])).state;
       const leak = applyAction(hanging, 4, pass);
@@ -509,11 +563,29 @@ describe('建房规则与实战', () => {
 
     it('两位联邦都过，原对头只能压或过，不得循环让牌或再次询问烧牌', () => {
       const s = challenge();
+      s.burnHistory = {};
       s.seats[1].openedPoint = s.seats[5].openedPoint = true;
       const first = applyAction(s, 3, yieldAction).state;
       expect(first.turnSubState).toMatchObject({kind:'BURN_WINDOW', actor:1, queue:[5]});
       const second = applyAction(first, 1, pass).state;
       const back = applyAction(second, 5, pass).state;
+      for(const viewer of [0,1,2,3,4,5] as const) {
+        const current=projectStateForSeat(back,viewer).currentTrick;
+        expect(current.repliesByPlay).toEqual([[
+          {seat:3,kind:'YIELD_TO_TEAM'}, {seat:1,kind:'PASS'}, {seat:5,kind:'PASS'},
+        ]]);
+        expect(current.history).toEqual(projectStateForSeat(s,viewer).currentTrick.history);
+        expect(current.lastPlay?.replies).toBeUndefined();
+      }
+      const saved=JSON.parse(JSON.stringify(back));
+      const finished=applyAction(saved,3,pass).state;
+      expect(finished.burnHistory).toEqual({});
+      expect(projectStateForSeat(finished,2).previousTrick?.[0]?.replies).toEqual([
+        {seat:3,kind:'YIELD_TO_TEAM'}, {seat:1,kind:'PASS'}, {seat:5,kind:'PASS'}, {seat:3,kind:'PASS'},
+      ]);
+      expect(finished).toEqual(applyAction(back,3,pass).state);
+      expect(first.currentTrickHistory[0]?.replies).toHaveLength(1);
+      expect(back.currentTrickLastPlay?.replies).toBeUndefined();
       expect(projectStateForSeat(back, 3).allowedActions).toEqual(['PLAY_CARDS','PASS']);
       expect(() => applyAction(back, 3, yieldAction)).toThrow('不能让牌');
       expect(applyAction(back, 3, play(cards('2', 3))).state.currentTrickLastPlay?.seat).toBe(3);

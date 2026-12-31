@@ -1,4 +1,5 @@
 import { BOT_LEVEL_NAMES, type ReplayEntry, type ReplayView } from '@gouji/shared';
+import type { SavedTrial } from '@gouji/table/savedTrial';
 import { ChartNoAxesColumn, ChevronRight, History, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useGameStore } from '../../store/useGameStore.js';
@@ -14,6 +15,7 @@ export function ReplayDialog({ matchId, initial, practice, practiceBackLabel, lo
   const [blind, setBlind] = useState(false);
   const [stats, setStats] = useState(career);
   const [selected, setSelected] = useState(matchId);
+  const [saved,setSaved]=useState<SavedTrial>();
   const [data, setData] = useState<ReplayEntry[] | ReplayView | undefined>(loaded);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -58,7 +60,7 @@ export function ReplayDialog({ matchId, initial, practice, practiceBackLabel, lo
     }).catch(e => setError(e.message)).finally(() => setLoadingMore(false));
   }
   const book = stats && !selected;
-  const back = selected && !matchId ? () => { setSelected(undefined); setBlind(false); } : undefined;
+  const back = selected && !matchId ? () => { setData(undefined); setSelected(undefined); setSaved(undefined); setBlind(false); } : undefined;
 
   return <Dialog label={book ? '生涯统计' : '对局复盘'} onClose={close}>
     <div className="review-shell">
@@ -67,7 +69,11 @@ export function ReplayDialog({ matchId, initial, practice, practiceBackLabel, lo
         {back && <button type="button" onClick={back}>{stats ? '返回生涯' : '全部对局'}</button>}
         <button type="button" aria-label={book ? '关闭生涯统计' : '关闭复盘'} onClick={close}><X size={20}/></button>
       </header>
-      {stats && <Suspense fallback={<p>正在读取战绩…</p>}><RecordBook hidden={!book} open={setSelected} /></Suspense>}
+      {stats && <Suspense fallback={<p>正在读取战绩…</p>}><RecordBook hidden={!book} open={(id,trial)=>{
+        setData(undefined);
+        setSaved(trial);
+        setSelected(id);
+      }} /></Suspense>}
       {book ? null : error ? <p>{error} <button onClick={() => setRetry(retry+1)}>重试</button></p>
         : !data ? <p>正在读取牌局…</p>
         : Array.isArray(data) ? <div className="review-games">
@@ -83,7 +89,7 @@ export function ReplayDialog({ matchId, initial, practice, practiceBackLabel, lo
           }}>盲打</button>}
           </div>)}
           {hasMore && <button type="button" disabled={loadingMore} onClick={loadMore}>{loadingMore ? '加载中…' : '加载更多'}</button>}
-        </div> : <Suspense fallback={<p>正在还原牌局…</p>}><ReplayBoard key={data.summary.matchId} game={data} blind={blind} initial={initial} initialPractice={practice} practiceBackLabel={practiceBackLabel ?? (blind ? '返回列表' : undefined)} onExitPractice={practice != null ? close : blind ? () => { setSelected(undefined); setBlind(false); } : undefined}/></Suspense>}
+        </div> : <Suspense fallback={<p>正在还原牌局…</p>}><ReplayBoard key={data.summary.matchId} game={data} saved={saved} blind={blind} initial={initial} initialPractice={practice} practiceBackLabel={practiceBackLabel ?? (blind ? '返回列表' : undefined)} onExitPractice={practice != null ? close : blind ? () => { setSelected(undefined); setBlind(false); } : undefined}/></Suspense>}
     </div>
   </Dialog>;
 }

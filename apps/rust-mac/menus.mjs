@@ -1,3 +1,4 @@
+import { previewIcons } from './previewArt.mjs';
 import { build } from 'esbuild';
 import { tsImport } from 'tsx/esm/api';
 
@@ -11,6 +12,7 @@ await build({
   entryPoints:['menus.ts'], bundle:true, platform:'neutral', mainFields:['module','main'],
   target:'es2019', format:'iife', globalName:'Qilu', minify:true, outfile: process.argv[2] ?? 'build/assets/game.js',
   define:{
+    __QILU_PREVIEW_ICONS__: String(previewIcons.length > 0),
     'process.env.NODE_ENV':'"production"',
     __QILU_TEAM_POINTS__: String(process.env.QILU_TEAM_POINTS === '1'),
     __QILU_OPENINGS__: JSON.stringify(openings),

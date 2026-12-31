@@ -2,10 +2,10 @@ import type { BotSkills } from './skills.js';
 import type { BotStyle, Card, GameAction, SeatIndex } from '@gouji/shared';
 import { canOpenPoint, canYieldToTeam, hasOpeningGroup, isPureGouji } from '../gouji.js';
 import { groupHandByRank, parsePlay } from '../pattern.js';
-import { allyCanReceive, behindOnPoints, changeWidth, needsOpening, rescueOptions, supportReply } from './partnership.js';
+import { allyCanReceive, behindOnPoints, changeWidth, facingPointSweep, interceptWind, needsOpening, openingChances, rescueOptions, supportReply } from './partnership.js';
 import { jieFengRecipient } from '../router.js';
 import { isSafe } from './memory.js';
-import { cappedByBigJokers, finishLine } from './finish.js';
+import { cappedByBigJokers, exposesFinish, finishLine } from './finish.js';
 import { capacity, opponentOf, type GameState } from '../state.js';
 
 const play = (cards: Card[]): GameAction => ({ type: 'PLAY_CARDS', cardIds: cards.map(c => c.id) });
@@ -207,6 +207,8 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
   const press = challenge && style === 'press' && (!teamwork || hand.length < 20) && !close && (jokers > 0 || groups.has('2') || denyPoint);
   const prepareBurn = challenge && style === 'burn' && skills.planBurn && rules.shaoPai.enabled &&
     !close && groups.has('BJ') && groups.has('SJ');
+  const chances = teamwork && challenge && !close && sub.kind === 'NORMAL_CLOCKWISE' &&
+    sub.lastPlay.totalCount > 1 ? openingChances(state, seat, [...groups.values()]) : [];
   const seekPoint = catchUp || press || prepareBurn;
   const patient = style === 'patient' && challenge && !seekPoint && !close &&
     !sub.lastPlay.isGouji && (jokers > 0 || groups.has('2'));
@@ -215,23 +217,28 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
   // Only extend the defence budget against a live opposing opening.
   // The last natural opening group and the final stopper stay reserved.
   const defend = denyPoint && (behind || (teamwork && behindOnPoints(state, seat)));
+  const preservePoint = defend && opening && hasOpeningGroup(hand, rules);
+  // Without a natural group we cannot convert the lead into our own point.
+  // Keep normal cheap blocks, and pay extra only to stop a third opening.
+  const extraDefense = defend && (!opening || preservePoint || facingPointSweep(state, seat));
   let best: Card[] | undefined;
   let bestCost = Infinity;
-  let bestPreferred = false;
+  let bestPriority = 0;
   for (const cards of beating) {
     if (cards.length === hand.length) return play(cards);
     const p = parsePlay(cards, rules)!;
     const pool = groups.get(p.baseRank!)!;
     const split = pool.length > p.baseCount;
     const natural = isPureGouji(p);
+    const tryOpening = natural && !split && chances.some(g => g[0]!.rank === p.baseRank);
     const breaksOpening = opening && !natural && !p.isPureJoker && isPureGouji(parsePlay(pool, rules)!);
     const control = p.hasJoker || p.twoCount > 0;
     // A natural overcall can both stop their point and earn ours. When
     // spending wildcards, retain a way to open and a stopper for later.
-    const pointBlock = defend && control && !p.bigJokerCount &&
+    const pointBlock = extraDefense && control && !p.bigJokerCount &&
       !p.isPureTwo && !p.isPureJoker && (!p.hasJoker || p.smallJokerCount < jokers) &&
       jokers + (groups.get('2')?.length ?? 0) > p.twoCount + p.smallJokerCount &&
-      (!opening || hasOpeningGroup(hand.filter(c => !cards.includes(c)), rules));
+      (!preservePoint || hasOpeningGroup(hand.filter(c => !cards.includes(c)), rules));
     // Do not turn a low pair into a stray single to cover our own wind.
     // A triple can still leave a playable pair behind.
     if (receivingWind && cards.length === 1 && pool.length === 2 && !control && p.baseWeight <= 10) continue;
@@ -260,6 +267,9 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
         p.bigJokerCount && groups.get('BJ')!.length === p.bigJokerCount &&
         hand.some(c => c.rank !== '3' && c.weight < 15 && !cards.includes(c))) continue;
     if (guardFinish && !urgent && !denyPoint) {
+      if (control && !opening && target.team !== player.team && !player.burningActive &&
+          rules.bieSan.enabled && !player.exemptBieSan && rules.menPai.enabled &&
+          rules.menPai.condition === 'last_three' && exposesFinish(state, seat, cards)) continue;
       // Even with no 2 left, spending our last joker can expose the
       // reserved 3 behind a low group. A high group may stand on its own.
       const lastCover = rules.bieSan.enabled && !player.exemptBieSan && p.hasJoker &&
@@ -292,7 +302,7 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
     const contest = pointBlock || counterTwo || carry || (raceSingle && singleTwo) ||
       (raceGroup && !split && !p.hasJoker && !p.isPureTwo);
     if (!urgent && !close && !claim && !contest) {
-      if (lowOpener && natural) continue;
+      if (lowOpener && natural && !tryOpening) continue;
       // A pair of twos can stop a pure K/A pair if there is still a 2
       // in reserve. Never spend the only joker just to deny an opening.
       const economicalBlock = flexibleReplies && denyPoint && !p.bigJokerCount && (
@@ -301,7 +311,15 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
         (p.smallJokerCount === 1 && jokers > 1 && !p.twoCount)
       );
       if (control && !economicalBlock) continue;
-      if (split && !natural && !economicalBlock && (p.baseWeight >= 12 || pool.length >= cards.length + 2)) continue;
+      // Match a high single with half a high pair after our opening
+      // window closes. Keep the big joker for the finish and the other half
+      // to re-enter. A low single is still cheap to pass.
+      const highPair = teamwork && !opening && target.team !== player.team &&
+        sub.kind === 'NORMAL_CLOCKWISE' && !sub.lastPlay.isGouji && sub.lastPlay.cards[0]!.weight >= 10 &&
+        cards.length === 1 && pool.length === 2 && p.baseWeight >= 12 && !control &&
+        cappedByBigJokers(groups.get('BJ')?.length ?? 0, rules);
+      if (split && !natural && !economicalBlock && !highPair &&
+          (p.baseWeight >= 12 || pool.length >= cards.length + 2)) continue;
       if (!regain && !(natural && opening) && p.baseWeight >= 13 && sub.lastPlay.cards.every(c => c.weight < 10)) continue;
     }
     // Do not spend the last joker on an ordinary trick when it can
@@ -318,12 +336,12 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
     const cost = p.baseWeight - (secure ? 14 : 0) + (breaksOpening ? 12 : 0) +
       (claim ? 0 : (split ? 4 : 0) + 8 * p.twoCount) + 16 * p.smallJokerCount + 24 * p.bigJokerCount -
       (natural && opening ? 4 : 0) - (regain ? 8 : 0);
-    const preferred = !split && (seekPoint && natural ||
-      patient && !p.isGouji && !control && p.baseWeight <= 11);
-    if (preferred !== bestPreferred ? preferred : cost < bestCost) {
+    const priority = tryOpening ? 2 : Number(!split && (seekPoint && natural ||
+      patient && !p.isGouji && !control && p.baseWeight <= 11));
+    if (priority !== bestPriority ? priority > bestPriority : cost < bestCost) {
       best = cards;
       bestCost = cost;
-      bestPreferred = preferred;
+      bestPriority = priority;
     }
   }
   if (best) return play(best);
@@ -336,6 +354,13 @@ export function chooseReply(state: GameState, seat: SeatIndex, beating: Card[][]
     const controls = beating.filter(cards => cards.some(c => c.weight >= 15));
     const stopper = controls.find(cards => isSafe(state, seat, cards)) ?? controls[0];
     if (stopper) replies.push(stopper);
+  }
+  if (teamwork && recipient !== undefined && beating.length) {
+    const single = interceptWind(state, seat, recipient, beating);
+    if (single) {
+      replies?.push(single);
+      return play(single);
+    }
   }
   if (canYieldToTeam(state) &&
       (denyPoint || urgent || close || (teamwork && allyCanReceive(state, seat, sub.lastPlay.totalCount)))) {

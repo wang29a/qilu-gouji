@@ -1,6 +1,6 @@
 # 齐鲁够级 · Windows 与 macOS 客户端
 
-在 [桌面版下载页](https://github.com/wang29a/qilu-gouji/releases/tag/v1.1.0) 选择对应平台的 ZIP。两端使用同一套 Rust、wgpu、winit 和 TypeScript 游戏代码。Windows 使用 QuickJS 和 DirectX 12 或 Vulkan，Mac 使用 JavaScriptCore 和 Metal。单机模式无需联网。1.1.0 起支持[原生好友联机](../../README.md#原生好友联机)。
+在 [桌面版下载页](https://github.com/wang29a/qilu-gouji/releases/tag/v1.2.0) 选择对应平台的 ZIP。两端使用同一套 Rust、wgpu、winit 和 TypeScript 游戏代码。Windows 使用 QuickJS 和 DirectX 12 或 Vulkan，Mac 使用 JavaScriptCore 和 Metal。单机模式无需联网。1.1.0 起支持[原生好友联机](../../README.md#原生好友联机)。
 
 在 Windows 10/11 x64 上完整解压，打开 QiluGouji 文件夹里的 `QiluGouji.exe`。旁边的 `assets` 文件夹需要一起保留。存档在 `%LOCALAPPDATA%\QiluGouji\solo.json`。Windows 版未做 Authenticode 签名。
 
@@ -19,6 +19,12 @@
 「牌友生涯」记录本机打完的对局、联邦胜率、头科、烧成、抓闷和最高连胜。点击「齐鲁印谱」查看十二枚印章的条件。每局获得 10 阅历，联邦获胜另加 15，头科另加 20，每次烧成或抓闷另加 18，每枚新印另加 35。托管局计入生涯，「力克大师」要求全程手动出牌。另开新局保留生涯，复盘重打不计入。旧版存档可继续使用，已经结算的旧牌局不补记。
 
 在「牌友生涯」中打开「最近牌谱」，可回看最近六局有完整记录的比赛。拖动顶部进度条或用方向键逐手查看，选择「我的决策」跳到自己的出手机会。在可重打的那一手按回车或选择「从此重打」。退出后返回原战报或牌谱列表，进行中的比赛不受影响。升级前已经被覆盖的旧牌谱无法补回。
+
+从 1.2.0「棋逢对手」起，暂停、设置、战报等窗口会跟着场景换纸色。喜欢一直用浅色时，在画面设置中选择「素笺」。
+
+从战报点「回看护三」可以看到那一手打出后的桌面。按 M 查看关键手，方向键选牌，回车回看。右边有「重打」时，可以点它或按 R 回到自己出手前。
+
+在重打对照里，点带箭头的名字就能看到这家定名次的那手牌。短线标出你点的人。想从头比较，点「看牌路」，再用「跳到走科」逐次查看。点牌下的「改第 67 步」可从该栏最近一次能换打法的地方再试。改过右栏后，「回到原局」仍能回到最初那一手。退出复盘后，在「牌友生涯 → 最近牌谱」点「对照」可找回这局最近一次打完且有分歧的重打。详见[试玩验收](../../docs/road-to-2.0.md)。
 
 桌面版在同一存档目录保留上一份有效进度 `solo.bak`。主存档无法读取时，选择「恢复备份」才会写回。取消会保留原文件。保存失败时可在处理磁盘问题后点「重试」。本地备份无法防止整台设备丢失。
 
@@ -51,11 +57,28 @@ open "apps/rust-mac/dist/齐鲁够级 Metal.app"
 
 默认构建脚本会在 `apps/rust-mac/dist/` 生成应用和 `Qilu-Metal-<架构>.zip`，按当前 Mac 架构编译，使用本地临时签名，未经公证。构建时从网页素材生成纹理、字体图片和音频，将对局逻辑打包为 `game.js`，另在 `build/` 保存测试用的六副牌存档。只改 Rust 或 Swift 时，可以在本目录执行 `bash package.sh --frozen-assets` 复用上次的素材和脚本。
 
+在本机试「棋逢对手」时，从仓库根目录执行下面两条命令。试玩包的应用标识为 `com.qilugouji.metal.preview`，存档在 `~/Library/Application Support/QiluGoujiMetalPreview/solo.json`，可与正式版并存。试玩包仅含构建机当前架构，采用本地临时签名。
+
+```sh
+bash apps/rust-mac/package.sh --preview
+bash apps/rust-mac/bench/verify.sh "dist/QiluGouji-1.2.0-preview-macOS-$(uname -m).zip"
+```
+
+试玩版中，鼠标停在一张牌上，同点数牌会稍稍展开。按住空格或长按桌心回看，松开回桌。第一轮有人出过牌就能看。已有上一轮时，先看金底标出的收轮牌，按右方向键或向左滑进入本轮。青底标出本轮最新一手，牌下按顺序列出过牌和让牌的人。按左方向键或向右滑回到前一页。每页最多六手，同一人多次出牌也会逐手保留。单机回看会暂停出牌，好友联机照常进行。
+
+单机松手选好牌，或用快捷键完成提示、清空和撤销后，会单独暂存选择。其他人出牌时也会保留。滑到一半的手势会撤销。重新进入比赛后，已选的牌仍需手动打出。打开出牌确认时，可以直接核对牌面和烧牌、开点等具体动作。暂存文件 `solo.hand` 和主档同目录，完整存档成功后会清理，损坏时不影响主档或备份。
+
+结算先展示走科次序和一手关键牌，点画面可跳过，底部按钮随时可用。「护三」指队友只剩底三、敌方还有机会跟牌时，联邦主动接过这手牌。对局中不公开队友的底牌。
+
+构建网页版后，运行 `node --import tsx apps/web/qa/metal-parity.mjs --preview` 可用四副牌和六副牌分别核对浏览器与本地试玩包的选牌和出牌结果。
+
 ## 代码分工
 
 `src/main.rs` 处理 winit 窗口、输入、缩放、焦点和定时器。游戏计时和动画计时分离，鼠标移动不会重置 AI 出牌时间。`src/host.rs` 处理事件、返回的绘制指令和原子存档替换。`src/gpu.rs` 管理 Metal 设备与窗口表面。[独立绘制库](../../packages/table-render/src/lib.rs) 和 [着色器](../../packages/table-render/src/table.wgsl) 按原有图层顺序绘制纹理、文字和圆角矩形，复用已上传的图片与字形图片。牌面和牌背按需写入同一张纹理数组，每张牌使用独立图层。相邻的牌和阴影可以一次提交，不会改变遮挡关系。
 
-`menus.ts` 通过单机版 Table 的可选绘制回调定制暂停、声音与对局设置。规则、AI、跟牌、交互、动画、复盘仍由同一套 TypeScript 代码处理。`Mac.swift` 只提供平台服务，包括 JavaScriptCore、原生字体与图片解码、AVFoundation 音频以及测试截图。[TurnMixer.swift](TurnMixer.swift) 将单回合的语音和落牌音效混为一段 PCM 音频。当前版本在事件线程执行 TS 和存档，长时间 AI 运算或磁盘写入仍可能影响响应。
+`menus.ts` 通过单机版 Table 的可选绘制回调定制暂停、声音与对局设置。规则、AI、跟牌、交互、动画、复盘仍由同一套 TypeScript 代码处理。`Mac.swift` 只提供平台服务，包括 JavaScriptCore、原生字体与图片解码、AVFoundation 音频以及测试截图。[TurnMixer.swift](TurnMixer.swift) 对每条有变化的音轨单独混音。落牌声、交替使用的两条报牌音轨、过牌与人物台词分别更新。快速跟牌会替换落牌声，上一手的短报牌仍能播完。当前版本在事件线程执行 TS 和存档，长时间 AI 运算或磁盘写入仍可能影响响应。
+
+在仓库根目录运行 `pnpm qa:speech:mac` 可复测对十后立刻跟牌。先按牌局时间合成 `after.wav`，再用静音的 AVAudioPlayer 检查进度、跟牌前后播放器身份和暂停清理。可追加 `--against <本地旧版音频模块.mjs>` 生成同一手牌的 `before.wav`。需要先构建试玩包以准备素材。
 
 ## 与 Web 共同开发
 
@@ -67,7 +90,11 @@ Web 和单机端的逐张发牌、出牌时间、弧线、接触、光晕和回�
 
 桌面端与 Android 共用 [Rust TCP 传输](../../packages/table-net/src/lib.rs) 和[原生房间逻辑](src/lan.ts)。只有点「创建牌桌」才监听 TCP 37655。房主保存完整牌局，按连接分配座位，校验局号、出牌序号、轮次和动作。客户端收到以自己为底座的可见牌面与公开事件。房主不向其他玩家发送发牌种子或完整牌谱。
 
-在仓库根目录运行 `pnpm --filter @gouji/rust-mac test` 可测试换座、六人手牌隔离、托管、结算、续局和存档隔离。在 Mac 上先在本目录运行 `node menus.mjs`，再运行 `cargo test --release --locked lan_round -- --ignored`。测试需要 TCP 37655 空闲，启动两个独立游戏进程，通过本地 TCP 转发验证错误房码、加入、整局托管与离开。测试使用临时存档，结束后关闭监听。
+在仓库根目录运行 `pnpm --filter @gouji/rust-mac test` 可测试换座、六人手牌隔离、准备和取消、断线期间代打、回到原座位和单机存档隔离。同一桌续局时，名字、头像与 AI 牌风固定。客人回桌后由本人接手当前局面。仅凭房码不能接手已经开局的座位。
+
+在 Mac 上用 `bash apps/rust-mac/package.sh --preview` 生成试玩包，再用 `pnpm qa:lan` 运行双进程联机测试。测试使用临时存档，需要 TCP 37655 空闲。桌面游戏经本地 TCP 转发加入，先验证房码错误，再开局、强制中断连接、回桌、准备、续局，让 AI 接手离开的玩家并打完第二局。明湖、泰山夜景和夜景素笺各跑一遍，截图和日志保存在独立目录。
+
+安装 Android 构建和模拟器环境后追加 `pnpm android:preview`，运行 `pnpm qa:lan --android` 即可加测 [Android 客人](../android/README.md)。如已有同一安装包的手机测试结果，可用 `pnpm qa:lan --phone <手机联机验收目录>` 核对截图。只有 APK 摘要和两端脚本都匹配才会合并。
 
 ## 如何复测
 

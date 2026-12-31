@@ -1,5 +1,5 @@
 import type { Card, SeatIndex } from '@gouji/shared';
-import { createDeckForMode } from '../deck.js';
+import { publicPool } from '../publicPool.js';
 import { findBeatingPlays, parsePlay } from '../pattern.js';
 import { capacity, opponentOf, reachesLuanChan, type GameState } from '../state.js';
 
@@ -33,13 +33,5 @@ export function isSafe(state: GameState, seat: SeatIndex, cards: Card[]) {
 }
 
 export function unseenCards(state: GameState, seat: SeatIndex): Card[] {
-  const played = { ...state.playedRanks };
-  const mine = new Set(state.seats[seat].hand.map(c => c.id));
-  return createDeckForMode(state.rules).filter(({ rank, id }) => {
-    if (mine.has(id)) return false;
-    const count = played[rank] ?? 0;
-    if (!count) return true;
-    played[rank] = count - 1;
-    return false;
-  });
+  return publicPool(state.rules, state.playedRanks, state.seats[seat].hand);
 }

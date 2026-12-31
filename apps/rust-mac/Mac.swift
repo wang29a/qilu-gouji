@@ -7,7 +7,10 @@ private var script: JSContext!
 private var assets: URL!
 private let mixer = TurnMixer()
 private var music: AVAudioPlayer?
-private var voice: AVAudioPlayer?
+private var turnPlayers = [AVAudioPlayer?](repeating: nil, count: 4)
+#if QILU_SPEECH_TEST
+func speechPlayers() -> [AVAudioPlayer?] { turnPlayers }
+#endif
 private var song = ""
 private var paused = false
 private var restore: DispatchWorkItem?
@@ -43,8 +46,11 @@ public func audio(_ name: UnsafePointer<CChar>, _ stop: Bool, _ mix: UnsafePoint
   let level = 0.16 * volume
   if stop {
     restore?.cancel()
-    voice?.stop()
-    voice = nil
+    restore = nil
+    for i in turnPlayers.indices {
+      turnPlayers[i]?.stop()
+      turnPlayers[i] = nil
+    }
   }
   let next = stop ? "" : String(cString: name)
   // Menus, mute and focus changes suspend the same track. Keep its position
@@ -54,6 +60,7 @@ public func audio(_ name: UnsafePointer<CChar>, _ stop: Bool, _ mix: UnsafePoint
     paused = true
   } else if next != song {
     restore?.cancel()
+    restore = nil
     music?.stop()
     song = next
     music = try? AVAudioPlayer(contentsOf: assets.appendingPathComponent(song + ".mp3"))
@@ -66,17 +73,40 @@ public func audio(_ name: UnsafePointer<CChar>, _ stop: Bool, _ mix: UnsafePoint
     music?.play()
     music?.setVolume(level, fadeDuration: 0.12)
     paused = false
+  } else if restore == nil && abs((music?.volume ?? level) - level) > 0.001 {
+    music?.setVolume(level, fadeDuration: 0.48)
   }
-  if let mix, let parts = try? JSONSerialization.jsonObject(with: Data(String(cString: mix).utf8)) as? [[Any]],
-    let wav = mixer.mix(parts, assets: assets)
-  {
-    voice = try? AVAudioPlayer(data: wav)
-    voice?.play()
+  if !stop, let mix, let changes = try? JSONSerialization.jsonObject(with: Data(String(cString: mix).utf8)) as? [Any] {
+    for i in turnPlayers.indices where i < changes.count {
+      guard let parts = changes[i] as? [[Any]] else { continue }
+      turnPlayers[i]?.stop()
+      turnPlayers[i] = nil
+      if let wav = mixer.mix(parts, assets: assets) {
+        let player = try? AVAudioPlayer(data: wav)
+        #if QILU_SPEECH_TEST
+        player?.volume = 0
+        #endif
+        player?.play()
+        turnPlayers[i] = player
+      }
+    }
     restore?.cancel()
+    let remaining = turnPlayers.compactMap { player -> TimeInterval? in
+      guard let player, player.isPlaying else { return nil }
+      return player.duration - player.currentTime
+    }.max() ?? 0
+    if remaining <= 0 {
+      restore = nil
+      music?.setVolume(level, fadeDuration: 0.12)
+      return
+    }
     music?.setVolume(level * 0.4, fadeDuration: 0.035)
-    let work = DispatchWorkItem { music?.setVolume(level, fadeDuration: 0.15) }
+    let work = DispatchWorkItem {
+      music?.setVolume(level, fadeDuration: 0.3)
+      restore = nil
+    }
     restore = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + (voice?.duration ?? 0) + 0.09, execute: work)
+    DispatchQueue.main.asyncAfter(deadline: .now() + remaining + 0.09, execute: work)
   }
 }
 

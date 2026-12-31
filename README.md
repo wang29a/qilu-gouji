@@ -7,7 +7,7 @@
 <p align="center">山东六人扑克游戏。三人一联邦，隔座是队友，正对面是对头。</p>
 
 <p align="center">
-  <strong>下载游戏</strong>　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.1.0/QiluGouji-1.1.0-Windows-x64.zip">Windows 1.1.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.1.0/QiluGouji-1.1.0-macOS-Universal.zip">macOS 1.1.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.1.0/QiluGouji-1.1.0-arm64.apk">Android 1.1.0</a>
+  <strong>下载游戏</strong>　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.2.0/QiluGouji-1.2.0-Windows-x64.zip">Windows 1.2.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.2.0/QiluGouji-1.2.0-macOS-Universal.zip">macOS 1.2.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.2.0/QiluGouji-1.2.0-arm64.apk">Android 1.2.0</a>
 </p>
 
 <p align="center">
@@ -26,6 +26,8 @@
 
 ![逐手复盘，可以对照六家余牌和右侧的出牌记录](./docs/images/replay.webp)
 
+打到四户乱缠，桌面版会在牌桌上方显示题字。留意头像下的余牌，哪家只剩一两张，一眼就能看到。每局结束后，点「六家手牌」查看这一局大家拿到的牌。
+
 ## 闯江湖，打擂台
 
 从主菜单进入「山东够级江湖」，或在网页大厅点「江湖」，从村头一路打进齐鲁名人堂。每站赢下整场，就能收集一件纪念物。结算时点「私人教练」，从自己打过的牌里挑最多三手，看换一种出法会怎样，再点「重练此手」回到当时的牌桌。两路各推演一次，重练不影响战绩。
@@ -42,7 +44,7 @@
 
 **Android 8.0 及以上（ARM64）**　下载 APK 后在手机上安装。横竖屏都能玩，手指划过手牌就能连续选牌。
 
-单机模式可以离线玩，存档保存在本机。Android 用户直接覆盖安装即可，卸载会删除存档。详见[系统要求与签名说明](https://github.com/wang29a/qilu-gouji/releases/tag/v1.1.0)。
+单机模式可以离线玩，存档保存在本机。Android 用户直接覆盖安装即可，卸载会删除存档。详见[系统要求与签名说明](https://github.com/wang29a/qilu-gouji/releases/tag/v1.2.0)。
 
 ## 原生好友联机
 
@@ -50,7 +52,7 @@
 
 房主先在「对局设置」选好规则、副数和 AI 难度，返回主菜单点「好友联机 → 创建牌桌」。把候场页的地址和六位房码告诉牌友。如果电脑有多张网卡，点「切换网卡」找到和朋友同一局域网的 IPv4 地址。朋友在「好友联机 → 加入牌桌」输入地址和房码。只填 IP 时默认使用端口 `37655`。如系统询问网络权限，请允许在当前局域网连接。连不上时先检查设备是否在同一网络、访客 Wi-Fi 是否隔离设备，以及房主防火墙是否允许游戏接收 TCP 连接。
 
-候场页同列是队友，客人可以点空位换座。两到六人都能开局，房主点「开始对局」后空位由 AI 补齐。联机时菜单不会暂停牌局。请让房主设备保持唤醒，手机请保持前台运行。客人离线后由 AI 接管，暂不支持中途补入或断线回座。房主退出即解散。联机对局不覆盖单机进度，也不计入单机生涯。
+候场页同列是队友，客人可以点空位换座。两到六人都能开局，房主点「开始对局」后空位由 AI 补齐。联机时菜单不会暂停牌局。请让房主设备保持唤醒，手机请保持前台运行。客人短暂离线时由 AI 代打。保持游戏运行，网络恢复后点「回到牌桌」即可回到原座位。AI 已出的牌会保留。房主退出即解散。联机对局不覆盖单机进度，也不计入单机生涯。
 
 **跨网联机**时，房主可自行用组网工具，或将外部 TCP 端口转发到房主设备的 TCP `37655`。穿透客户端和游戏运行在同一台电脑时，目标可填 `127.0.0.1:37655`。朋友填写实际分配的外网地址和端口，例如 `play.example.com:23456`，再输入同一房码。支持 IPv4 和能解析到 IPv4 的域名，HTTP 代理和网页链接无法直接使用。游戏不会自动开通公网映射。联机协议采用明文 TCP，房码仅供入桌验证，建议使用带加密和访问控制的私有网络，仅与信任的朋友联机，用完关闭转发。
 

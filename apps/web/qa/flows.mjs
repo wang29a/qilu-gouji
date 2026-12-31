@@ -242,6 +242,48 @@ export async function soundSettings({ context, url, screenshot }) {
   await ctx.close();
 }
 
+// Stop the actual deal timeline so a slow browser sees the same cards.
+async function checkDeal(page, theme, screenshot) {
+  const deal = () => page.evaluate(() => {
+    const store = window.qaStore;
+    store.setState({ dealMatchId: store.getState().tableView.matchId });
+  });
+  await deal();
+  const result = await page.evaluate(() => {
+    const running = document.getAnimations();
+    const backs = running.filter(a => a.id === 'deal-back');
+    const hand = running.filter(a => a.id === 'deal-hand');
+    for (const animation of [...backs, ...hand]) {
+      animation.pause();
+      animation.currentTime = 750;
+    }
+    const cards = [...document.querySelectorAll('.hand-rack [data-card]')];
+    return {
+      backs: backs.length, hand: hand.length,
+      order: cards.every((card, i) => hand[i]?.effect.target === card &&
+        (!i || hand[i].effect.getTiming().delay > hand[i-1].effect.getTiming().delay)),
+      visibility: [cards[0], cards.at(-1)].map(el => getComputedStyle(el).visibility),
+    };
+  });
+  assert.deepEqual(result, {backs:6, hand:48, order:true, visibility:['visible','hidden']}, theme+' 六副发牌');
+  await screenshot(page, theme+'-deal');
+  await page.keyboard.press('Shift');
+  await page.locator('.opening-deal').waitFor({state:'detached'});
+  assert.equal(await page.locator('.hand-rack [data-card]:visible').count(),48);
+  assert.deepEqual(await page.evaluate(() => window.qaStore.getState().selectedCardIds), []);
+  await page.evaluate(() => window.qaStore.setState({dealMatchId:null, actionState:'syncing'}));
+  await page.locator('.table-confirmation').waitFor();
+  assert.equal(await page.locator('.turn-guide').isVisible(),false,theme+' 同步时重复提示');
+  await page.evaluate(() => window.qaStore.setState({actionState:'ready'}));
+  await page.locator('.turn-guide').waitFor();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await deal();
+  await page.evaluate(() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))));
+  assert.equal(await page.locator('.opening-deal,.hand-rack.dealing').count(),0,theme+' 减弱动效仍发牌');
+  await page.evaluate(() => window.qaStore.setState({dealMatchId:null}));
+  await page.emulateMedia({reducedMotion:'no-preference'});
+}
+
 export async function layouts({ context, url, screenshot, save }) {
   const sizes = [[1366,768], [390,844], [320,568], [844,390], [1024,768]];
   const cases = [
@@ -277,6 +319,7 @@ export async function layouts({ context, url, screenshot, save }) {
         save('layouts', rows);
         if (!ok || (!next && [1366,320,844].includes(width))) await screenshot(p, name);
       }
+      if (mode === 'table&decks=6') await checkDeal(p, theme, screenshot);
       if (mode === 'table') {
         await p.getByText('跟 3 张，或过', { exact: true }).first().waitFor();
         const queens = p.locator('.hand-rack button[data-rank="Q"]');
@@ -528,7 +571,11 @@ async function lostReply({ context, url, screenshot, save }) {
 export async function review({ context, url, screenshot, save }) {
   const p = await (await context(320, 568)).newPage();
   await enter(p, url, '战报验收');
-  await p.evaluate(() => window.__goujiAssetsReady);
+  const readyAt = await p.evaluate(async () => {
+    performance.setResourceTimingBufferSize(3000);
+    await window.__goujiAssetsReady;
+    return performance.now();
+  });
   const lateAssets = [];
   p.on('request', req => {
     const reqUrl = req.url();
@@ -544,14 +591,18 @@ export async function review({ context, url, screenshot, save }) {
     await p.waitForSelector('.round-report', { state: 'detached' });
     await p.waitForSelector('.hand-rack [data-card]');
   }
+  const recording = p.waitForResponse(r=>r.ok() && r.url().includes('/api/replays?matchId='),{timeout:75000})
+    .then(r=>r.json()).catch(()=>null);
   await playRound(p);
   await body.waitFor();
   await p.getByText(/名次和小者胜/).waitFor();
+  await p.locator('.report-body:not([inert])').waitFor();
   await screenshot(p, 'round-outcome');
   await decision.waitFor();
   const step = Number((await p.locator('.report-decision').innerText()).match(/第\s*(\d+)\s*步/)?.[1]);
   assert.ok(step > 0, '战报没有可核对的步数');
   const rows = [];
+  let originalComparison;
   for (const exit of ['back', 'close', 'escape', 'replay']) {
     const direct = exit !== 'replay';
     const trigger = direct ? decision : button(p, '本局复盘');
@@ -566,6 +617,32 @@ export async function review({ context, url, screenshot, save }) {
     const label = await back.innerText();
     assert.equal(await p.getByText('无法还原此步', { exact: false }).count(), 0);
     if (exit === 'back' || !direct) await screenshot(p, 'practice-' + exit);
+    if (exit === 'back') {
+      await click(p,'AI 打完');
+      const report=p.getByRole('region',{name:'重打对照'});
+      await report.waitFor();
+      assert.equal(await report.locator('.comparison .finish-row').count(),6);
+      originalComparison=await report.locator('h3,.comparison').allTextContents();
+      await screenshot(p,'report-practice');
+      const pathButton=report.getByRole('button',{name:'看牌路'});
+      const title=await report.locator('h3').innerText();
+      if (title==='两条走法一致') {
+        assert.equal(await pathButton.count(),0);
+      } else {
+        const first=title.match(/第\s*\d+\s*步/)[0];
+        await pathButton.click();
+        const route=p.getByRole('region',{name:'牌路对照'});
+        assert.deepEqual(await route.locator('h4 span').allTextContents(),[first,first]);
+        await screenshot(p,'report-route');
+        await p.keyboard.press('Escape');
+        await report.waitFor();
+        assert(await pathButton.evaluate(el=>el===document.activeElement));
+        assert.equal(await body.count(),0,'退出牌路时不应跨过重打对照直接返回战报');
+      }
+      await click(p,'再试一次');
+      assert.equal(Number(await p.locator('.practice-nav select').inputValue())+1,selected);
+      await p.locator('.practice-rack').waitFor();
+    }
     if (exit === 'escape') await p.keyboard.press('Escape');
     else if (exit === 'close') await click(p, '关闭复盘');
     else {
@@ -586,6 +663,29 @@ export async function review({ context, url, screenshot, save }) {
     save('review', rows);
   }
   await click(p, '本局复盘');
+  const game = await recording;
+  assert(game?.settlement && !game.partial, '没有取得完整实战牌谱');
+  await click(p,'播放回放');
+  await click(p,'关键手');
+  const marks = p.getByRole('dialog',{name:'关键手'});
+  const row = marks.locator('.key-rows button').first();
+  const at = Number(await row.getAttribute('value'));
+  const move = game.steps[at-1];
+  assert.equal(move.kind,'PLAY_CARDS');
+  const name = move.seat===game.viewer ? '我' : game.players[move.seat].nickname;
+  assert.equal(await row.locator('.key-owner b').innerText(),name);
+  const kind = await row.locator('em').innerText();
+  await row.click();
+  assert.equal(Number(await p.getByLabel('复盘进度').inputValue()),at);
+  assert((await p.locator('.review-now strong').innerText()).startsWith(name));
+  assert(await button(p,'播放回放').isVisible(),'跳转后仍在播放');
+  await click(p,'关键手');
+  assert.equal(await marks.locator('[aria-current=true]').getAttribute('value'),String(at));
+  await screenshot(p,'key-hand');
+  await p.keyboard.press('Escape');
+  await marks.waitFor({state:'hidden'});
+  assert.equal(Number(await p.getByLabel('复盘进度').inputValue()),at);
+  save('key-hand',{at,kind,seat:move.seat,cards:move.cards.map(c=>c.id)});
   await click(p, '联邦分析');
   const select = p.getByLabel('选择分析回合', { exact:true });
   await select.waitFor({ timeout: 30000 });
@@ -621,10 +721,86 @@ export async function review({ context, url, screenshot, save }) {
   await click(p, '关闭复盘');
   save('alliance', { count, turn });
   await again();
+  // Preserve transfer sizes for both the warm-up and any late requests.
+  // A browser request event on its own doesn't establish a second download.
+  const timing=await p.evaluate(late=>performance.getEntriesByType('resource')
+    .filter(r=>late.includes(r.name)||r.name.includes('/assets/qilu-'))
+    .map(({name,startTime,transferSize,encodedBodySize,initiatorType,responseStatus})=>
+      ({name,startTime,transferSize,encodedBodySize,initiatorType,responseStatus})),lateAssets);
+  save('table-assets',{readyAt,lateAssets,timing});
   assert.deepEqual(lateAssets, [], '进入对局后仍有延迟加载的静态资源: ' + lateAssets.join(', '));
   assert.deepEqual(rows.filter(r => !r.ok), []);
+  // No mock replay here. Reload the signed-in client after another deal and
+  // fetch the first round from the service through the career screen.
+  if (!await button(p,'存档退出').isVisible())
+    await p.getByRole('button',{name:/^(暂停|菜单)$/}).first().click();
+  await click(p,'存档退出');
+  await p.locator('.club-panel').waitFor();
+  await p.reload();
+  await click(p,'生涯统计');
+  await click(p,'本机练习');
+  const saved=p.locator('.record-book .trial-row').first();
+  await saved.waitFor();
+  assert.match(await saved.innerText(),/看对照/);
+  await saved.click();
+  const reopened=p.locator('.rematch');
+  await reopened.waitFor();
+  assert.deepEqual(await reopened.locator('h3,.comparison').allTextContents(),originalComparison);
+  assert.equal(Number(await p.locator('.practice-nav select').inputValue())+1,step);
+  await screenshot(p,'report-reopened');
+  await click(p,'再试一次');
+  await p.locator('.practice-rack').waitFor();
+  await click(p,'返回生涯');
+  await saved.waitFor();
+  assert.equal(await p.locator('.record-book .trial-row').count(),1);
   await lostReply({ context, url, screenshot, save });
-  return '战报第 ' + step + ' 步重打，返回、关闭、Esc 和普通复盘的滚动位置及焦点均正确。联邦分析对照 ' + count + ' 手，第 ' + turn + ' 步重打和回看正确。下一局收到手牌，进局后零延迟加载静态资源。丢回执后恢复成功，未重复提交';
+  return '战报第 ' + step + ' 步重打，返回、关闭、Esc 和普通复盘的滚动位置及焦点均正确。联邦分析对照 ' + count + ' 手，第 ' + turn + ' 步重打和回看正确。下一局收到手牌，存档退出并刷新后能从生涯恢复上局对照。进局后零延迟加载静态资源。丢回执后恢复成功，未重复提交';
+}
+
+async function checkCoach(p, screenshot, tag) {
+  const topics=p.locator('.coach-page nav button');
+  const count=await topics.count();
+  assert(tag==='coach'?count===3:count>0);
+  const cards=selector=>p.locator(selector).evaluateAll(sides=>sides.map(side=>
+    [...side.querySelectorAll('.qilu-card')].map(c=>c.dataset.rank+c.dataset.suit).sort()));
+  const active=p.locator('.coach-page nav [aria-pressed=true]');
+  const path=p.getByLabel('两路推演');
+  for(let i=0;i<count;i++) {
+    await topics.nth(i).click();
+    const id=await active.innerText();
+    const start=await cards('.coach-lines > div');
+    const before=await p.locator('.coach-page article').innerText();
+    await screenshot(p,tag+'-pick-'+i);
+    await click(p,'看推演');
+    await path.waitFor();
+    assert.deepEqual(await cards('.route-side'),start);
+    assert.equal(await path.locator('.route-revise').count(),0);
+    assert.equal(await path.locator('.route-owner b').allTextContents().then(x=>x.join('')),'我我');
+    const seek=path.getByLabel('牌路进度');
+    await screenshot(p,tag+'-line-'+i);
+    if(+(await seek.getAttribute('max'))>1) {
+      await p.keyboard.press('ArrowRight');
+      assert.equal(await seek.inputValue(),'2');
+      await click(p,'首次分歧');
+    }
+    if(await button(p,'领牌变化').count()) {
+      await click(p,'领牌变化');
+      assert(await path.locator('.route-owner em').count());
+      await screenshot(p,tag+'-lead-'+i);
+      await click(p,'首次分歧');
+    }
+    if(await button(p,'跳到走科').isEnabled()) {
+      await click(p,'跳到走科');
+      assert(await path.locator('.route-kind [aria-label]').count());
+      await screenshot(p,tag+'-finish-'+i);
+    }
+    if(i%2===0) await p.keyboard.press('Escape');
+    else await click(p,'返回教练');
+    await active.waitFor();
+    assert.equal(await active.innerText(),id);
+    assert.equal(await p.locator('.coach-page article').innerText(),before);
+    assert(await button(p,'看推演').evaluate(b=>b===document.activeElement));
+  }
 }
 
 export async function journeyCoach({ context,url,screenshot }) {
@@ -649,7 +825,7 @@ export async function journeyCoach({ context,url,screenshot }) {
   await screenshot(p,'coach-1220');
   await p.setViewportSize({width:320,height:568});
   await screenshot(p,'coach-320');
-  assert.equal(await drills.count(),3);
+  await checkCoach(p,screenshot,'coach');
   await drills.first().getByText('重练此手').click();
   await p.locator('.practice-nav').waitFor();
   await click(p,'返回教练');
@@ -665,6 +841,10 @@ export async function journeyCoach({ context,url,screenshot }) {
 
 export async function arenaRun({context,url,screenshot}) {
   const p=await (await context(390,844)).newPage();
+  await p.addInitScript(()=>{
+    localStorage.setItem('gouji_scene','taishan');
+    localStorage.setItem('gouji_paper','scene');
+  });
   await enter(p,url,'同牌验收');
   await p.waitForTimeout(450);
   await screenshot(p,'arena-lobby');
@@ -708,6 +888,7 @@ export async function arenaRun({context,url,screenshot}) {
   await p.locator('.coach-page article').first().waitFor();
   await p.getByText(/正在逐擂比较/).waitFor({state:'hidden'});
   await screenshot(p,'arena-lessons');
+  await checkCoach(p,screenshot,'arena-coach');
   await click(p,'重练此手');
   await click(p,'返回全程教练');
   await click(p,'返回战报');

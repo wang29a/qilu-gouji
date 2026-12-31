@@ -1,4 +1,4 @@
-import { RULE_PRESETS, type PlayerTableView } from '@gouji/shared';
+import { C2SMessageSchema, RULE_PRESETS, type PlayerTableView } from '@gouji/shared';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDb } from '../src/db/schema.js';
 import { PAUSED_RECONNECT_GRACE_MS, RECONNECT_GRACE_MS, RoomManager } from '../src/room/RoomManager.js';
@@ -207,6 +207,63 @@ it('单人暂停保留真人剩余时间与手牌，重连和重复请求不重�
   manager.leaveRoom('host');
 });
 
+it('按住回看冻结剩余时间，后台或重连后松手不能代替继续', () => {
+  const { manager, room, views } = setup();
+  const id = views.at(-1)!.matchId;
+  const peek = (paused:boolean) => {
+    const msg = C2SMessageSchema.parse({ type:'game:set_paused', matchId:id, paused, peek:true });
+    if (msg.type !== 'game:set_paused') throw Error('消息类型不符');
+    room.setPaused('host', msg.matchId, msg.paused, msg.peek);
+  };
+  vi.advanceTimersByTime(3250);
+  peek(true);
+  const frozen = views.at(-1)!;
+  expect(frozen.soloPause).toEqual({ paused:true, peek:true, remainingMs:56750 });
+  vi.advanceTimersByTime(90_000);
+  expect(views.at(-1)).toBe(frozen);
+  peek(false);
+  expect(views.at(-1)!.deadlineMs).toBe(Date.now()+56750);
+  vi.advanceTimersByTime(750);
+  peek(true);
+  room.setPaused('host', id, true);
+  peek(false);
+  expect(views.at(-1)!.soloPause).toEqual({ paused:true, remainingMs:56000 });
+  room.setPaused('host', id, false);
+  peek(true);
+  manager.handleDisconnect('host');
+  vi.advanceTimersByTime(9000);
+  manager.joinRoom('host', '房主', room.roomId);
+  peek(false);
+  expect(views.at(-1)!.soloPause).toEqual({ paused:true, remainingMs:56000 });
+  room.setPaused('host', id, false);
+  expect(views.at(-1)!.deadlineMs).toBe(Date.now()+56000);
+  manager.leaveRoom('host');
+});
+
+it('临时回看冻结代打，松开一次后沿用余时，旧局松手没有副作用', () => {
+  const { manager, room, views } = setup();
+  const id = views.at(-1)!.matchId;
+  room.toggleTrustee('host', true);
+  vi.advanceTimersByTime(2300);
+  const ai = views.at(-1)!;
+  expect(ai.seats[ai.turnSubState.actor!]!.isBot).toBe(true);
+  vi.advanceTimersByTime(500);
+  room.setPaused('host', id, true, true);
+  const snapshot = views.at(-1)!;
+  expect(snapshot.soloPause).toEqual({paused:true, peek:true, remainingMs:1600});
+  room.setPaused('host', 'old', false, true);
+  vi.advanceTimersByTime(60_000);
+  expect(views.at(-1)).toBe(snapshot);
+  room.setPaused('host', id, false, true);
+  const resumed = views.at(-1);
+  vi.advanceTimersByTime(1599);
+  room.setPaused('host', id, false, true);
+  expect(views.at(-1)).toBe(resumed);
+  vi.advanceTimersByTime(1);
+  expect(views.at(-1)).not.toBe(resumed);
+  manager.leaveRoom('host');
+});
+
 it('暂停冻结托管和 AI，结算后旧请求不能影响新一局进贡', () => {
   const { manager, room, views } = setup();
   const id = views.at(-1)!.matchId;
@@ -255,6 +312,7 @@ it('多人开局即使只剩一位真人也不能暂停', () => {
   manager.leaveRoom('host');
   expect(views.at(-1)!.soloPause).toBeUndefined();
   expect(() => room.setPaused('guest', id, true)).toThrow('单人');
+  expect(() => room.setPaused('guest', id, true, true)).toThrow('单人');
   expect(vi.getTimerCount()).toBe(1);
   manager.leaveRoom('guest');
 });

@@ -1,6 +1,8 @@
+import { previewIcons } from './previewArt.mjs';
 // Rasterize the *existing* Pixi textures once at build time. No browser, HTML,
 // server, or asset downloads are part of the installed Mac application.
 import { glyphs, ornaments } from './ornaments.mjs';
+import { HOME_MOTIF_RECTS, HOME_PRIMARY_RECTS, homeButtons } from './homeButtons.mjs';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { mkdirSync, readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs';
@@ -18,6 +20,9 @@ async function assets() {
   copyFileSync(web + 'node_modules/lucide-react/LICENSE', out + 'lucide-LICENSE.txt');
   for (const file of ['GUST-FONT-LICENSE.txt', 'MaShanZheng-OFL.txt']) {
     copyFileSync(web + 'public/' + file, out + file);
+  }
+  for (const file of previewIcons) {
+    copyFileSync('art/tools/' + file, out + file);
   }
   const bytes = (path) => readFileSync(path).toString('base64');
   const scenes = ['minghu', 'taishan', 'laoshan', 'autumn', 'snow'];
@@ -235,7 +240,18 @@ async function assets() {
     );
     Object.assign(
       images,
-      await page.evaluate(ornaments, { icons: glyphs(), brush: bytes(web + 'public/ma-shan-zheng.woff2') })
+      await page.evaluate(ornaments, {
+        icons: glyphs(),
+        brush: bytes(web + 'public/ma-shan-zheng.woff2'),
+        // Ma Shan Zheng (OFL), Google Fonts subset for 三四户乱缠. The logo font only covers its own characters.
+        stageBrush: bytes('art/ma-shan-zheng-luanchan.ttf'),
+      }),
+      await page.evaluate(homeButtons, {
+        atlasData: bytes('art/home-motifs.png'),
+        rects: HOME_MOTIF_RECTS,
+        primaryAtlasData: bytes('art/home-primary.png'),
+        primaryRects: HOME_PRIMARY_RECTS,
+      })
     );
     for (const [name, data] of Object.entries(images)) writeFileSync(out + name, Buffer.from(data, 'base64'));
     const audio = web + 'src/assets/audio/';

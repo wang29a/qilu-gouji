@@ -103,6 +103,17 @@ it('旧档牌谱跨局保留，回看重打后仍能继续进行中的比赛', (
   tap('home');
   expect(table.model.sheet).toBe('archive');
   expect(table.model.playing).toBe(false);
+  tap('round-0');
+  tap('myMove');
+  tap('retry');
+  tap('auto');
+  tap('finish');
+  for (let i=0;i<500 && !table.model.match!.state.settlement;i++) expect(send('tick').save).toBeUndefined();
+  expect(table.model.rematch).toBeDefined();
+  expect(table.board.ops.some(o=>o[5]==='返回牌谱')).toBe(true);
+  tap('endReview');
+  expect(table.model.sheet).toBe('archive');
+  expect(table.model.match).toEqual(current);
   tap('back');
   tap('back');
   tap('resume');

@@ -46,6 +46,8 @@ export interface TrickPlayView {
   totalCount: number;
   isGouji: boolean;
   isBurn: boolean;
+  /** Public decisions made after these cards, in order. Older saves may omit them. */
+  replies?: { seat: SeatIndex; kind: 'PASS' | 'YIELD_TO_TEAM' }[];
 }
 
 export interface BuyThreeRecord {
@@ -108,6 +110,12 @@ export interface RoundSettlement {
   nextTributes: TributeRequirement[];
 }
 
+export interface RoundMoment {
+  kind: '护三' | '闷牌' | '烧成' | '反烧' | '头科';
+  seat: SeatIndex;
+  cards: Card[];
+}
+
 export interface PlayerTableView {
   matchId: string;
   roundNumber: number;
@@ -127,13 +135,20 @@ export interface PlayerTableView {
     mustPlayFour: boolean;
     attacker: SeatIndex | null;
   };
+  previousTrick?: TrickPlayView[];
+  moment?: RoundMoment;
   currentTrick: {
     leader: SeatIndex | null;
     lastPlay: TrickPlayView | null;
     /** Display only, never a legal target for a response. */
     uncontestedBurn?: TrickPlayView;
     history: TrickPlayView[];
+    /** Public passes and yields after each face-up play. Older hosts omit this. */
+    repliesByPlay?: NonNullable<TrickPlayView['replies']>[];
   };
+  /** Public adjustments to last round's bill. No card ranks or hands. */
+  antiTribute?: SeatIndex[];
+  tributeShortfall?: number;
   pendingTributes: Array<{
     fromSeat: SeatIndex;
     toSeat: SeatIndex;
@@ -151,7 +166,7 @@ export interface PlayerTableView {
   series?: import('./series.js').SeriesScore;
   canSave?: boolean;
   watchSpeed?: import('./protocol.js').WatchSpeed | 'finish';
-  soloPause?: { paused: false } | { paused: true; remainingMs: number };
+  soloPause?: { paused: false } | { paused: true; remainingMs: number; peek?: true };
   deadlineMs: number | null;
   settlement: RoundSettlement | null;
 }

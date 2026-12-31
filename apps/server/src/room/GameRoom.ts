@@ -67,7 +67,7 @@ export class GameRoom {
   private deadlineMs: number | null = null;
   // A human keeps the original budget even while a faster trustee timer runs.
   private decisionDeadlineMs: number | null = null;
-  private pause: { since: number; remaining: number } | null = null;
+  private pause: { since: number; remaining: number; peek?: true } | null = null;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingPass = false;
   private humanTimer: ReturnType<typeof setTimeout> | null = null;
@@ -129,6 +129,8 @@ export class GameRoom {
     if (this.arena && BOT_PROFILES.some(p=>p.nickname===nickname)) nickname+='（我）';
     const existing = this.findPlayerSeat(playerId);
     if (existing !== null) {
+      // A reconnected or replacement tab no longer has the original key held.
+      if (this.pause) delete this.pause.peek;
       const reconnected = !this.seats[existing].connected;
       delete this.seats[existing].reservedUntilMs;
       this.seats[existing].connected = true;
@@ -460,8 +462,11 @@ export class GameRoom {
     return this.pause !== null;
   }
 
-  public setPaused(playerId: string, matchId: string, paused: boolean): void {
+  public setPaused(playerId: string, matchId: string, paused: boolean, peek = false): void {
     const state = this.matchState;
+    // A release may cross settlement, a new deal, or an explicit pause.
+    if (peek && (!state || state.matchId !== matchId || state.phase !== 'PLAYING' ||
+        this.speed === 'finish' || (!paused && !this.pause?.peek))) return;
     if (!state || state.matchId !== matchId || state.phase === 'ROUND_END') {
       throw new Error('当前牌局已结束');
     }
@@ -470,11 +475,17 @@ export class GameRoom {
       throw new Error('只有单人对局可以暂停');
     }
     if (this.speed === 'finish') throw Error('正在结算');
+    if (paused && !peek && this.pause?.peek) {
+      // Moving to the background takes ownership without restarting the clock.
+      delete this.pause.peek;
+      this.sendViewToSeat(seat);
+      return;
+    }
     if (paused === this.paused) return;
     if (paused) {
       if (this.deadlineMs === null) throw new Error('当前无法暂停');
       const since = Date.now();
-      this.pause = { since, remaining: Math.max(0, this.deadlineMs - since) };
+      this.pause = { since, remaining: Math.max(0, this.deadlineMs - since), ...(peek && { peek:true }) };
       this.clearTimers();
     } else {
       const { since, remaining } = this.pause!;
@@ -810,7 +821,7 @@ export class GameRoom {
     if (seat === this.matchState.soloViewerSeat && view.phase !== 'ROUND_END') {
       if (view.seats[seat].finishRank) view.watchSpeed = this.speed;
       view.soloPause = this.pause === null ? { paused: false }
-        : { paused: true, remainingMs: this.pause.remaining };
+        : { paused: true, remainingMs: this.pause.remaining, ...(this.pause.peek && { peek:true }) };
       if (this.paused) view.allowedActions = [];
     }
     this.sendToPlayer(playerId, {

@@ -2,6 +2,7 @@ import {
   RANK_DISPLAY,
   sortCardsDesc,
   type Card,
+  type GameAction,
   type PlayerFinishRank,
   type PublicGameEvent,
   type SeatIndex,
@@ -22,6 +23,7 @@ import {
   type TrickPlay,
 } from '../state.js';
 import { finalizeRound, shouldEndRound } from './scoring.js';
+import { observeClosedWindow, observePlayed } from '../burnHistory.js';
 
 function formatPlayLabel(play: TrickPlay): string {
   if (play.baseRank === 'SJ' || play.baseRank === 'BJ') {
@@ -31,17 +33,73 @@ function formatPlayLabel(play: TrickPlay): string {
   return `${play.totalCount}个${rankLabel}${play.isBurn ? ' 🔥烧' : play.isGouji ? ' ⚡够级' : ''}`;
 }
 
-export function applyPlayCards(
-  inputState: GameState,
+// A normal action always leaves its input available to the caller for
+// replay, undo and events. Search owns one private copy per branch and
+// can advance it repeatedly with exactly the same rules and validators.
+export function applyPlayCards(input: GameState, seat: SeatIndex, cardIds: number[], asBurn?: boolean) {
+  return playCards(cloneState(input), seat, cardIds, asBurn);
+}
+
+export function applyPass(input: GameState, seat: SeatIndex) {
+  return passTurn(cloneState(input), seat);
+}
+
+export function applyYieldToTeam(input: GameState, seat: SeatIndex) {
+  return yieldToTeam(cloneState(input), seat);
+}
+
+export function beginRollout(input: GameState) {
+  // Private search branches only play, pass or yield. Cards, rules, the
+  // tribute ledger and completed tricks are read-only here. Hand changes,
+  // queue advances and replies replace the old values. Copy the collections
+  // that play, routing and settlement can actually append to or clear.
+  const state: GameState = {
+    ...input,
+    seats: input.seats.map(p => ({ ...p, burnCreditors:p.burnCreditors.slice() })) as GameState['seats'],
+    finishOrder: input.finishOrder.slice(),
+    playedFourSeats: input.playedFourSeats.slice(),
+    playedRanks: { ...input.playedRanks },
+    currentTrickHistory: input.currentTrickHistory.slice(),
+    recentTricks: input.recentTricks.map(t => ({
+      ...t, played:t.played.slice(), passedLow:t.passedLow.slice(),
+    })),
+  };
+  return {
+    state,
+    step(action: GameAction) {
+      const seat = state.turnSubState.actor;
+      switch (action.type) {
+        case 'PLAY_CARDS': return playCards(state, seat, action.cardIds, action.asBurn).events;
+        case 'PASS': return passTurn(state, seat).events;
+        case 'YIELD_TO_TEAM': return yieldToTeam(state, seat).events;
+        default: throw new Error('只能推演出牌阶段');
+      }
+    },
+  };
+}
+
+// Also used on the pre-play position in a completed replay. This records
+// covering the last three, not whether an opponent could actually beat it.
+export function coveredSeat(state: GameState, seat: SeatIndex, count: number): SeatIndex | undefined {
+  const sub = state.turnSubState;
+  if (sub.kind !== 'NORMAL_CLOCKWISE' || !state.rules.menPai.enabled || state.rules.menPai.condition !== 'last_three') return;
+  const previous = state.seats[sub.lastPlay.seat];
+  const team = state.seats[seat].team;
+  if (previous.team === team && previous.finishRank === null && !previous.exemptBieSan &&
+      previous.hand.length === 1 && previous.hand[0]?.rank === '3' &&
+      sub.queue.some(s => state.seats[s].team !== team && capacity(state, s) >= count)) return previous.seat;
+}
+
+function playCards(
+  state: GameState,
   seat: SeatIndex,
   cardIds: number[],
   asBurn?: boolean
 ): { state: GameState; events: PublicGameEvent[] } {
-  if (inputState.phase !== 'PLAYING') {
+  if (state.phase !== 'PLAYING') {
     throw new Error('当前不在出牌阶段');
   }
 
-  const state = cloneState(inputState);
   const events: PublicGameEvent[] = [];
   const sub = state.turnSubState;
 
@@ -187,7 +245,16 @@ export function applyPlayCards(
   for (const { rank } of selected) {
     state.playedRanks[rank] = (state.playedRanks[rank] ?? 0) + 1;
   }
+  if (state.burnHistory) observePlayed(state, seat, selected);
   if (parsed.baseRank === '4' && state.rules.deckMode === 'single4') state.playedFourSeats.push(seat);
+  const cover = coveredSeat(state, seat, trickPlay.totalCount) !== undefined;
+  const kind = cover ? '护三' : events.some(e => e.type === 'MEN_EXECUTED') ? '闷牌'
+    : !player.hand.length && player.burningActive ? '烧成' : counter && isBurnPlay ? '反烧'
+    : !player.hand.length && !state.seats.some(s => s.finishRank === 1) ? '头科' : undefined;
+  const priority = { 护三: 5, 闷牌: 4, 烧成: 3, 反烧: 2, 头科: 1 };
+  if (kind && (!state.moment || priority[kind] > priority[state.moment.kind])) {
+    state.moment = { kind, seat, cards: trickPlay.cards };
+  }
   player.lastPlayedCards = trickPlay.cards;
   player.lastActionLabel = formatPlayLabel(trickPlay);
 
@@ -249,14 +316,20 @@ export function applyPlayCards(
   return { state, events };
 }
 
-export function applyPass(
-  inputState: GameState,
+// Only the public history needs the replies. Keep the legal target and
+// its aliases unchanged, including after a JSON save breaks object identity.
+function recordReply(history: TrickPlay[], seat: SeatIndex, kind: 'PASS'|'YIELD_TO_TEAM') {
+  const last = history.at(-1);
+  if (last) history[history.length-1] = { ...last, replies:[...last.replies ?? [], {seat,kind}] };
+}
+
+function passTurn(
+  state: GameState,
   seat: SeatIndex
 ): { state: GameState; events: PublicGameEvent[] } {
-  if (inputState.phase !== 'PLAYING') {
+  if (state.phase !== 'PLAYING') {
     throw new Error('当前不在出牌阶段');
   }
-  const state = cloneState(inputState);
   const events: PublicGameEvent[] = [];
 
   if (state.turnSubState.kind === 'LEAD') {
@@ -279,22 +352,26 @@ export function applyPass(
   state.seats[seat].lastActionLabel = '过';
   state.seats[seat].lastPlayedCards = [];
   events.push({ type: 'PLAYER_PASSED', seat });
-
+  recordReply(state.currentTrickHistory,seat,'PASS');
+  const target = state.burnHistory && state.currentTrickHistory.at(-1);
   state.turnSubState = routeAfterPass(state, seat, events);
+  if (target && state.turnSubState.kind === 'LEAD' &&
+      (sub.kind === 'GOUJI_OPPONENT' || sub.kind === 'BURN_WINDOW')) observeClosedWindow(state, target);
   return { state, events };
 }
 
-export function applyYieldToTeam(
-  inputState: GameState,
+function yieldToTeam(
+  state: GameState,
   seat: SeatIndex
 ): { state: GameState; events: PublicGameEvent[] } {
-  if (inputState.phase !== 'PLAYING') {
+  if (state.phase !== 'PLAYING') {
     throw new Error('当前不在出牌阶段');
   }
-  const state = cloneState(inputState);
   const events: PublicGameEvent[] = [];
 
+  const history = state.currentTrickHistory;
   state.turnSubState = routeAfterYield(state, seat, events);
+  recordReply(history,seat,'YIELD_TO_TEAM');
 
   state.seats[seat].lastActionLabel = '让牌';
   state.seats[seat].lastPlayedCards = [];

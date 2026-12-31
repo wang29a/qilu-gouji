@@ -33,6 +33,13 @@ export function burnActionLabel(view: PlayerTableView) {
   if (kind === 'GOUJI_OPPONENT' && owner.burningActive) return '解烧';
 }
 
+// The final prompt and its commit button should name the same action.
+export function playActionLabel(view: PlayerTableView, cards: readonly Card[]) {
+  if (view.turnSubState.mustPlayFour) return '开点';
+  if (cards.some(c => c.rank === '4') && canForfeitPoint(view, view.viewerSeat)) return '弃点';
+  return burnActionLabel(view) ?? (view.turnSubState.mustHangJoker ? '挂王出牌' : '出牌');
+}
+
 export function tableName(seat: PublicSeatState): string {
   return seat.isBot ? seat.nickname.replace(/\(AI\)$/, '') : seat.nickname;
 }

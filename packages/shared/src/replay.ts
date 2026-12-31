@@ -32,6 +32,7 @@ export interface ReplayGame {
   summary: ReplaySummary;
   rules?: RuleConfig;
   antiTribute?: SeatIndex[];
+  tributeShortfall?: number;
   players: { nickname: string; avatar?: number; exemptBieSan?: boolean; hand: Card[] }[];
   steps: ReplayStep[];
   settlement: RoundSettlement | null;

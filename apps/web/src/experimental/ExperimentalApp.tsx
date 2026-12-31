@@ -1,3 +1,5 @@
+import { pressure } from '@gouji/table/tableFeel';
+import { TableFeel } from '../components/Table/TableFeel.js';
 import { SERIES_NAMES, type RuleConfig } from '@gouji/shared';
 import { BookOpen, LogOut, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -78,6 +80,7 @@ export function ExperimentalApp({ previewControls }: { previewControls?: ReactNo
   const paused = tableView?.soloPause?.paused;
   const onTable = connected && tableView?.phase === 'PLAYING' && !paused;
   const kind = tableView?.turnSubState.kind;
+  const tension = onTable && tableView ? pressure(tableView).amount : 0;
   const deadline =
     tableView && tableView.turnSubState.actor === tableView.viewerSeat && !tableView.seats[tableView.viewerSeat].trustee
       ? tableView.deadlineMs
@@ -93,11 +96,11 @@ export function ExperimentalApp({ previewControls }: { previewControls?: ReactNo
       return;
     }
     const duel = kind === 'GOUJI_OPPONENT' || kind === 'BURN_WINDOW';
-    soundEngine.setScene(duel ? 'duel' : 'play', musicOff);
+    soundEngine.setScene(tension >= .85 ? 'urgent' : duel || tension >= .45 ? 'duel' : 'play', musicOff);
     if (!deadline || !soundEngine.hasMusic || musicOff) return;
     const timer = window.setTimeout(() => soundEngine.setScene('urgent'), Math.max(0, deadline - Date.now() - 10000));
     return () => window.clearTimeout(timer);
-  }, [onTable, kind, deadline, musicOff]);
+  }, [onTable, kind, deadline, musicOff, tension]);
 
   const series = tableView?.series;
   const scoring = series && (series.mode !== 'free' || tableView!.roundNumber > 1);
@@ -134,6 +137,7 @@ export function ExperimentalApp({ previewControls }: { previewControls?: ReactNo
           <WaitingRoom room={roomSnapshot} />
         ) : classicTable ? (
           <div data-finished={finished} className="table-layout mx-auto flex min-h-dvh w-full flex-col gap-2 p-2 sm:p-4">
+            {!reading && <TableFeel view={tableView} />}
             <header className="table-tools">
               <div className="table-identity">
                 {scoring ? (

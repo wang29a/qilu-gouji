@@ -1,14 +1,12 @@
 import { Check, Palette } from 'lucide-react';
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { sceneIds, sceneNames as scenes, isNightScene, paperNames, paperModes, paperTone, type PaperMode, type Scene } from '@gouji/table/scenes';
 
-const scenes = { minghu: '明湖春晓', taishan: '泰山月夜', laoshan: '崂山听涛', autumn: '泰山秋色', snow: '泉城初雪' };
-type Scene = keyof typeof scenes;
 export type TableSurfaceMode = 'water' | 'lacquer';
-export type PaperMode = 'xuan' | 'scene';
+export type { PaperMode } from '@gouji/table/scenes';
 export type EditionMode = 'classic' | 'renew';
 
 const surfaces: Record<TableSurfaceMode, string> = { water: '临水', lacquer: '漆案' };
-const papers: Record<PaperMode, string> = { xuan: '素笺', scene: '随景' };
 const editions: Record<EditionMode, string> = { classic: '经典', renew: '焕新' };
 
 const Theme = createContext({
@@ -55,7 +53,7 @@ function allowMotion() {
 }
 
 export function useMotion() {
-  const permitted = useSyncExternalStore(observeMotion, allowMotion);
+  const permitted = useSyncExternalStore(observeMotion, allowMotion, () => false);
   const { simple } = useContext(Theme);
   return permitted && !simple;
 }
@@ -72,7 +70,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   });
   const [paper, setPaper] = useState<PaperMode>(() => {
     const saved = localStorage.getItem('gouji_paper');
-    return saved === 'scene' ? 'scene' : 'xuan';
+    return saved === 'scene' || saved === 'ink' ? saved : 'xuan';
   });
   const [edition, setEditionState] = useState<EditionMode>(() => {
     const pathname = typeof location !== 'undefined' ? (location.pathname ?? '') : '';
@@ -103,12 +101,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   });
 
   useLayoutEffect(() => {
-    const day = scene !== 'taishan';
+    const day = !isNightScene(scene);
     const root = document.documentElement;
     root.dataset.theme = day ? 'day' : 'night';
     root.dataset.scene = scene;
     root.dataset.surface = surface;
     root.dataset.paper = paper;
+    root.dataset.paperTone = paperTone(scene, paper);
     root.dataset.edition = edition;
     root.dataset.simple = String(simple);
     localStorage.setItem('gouji_theme', root.dataset.theme);
@@ -161,7 +160,7 @@ export function ThemeSwitch({ compact = false }: { compact?: boolean }) {
     </button>
     <div className="scene-menu" id={id} popover="auto" role="group" aria-label="场景与动效">
       <strong onClick={onSecretTap}>齐鲁风光</strong>
-      {(Object.keys(scenes) as Scene[]).map(s =>
+      {sceneIds.map(s =>
         <button type="button" key={s} onClick={() => choose(s)} aria-pressed={scene === s}>
           <img src={'/' + s + '.webp'} alt="" loading="lazy" decoding="async" />{scenes[s]}{s === scene && <Check size={17} />}
         </button>)}
@@ -181,9 +180,9 @@ export function ThemeSwitch({ compact = false }: { compact?: boolean }) {
       </div>
       <div role="group" aria-label="册页底色">
         <span>册页</span>
-        {(Object.keys(papers) as PaperMode[]).map(mode =>
+        {paperModes.map(mode =>
           <button type="button" key={mode} aria-pressed={paper === mode} onClick={() => setPaper(mode)}>
-            {papers[mode]}
+            {paperNames[mode]}
           </button>)}
       </div>
       <div role="group" aria-label="动效模式">
@@ -198,7 +197,6 @@ export function ThemeSwitch({ compact = false }: { compact?: boolean }) {
             <button type="button" key={mode} aria-pressed={ledger === !!i} onClick={() => setLedger(!!i)}>{mode}</button>)}
         </div>
       )}
-      <small>临水通透显山水，漆案承牌更有案感；素笺统一宣纸册页，随景昼素夜漆。<br />简洁模式关闭飞牌、笔触和景物动画。</small>
     </div>
   </>;
 }

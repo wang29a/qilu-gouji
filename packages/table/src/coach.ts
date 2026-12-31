@@ -2,7 +2,9 @@ import {
   applyAction, canOpenPoint, chooseBotAction, isLegalViewerPlay, isPublicForcedPass,
   isPureGouji, parsePlay, projectStateForSeat, replayDecisions, type GameState,
 } from '@gouji/engine';
-import { RANK_DISPLAY, teamNet, type Card, type GameAction, type ReplayView } from '@gouji/shared';
+import { teamNet, type Card, type GameAction, type ReplayView, type RoundSettlement, type SeatIndex } from '@gouji/shared';
+import { compareRoutes } from './rematch.js';
+import { packAction, playback, unpackAction, validLine, type SavedTrial } from './savedTrial.js';
 import { suggestedPlays } from './decision.js';
 import { trickCardLabel } from './tableLabels.js';
 
@@ -75,30 +77,38 @@ function question(d: Decision) {
     return make('开点','对手用纯够级争点。拦下这手要花几张大牌，还能再拿回牌权吗？',6);
   if (point && body && isPureGouji(body))
     return make('开点','这组纯够级有机会开点。对头还剩几张牌，能不能接住？',6);
-  const power = cards.find(c=>c.weight>=15);
-  if (power) return make('控制牌','打出'+RANK_DISPLAY[power.rank]+'后，手里还剩'+hand.filter(c=>c.weight>=15 && !cards.includes(c)).length+'张 2 或王。下轮还能夺回牌权吗？',5);
+  if (cards.some(c=>c.weight>=15)) {
+    const left=hand.filter(c=>c.weight>=15 && !cards.includes(c)).length;
+    return make('控制牌',(left?'这手过后，2 和王还剩 '+left+' 张。':'这手用完了 2 和王。')+'下轮还能夺回牌权吗？',5);
+  }
   return make('争牌权',last ? '接牌以后打算领哪一组？先想好下一手，再决定要不要接。' : '先走难跟的小牌，还是先出长组？看对手和联邦各剩几张。',2);
 }
 type Question = NonNullable<ReturnType<typeof question>>;
 
-function* finish(q: Question, move:GameAction) {
+function score(end:RoundSettlement, viewer:SeatIndex) {
+  const team=end.rankings.filter(p=>p.team===viewer%2);
+  return {
+    win:end.winningTeam===viewer%2, ranks:team.reduce((n,p)=>n+p.finishRank,0),
+    traps:team.filter(p=>p.wasMened).length, net:teamNet(end,viewer),
+  };
+}
+type Line = ReturnType<typeof score> & { firstLead?:number; moves?:SavedTrial['line'] };
+
+function* finish(q: Question, move:GameAction):Generator<void,Line> {
   let s = q.state;
   const viewer = s.turnSubState.actor;
+  const moves:SavedTrial['line']=[];
   let firstLead: number | undefined;
   for (let i=0; i<2000 && s.phase==='PLAYING'; i++) {
     const seat = s.turnSubState.actor;
     if (i && firstLead == null && s.turnSubState.kind==='LEAD') firstLead = seat;
     const a = i===0 ? move : isPublicForcedPass(s) ? { type:'PASS' as const } : chooseBotAction(s,seat,'expert');
     s = applyAction(s,seat,a).state;
+    moves.push(packAction(a));
     if (i%20===19) yield;
   }
   if (!s.settlement) throw Error('无法推演至终局');
-  const team = s.settlement.rankings.filter(p=>p.team===viewer%2);
-  return {
-    firstLead,
-    win:s.settlement.winningTeam===viewer%2, ranks:team.reduce((n,p)=>n+p.finishRank,0),
-    traps:team.filter(p=>p.wasMened).length, net:teamNet(s.settlement,viewer),
-  };
+  return {firstLead, moves, ...score(s.settlement,viewer)};
 }
 
 // Keep the public tactical explanation separate from the two simulated outcomes.
@@ -119,7 +129,7 @@ function explain(q:Question, alternative: GameAction, a:Line, b:Line) {
       const p = s.seats[i]!;
       return (p.team===me.team?'队友':'对方') + p.nickname + '领牌';
     };
-    return '推演下一轮，原来是'+who(a.firstLead)+'，换后是'+who(b.firstLead)+'。';
+    return '按原走法，下一轮'+who(a.firstLead)+'，换一手后'+who(b.firstLead)+'。';
   }
   const cost = (cards:Card[]) => cards.filter(c=>c.weight>=15).length;
   if (cost(before)!==cost(after))
@@ -130,8 +140,6 @@ function explain(q:Question, alternative: GameAction, a:Line, b:Line) {
   }
   return '两路下一轮牌权相同，差别要看后续手牌怎么搭配。';
 }
-
-type Line = ReturnType<typeof finish> extends Generator<void,infer T> ? T : never;
 
 function* compare(q:Question) {
   const s = q.state;
@@ -149,13 +157,40 @@ function* compare(q:Question) {
 }
 
 export type Lesson = ReturnType<typeof compare> extends Generator<void,infer T> ? T : never;
+
+export function lessonCards(line:Line, cards:Card[]) {
+  const first=line.moves?.[0];
+  if (!Array.isArray(first)) return [];
+  const ids=first.slice(1);
+  return cards.filter(c=>ids.includes(c.id)).sort((a,b)=>b.weight-a.weight);
+}
+
+// Never ask today's bot to reconstruct a previous lesson. Both lines
+// begin at the same decision and include the passes accepted at the time.
+export function lessonPath(state:GameState, lesson:Lesson) {
+  const viewer=state.turnSubState.actor;
+  function route(line:Line, first:string) {
+    if (!validLine(line.moves) || state.phase!=='PLAYING' ||
+        label(state,unpackAction(line.moves[0]!))!==first) throw Error('推演起手不符');
+    const branch=playback(state,line.moves);
+    const end=branch.state.settlement!;
+    const result=score(end,viewer);
+    if (result.win!==line.win || result.ranks!==line.ranks || result.traps!==line.traps ||
+        result.net!==line.net || branch.moves.find((m,i)=>i>0 && m.lead)?.seat!==line.firstLead)
+      throw Error('推演与记录不符');
+    return {moves:branch.moves,end,prior:state.currentTrickLastPlay ?? state.previousTrick?.at(-1)};
+  }
+  const {path,change}=compareRoutes(viewer,lesson.index,route(lesson.a,lesson.actual),route(lesson.b,lesson.alternative));
+  if (change?.index!==lesson.index || !path.frames.length) throw Error('推演缺少分歧');
+  return {path,labels:['原走法',lesson.same?'另一走法':'大师建议'] as const};
+}
 export function coachLine(line: Lesson['a']) {
   return (line.win?'胜':'负')+' · 名次和 '+line.ranks+' · 被闷 '+line.traps+' · 净贡 '+(line.net>0?'+':'')+line.net;
 }
 
 export function takeaway(item:Lesson) {
   const {a,b} = item;
-  if (a.win!==b.win) return b.win ? '换一手后联邦由负转胜，值得重练。' : '原走法保住了联邦胜局。';
+  if (a.win!==b.win) return b.win ? '这次推演中，换一手让联邦转败为胜。' : '这次推演中，原走法让联邦取胜。';
   if (a.ranks!==b.ranks) return (a.ranks<b.ranks?'原走法':'另一走法')+'让联邦名次和少了 '+Math.abs(a.ranks-b.ranks)+'，胜负相同。';
   if (a.traps!==b.traps) return (a.traps<b.traps?'原走法':'另一走法')+'让联邦少被闷 '+Math.abs(a.traps-b.traps)+' 人次。';
   if (a.net!==b.net) return '名次和相同，净贡相差 '+Math.abs(a.net-b.net)+' 张。';

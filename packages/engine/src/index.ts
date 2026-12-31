@@ -4,7 +4,7 @@ export * from './pattern.js';
 export * from './gouji.js';
 export * from './router.js';
 export * from './phases/tribute.js';
-export * from './phases/playing.js';
+export { applyPlayCards, applyPass, applyYieldToTeam, coveredSeat } from './phases/playing.js';
 export * from './phases/scoring.js';
 export * from './mask.js';
 export * from './ledger.js';

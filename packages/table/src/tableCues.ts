@@ -5,6 +5,7 @@ import type { InkMark } from './ink.js';
 export type TableCue =
   | { kind: 'wind' | 'duel' | 'tribute' | 'return'; from: number; to: number }
   | { kind: 'point' | 'yield' | 'lead' | 'trapped' | 'counter'; seat: number }
+  | { kind: 'cover'; seat: number; ally: number }
   | { kind: 'parry'; count: number }
   | { kind: 'rank'; seat: number; rank: PlayerFinishRank };
 
@@ -30,10 +31,19 @@ export function tableCues(before: PlayerTableView, after: PlayerTableView, marks
   const prev = before.currentTrick.lastPlay;
   const last = after.currentTrick.lastPlay;
   const turn = after.turnSubState;
-  if (last && blockedPoint(before, after)) cues.push({ kind: 'parry', count: last.cards.length });
+  if (last && (blockedPoint(before, after) || marks.some(m => m.kind === 'broken' && m.seat === last.seat))) cues.push({ kind: 'parry', count: last.cards.length });
   else if (last && turn.actor != null && turn.kind === 'GOUJI_OPPONENT' &&
       (last.cards[0]?.id !== prev?.cards[0]?.id || before.turnSubState.kind === 'BURN_WINDOW'))
     cues.push({ kind: 'duel', from: last.seat, to: turn.actor });
+  else if (last && prev && !last.isBurn && last.cards[0]?.id !== prev.cards[0]?.id &&
+      before.seats[last.seat]!.team !== before.seats[prev.seat]!.team) {
+    const team = before.seats[last.seat]!.team;
+    const ally = after.seats.find(
+      s => s.seat !== last.seat && s.team === team && !s.finishRank &&
+        (s.lastActionLabel === '过' || s.lastActionLabel === '让牌' || s.handCount <= 4)
+    );
+    if (ally) cues.push({ kind: 'cover', seat: last.seat, ally: ally.seat });
+  }
   if (before.turnSubState.kind === 'GOUJI_OPPONENT' && before.turnSubState.actor != null &&
       after.seats[before.turnSubState.actor].lastActionLabel === '让牌')
     cues.push({ kind: 'yield', seat: before.turnSubState.actor });

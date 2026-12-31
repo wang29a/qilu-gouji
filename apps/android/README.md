@@ -1,8 +1,10 @@
 # 齐鲁够级 Android 客户端
 
-从 [GitHub Releases](https://github.com/wang29a/qilu-gouji/releases/tag/v1.2.0) 下载 arm64 APK。最低系统版本为 Android 8.0，设备需支持 arm64-v8a 和兼容的 GPU。牌桌、AI、语音和存档都在手机上运行。1.1.0 版增加了 INTERNET 权限，用于[原生好友联机](../../README.md#原生好友联机)。单机模式仍可离线游玩。
+从 [GitHub Releases](https://github.com/wang29a/qilu-gouji/releases/tag/android-v1.2.1) 下载 arm64 APK。最低系统版本为 Android 8.0，设备需支持 arm64-v8a 和兼容的 GPU。牌桌、AI、语音和存档都在手机上运行。1.1.0 版增加了 INTERNET 权限，用于[原生好友联机](../../README.md#原生好友联机)。单机模式仍可离线游玩。
 
 正式版的包名为 `com.qilugouji.offline`，可以和早期测试版 `com.qilugouji.local` 并存。两个应用各自存档。请保留仍有未完成对局的旧版。正式版更新时直接安装新版 APK，卸载会删除本机存档。
+
+1.2.1 修复了冷启动时跳过片头的问题。轻触可跳过片头，从后台回到游戏时不会重播。
 
 轻触或划过手牌选牌。系统返回键可以取消选牌、打开暂停菜单或逐层关闭弹窗。横竖屏自动适配。牌下的箭头指向出牌人，头像上的「已出」会一直保留到有人接牌或这轮结束。金色高亮表示轮到谁行动。单机时切到后台会暂停对局。联机时请保持游戏在前台，长时间切到后台可能断线。在暂停页点「存档返回」，下次从首页点「继续比赛」。
 
@@ -21,6 +23,8 @@ pnpm android
 版本来自 Cargo.toml。每次发版递增版本，次版本和补丁号各小于 100。脚本计算版本号、打包、对齐、签名并核对证书指纹、包名和架构，成功后在 `apps/android/dist/` 生成 APK 和 SHA-256 校验文件。运行 `bash apps/android/package.sh --rehearsal` 可在 build 目录生成版本号减一的升级演练包。只在独立测试环境中安装演练包，然后用 `adb install -r` 覆盖安装待发布版本，验证继续比赛和设置。
 
 ## 本地试玩与恢复验收
+
+正式包构建后，从仓库根目录运行 `node apps/android/qa-intro.mjs apps/android/dist/QiluGouji-1.2.1-arm64.apk`，在临时 Android 15 模拟器中依次检查制作工具、游戏标志和首页。
 
 选牌结束后单独暂存实体牌编号，出牌仍需本人确认。构建试玩包后，运行 `pnpm qa:android:cold` 测试前台强制停止、覆盖安装和重开后烧牌。可追加 `--against <旧试玩包.apk>` 使用本地同签名旧版做对照。运行 `pnpm qa:android:recovery` 复测后台进程回收、横竖屏、主档损坏和取消恢复。本机保留 1.1.0 安装包时也会用它生成旧存档，拷贝进试玩版并续局。所有操作只在临时模拟器内执行。
 
@@ -60,10 +64,10 @@ pnpm android
 
 同机副本位于 `~/Library/Application Support/QiluGoujiAndroid/backup/qilu-release.p12`。请另做离线备份并分开保管密码。迁移发布机时恢复原文件和钥匙串项，文件权限设为 600。不要把密钥或密码放入仓库、构建日志或 Release。已有签名记录时，`init-signing.sh` 会拒绝再次初始化。独立派生版本应先改用自己的应用 ID、密钥位置、钥匙串项和证书指纹。
 
-在下载目录运行 `shasum -a 256 QiluGouji-1.2.0-arm64.apk`，将结果与发布页的 `SHA256SUMS.txt` 核对，用 Android Build Tools 的 `apksigner verify --verbose --print-certs QiluGouji-1.2.0-arm64.apk` 核对签名。详见 [Android 应用签名文档](https://developer.android.com/studio/publish/app-signing)。
+在下载目录运行 `shasum -a 256 QiluGouji-1.2.1-arm64.apk`，将结果与发布页的 `SHA256SUMS.txt` 核对，用 Android Build Tools 的 `apksigner verify --verbose --print-certs QiluGouji-1.2.1-arm64.apk` 核对签名。详见 [Android 应用签名文档](https://developer.android.com/studio/publish/app-signing)。
 
 ### 与 Mac 试玩包联机
 
-开局后短暂断线，保持应用运行，恢复网络后点「回到牌桌」。同一房间的座位会保留，AI 代打的牌不会撤销。应用被系统关闭后无法回座。请确保全桌都已升级到 1.2.0。
+开局后短暂断线，保持应用运行，恢复网络后点「回到牌桌」。同一房间的座位会保留，AI 代打的牌不会撤销。应用被系统关闭后无法回座。请确保全桌都已升级到 1.2.0 或 1.2.1。
 
 在同一份代码下先构建 Mac 和 Android 试玩包，运行 `pnpm qa:lan --android`。测试使用临时 Android 15 模拟器和本机 Mac 游戏进程，使用独立的设备桥接服务。房间转发只在本机测试。模拟器按系统手势区设置调整触控位置，检查断线前后手牌和头像、本轮过牌与让牌、托管、战报准备、跨局座位和单机存档。战报截图前还会核对两方分栏、玩家头像和准备状态，以免截到尚未结束的走科动画。测试只用模拟器，实体设备仍需单独验收。

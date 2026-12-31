@@ -55,7 +55,8 @@ const saved=()=>JSON.parse(read());
 async function start(id=pkg) {
   const launch=adb('shell','am','start','-W','-n',id+'/com.qilugouji.offline.Main');
   assert.match(launch,/Status: ok/);
-  await wait(1750);
+  // The first tap skips the intro. Existing cases need an interactive lobby.
+  await wait(id===pkg ? 4200 : 1750);
   assert(shell('dumpsys window | grep mCurrentFocus').includes(id+'/'),'游戏不在前台');
 }
 function capture(id,wide=false) {

@@ -7,7 +7,7 @@
 <p align="center">山东六人扑克游戏。三人一联邦，隔座是队友，正对面是对头。</p>
 
 <p align="center">
-  <strong>下载游戏</strong>　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.2.0/QiluGouji-1.2.0-Windows-x64.zip">Windows 1.2.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.2.0/QiluGouji-1.2.0-macOS-Universal.zip">macOS 1.2.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.2.0/QiluGouji-1.2.0-arm64.apk">Android 1.2.0</a>
+  <strong>下载游戏</strong>　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.2.0/QiluGouji-1.2.0-Windows-x64.zip">Windows 1.2.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/v1.2.0/QiluGouji-1.2.0-macOS-Universal.zip">macOS 1.2.0</a>　·　<a href="https://github.com/wang29a/qilu-gouji/releases/download/android-v1.2.1/QiluGouji-1.2.1-arm64.apk">Android 1.2.1</a>
 </p>
 
 <p align="center">

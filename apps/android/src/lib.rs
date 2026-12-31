@@ -168,7 +168,8 @@ impl Game {
         left: i32,
         top: i32,
     ) -> Result<String, String> {
-        if self.context.is_none() {
+        let cold_start = self.context.is_none().then(std::time::Instant::now);
+        if cold_start.is_some() {
             let js: String = env.get_string(&script).map_err(|e| e.to_string())?.into();
             let runtime = Runtime::new().map_err(|e| e.to_string())?;
             runtime.set_max_stack_size(1024 * 1024);
@@ -187,14 +188,38 @@ impl Game {
         } else {
             args
         };
-        let output: String = self.context.as_ref().unwrap().with(|c| {
-            let game: Object = c.globals().get("Qilu").map_err(|e| e.to_string())?;
-            let send: Function = game.get("dispatch").map_err(|e| e.to_string())?;
-            send.call::<_, String>((args,))
-                .catch(&c)
-                .map_err(|e| e.to_string())
-        })?;
-        let mut frame: Value = serde_json::from_str(&output).map_err(|e| e.to_string())?;
+        let mut frame = self
+            .context
+            .as_ref()
+            .unwrap()
+            .with(|c| -> Result<Value, String> {
+                let game: Object = c.globals().get("Qilu").map_err(|e| e.to_string())?;
+                let send: Function = game.get("dispatch").map_err(|e| e.to_string())?;
+                let dispatch = |input: &str| -> Result<Value, String> {
+                    let output: String =
+                        send.call((input,)).catch(&c).map_err(|e| e.to_string())?;
+                    serde_json::from_str(&output).map_err(|e| e.to_string())
+                };
+                let mut frame = dispatch(&args)?;
+                // Load settings before starting the shared intro. Present only its
+                // first frame, keeping the load event's audio, save and display data.
+                if let Some(start) = cold_start.filter(|_| frame["damaged"] != true) {
+                    let mut intro: Vec<Value> =
+                        serde_json::from_str(&args).map_err(|e| e.to_string())?;
+                    if intro.first().and_then(Value::as_str) == Some("load") && intro.len() >= 10 {
+                        intro.truncate(10);
+                        intro[0] = Value::from("intro");
+                        intro[5] = Value::Null;
+                        intro[7] = Value::from(
+                            intro[7].as_u64().unwrap_or(0) + start.elapsed().as_millis() as u64,
+                        );
+                        let mut opening = dispatch(&Value::Array(intro).to_string())?;
+                        frame["ops"] = opening["ops"].take();
+                        frame["redraw"] = opening["redraw"].take();
+                    }
+                }
+                Ok(frame)
+            })?;
         self.network.commands(&frame);
         frame["online"] = Value::Bool(self.network.active());
         frame.as_object_mut().ok_or("bad frame")?.remove("net");
